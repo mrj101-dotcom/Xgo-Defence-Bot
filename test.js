@@ -2778,7 +2778,7 @@ await ok("preview: compact bottom icons slide left and loop from the right", () 
   // Professional front: badge, gradient title, tagline, stats, working CTAs.
   for (const marker of ["Xgo Australia · Defensive Security", 'class="tagline"',
       "checking every request before it ever reaches you", 'class="hero-stats"',
-      "<b>41</b> defence pages", "<b>218</b> tests passing",
+      "<b>42</b> defence pages", "<b>222</b> tests passing",
       'data-goto="guide"', 'data-goto="setupsteps"', "button[data-goto]"])
     assert.ok(html.includes(marker), marker);
 });
@@ -3189,10 +3189,10 @@ await ok("eagle osint guard: dossier DLP + config-off refused + preview page", (
   const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
   for (const marker of ['id="eagleosint"', 'data-p="eagleosint"', "#cyber-eagleosint",
       "Eagle OSINT Guard — one-seed dossier defence", "--audit-eagle-osint",
-      "<b>41</b> defence pages", "<b>218</b> tests passing"])
+      "<b>42</b> defence pages", "<b>222</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   const btns = [...html.matchAll(/data-p="([^"]+)"/g)].map((x) => x[1]);
-  assert.equal(btns.length, 41);
+  assert.equal(btns.length, 42);
   for (const b of btns) assert.ok(html.includes(`id="${b}"`), b);
 });
 await ok("proxy eagle osint: tool command body 403, dossier leak 502, normal 200", async () => {
@@ -3235,8 +3235,8 @@ await ok("preview: Set it up opens its own setup-steps photo page with setup ico
     assert.ok(html.includes(marker), marker);
   assert.equal((html.match(/class="step-num"/g) ?? []).length, 7, "seven setup steps");
   const btns = [...html.matchAll(/data-p="([^"]+)"/g)].map((x) => x[1]);
-  assert.equal(btns.length, 41);
-  assert.equal(new Set(btns).size, 41, "unique wheel icons");
+  assert.equal(btns.length, 42);
+  assert.equal(new Set(btns).size, 42, "unique wheel icons");
   for (const b of btns) assert.ok(html.includes(`id="${b}"`), b);
 });
 
@@ -3290,10 +3290,10 @@ await ok("anti-malware guard: ransom/fake-AV DLP + config-off refused + preview 
   const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
   for (const marker of ['id="antimalware"', 'data-p="antimalware"', "#cyber-antimalware",
       "Anti-Malware Guard — anti-malware program defence", "--audit-antimalware",
-      "<b>41</b> defence pages", "<b>218</b> tests passing"])
+      "<b>42</b> defence pages", "<b>222</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   const btns = [...html.matchAll(/data-p="([^"]+)"/g)].map((x) => x[1]);
-  assert.equal(btns.length, 41);
+  assert.equal(btns.length, 42);
   for (const b of btns) assert.ok(html.includes(`id="${b}"`), b);
 });
 await ok("proxy anti-malware: malware body 403, ransom leak 502, normal 200", async () => {
@@ -3335,7 +3335,7 @@ await ok("preview: smaller phone font wraps inside the screen (no cut-off text)"
       ".step>div{flex:1 1 auto}",
       "pre{white-space:pre-wrap;overflow-wrap:anywhere",
       "code{overflow-wrap:anywhere",
-      "<b>218</b> tests passing"])
+      "<b>222</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   assert.ok(/\.step-list,\.step,\.step>div[^}]*min-width:0/.test(html), "step children shrink");
 });
@@ -3365,11 +3365,11 @@ await ok("preview: Attack Test page with simulated false-attack results", () => 
       "Attack Test — simulated false attacks", "19/19 simulated attacks blocked",
       "4/4 normal visits allowed", "npm run simulate", "--simulate-attacks",
       "not</b> proof that nobody can ever attack",
-      "<b>41</b> defence pages", "<b>218</b> tests passing"])
+      "<b>42</b> defence pages", "<b>222</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   const btns = [...html.matchAll(/data-p="([^"]+)"/g)].map((x) => x[1]);
-  assert.equal(btns.length, 41);
-  assert.equal(new Set(btns).size, 41, "unique wheel icons");
+  assert.equal(btns.length, 42);
+  assert.equal(new Set(btns).size, 42, "unique wheel icons");
   for (const b of btns) assert.ok(html.includes(`id="${b}"`), b);
 });
 await ok("false-attack simulation is loopback-only and documented honestly", () => {
@@ -3397,14 +3397,14 @@ await ok("preview: Buy Now Gumroad button (button only, listing not published)",
       'target="_blank"', 'rel="noopener noreferrer"',
       "pay only on gumroad.com",
       "Defence Bot Gumroad listing is not published yet",
-      "<b>218</b> tests passing"])
+      "<b>222</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   // Button only: no invented product listing URL, no in-app payment fields.
   assert.ok(!/moelicious7\.gumroad\.com\/l\//.test(html), "no fake listing link");
   assert.ok(!/type="(?:password|text)"[^>]*(?:card|cvv)/i.test(html), "no card fields");
   const readme = readFileSync(new URL("./README.md", import.meta.url), "utf8");
   for (const marker of ["## Buy Now (Gumroad)", "https://moelicious7.gumroad.com/",
-      "not published yet", "218 tests"])
+      "not published yet", "222 tests"])
     assert.ok(readme.includes(marker), marker);
 });
 
@@ -3413,12 +3413,12 @@ await ok("preview: professional product information inside the guide", () => {
   for (const marker of ['id="product-info"',
       "professional product information", "What you get",
       "Protection included", "Requirements", "Price &amp; buying",
-      "218 test groups", "not</b> a military certification",
-      "Pay only on gumroad.com", "<b>218</b> tests passing"])
+      "222 test groups", "not</b> a military certification",
+      "Pay only on gumroad.com", "<b>222</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   const readme = readFileSync(new URL("./README.md", import.meta.url), "utf8");
   for (const marker of ["## Professional product information",
-      "218 test groups", "Node 22.6+"])
+      "222 test groups", "Node 22.6+"])
     assert.ok(readme.includes(marker), marker);
 });
 
@@ -3427,12 +3427,74 @@ await ok("preview: A$20/month subscription package (button only, not published)"
   for (const marker of ['class="cta-subscribe"',
       "Subscribe — A$20/month package", "A$20/month</b> subscription package",
       "cancel any time on Gumroad once live",
-      "no payment is taken in this app", "<b>218</b> tests passing"])
+      "no payment is taken in this app", "<b>222</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   assert.ok(!/moelicious7\.gumroad\.com\/l\//.test(html), "no fake listing link");
   const readme = readFileSync(new URL("./README.md", import.meta.url), "utf8");
-  for (const marker of ["A$20/month subscription package", "218 tests"])
+  for (const marker of ["A$20/month subscription package", "222 tests"])
     assert.ok(readme.includes(marker), marker);
+});
+
+
+await ok("software doctor: healthy Windows install passes, no secret values", () => {
+  const report = m.softwareDoctor({ platform: "win32", nodeVersion: "22.6.0",
+    env: { AAA_KEY: "super-secret-value-123" },
+    exists: () => true,
+    read: () => JSON.stringify({ target: "http://127.0.0.1:3000" }) });
+  assert.equal(report.ok, true, JSON.stringify(report.checks));
+  assert.equal(report.platform, "Windows");
+  assert.ok(!JSON.stringify(report).includes("super-secret-value-123"),
+    "doctor never prints secret values");
+  assert.ok(report.checks.some((c) => c.detail.includes("start-windows.bat")));
+});
+await ok("software doctor: old Node, missing files and bad config are flagged", () => {
+  const report = m.softwareDoctor({ platform: "darwin", nodeVersion: "20.0.0",
+    env: {}, exists: (f) => f === "config.json",
+    read: () => "not json" });
+  assert.equal(report.ok, false);
+  assert.equal(report.platform, "macOS");
+  assert.ok(report.checks.some((c) => c.name === "Node.js" && !c.ok));
+  assert.ok(report.checks.some((c) => c.name === "Package files" && !c.ok &&
+    c.detail.includes("start-macos.command")));
+  assert.ok(report.checks.some((c) => c.name === "Config" && !c.ok));
+  const fresh = m.softwareDoctor({ platform: "linux", nodeVersion: "24.0.0",
+    env: {}, exists: (f) => f !== "config.json", read: () => "{}" });
+  assert.ok(fresh.checks.some((c) => c.name === "Config" && !c.ok &&
+    c.detail.includes("--init")));
+});
+await ok("software package: launchers for Windows/Mac/Linux + design doc", () => {
+  const read = (f) => readFileSync(new URL("./" + f, import.meta.url), "utf8");
+  for (const marker of ["start-windows.bat", "node", "--doctor",
+      "--simulate-attacks", "First-time setup"])
+    assert.ok(read("start-windows.bat").includes(marker) ||
+      marker === "start-windows.bat", marker);
+  for (const f of ["start-macos.command", "start-linux.sh"]) {
+    const s = read(f);
+    assert.ok(s.startsWith("#!/usr/bin/env bash"), f);
+    for (const marker of ["--doctor", "--simulate-attacks", "--init",
+        "Node.js 22.6"]) assert.ok(s.includes(marker), f + " " + marker);
+  }
+  const design = read("SOFTWARE-DESIGN.md");
+  for (const marker of ["Software Design", "Windows", "macOS", "Linux",
+      "A$20/month", "not signed native installers",
+      "pull-request only", "222 test groups"])
+    assert.ok(design.includes(marker), marker);
+  const pkg = JSON.parse(read("package.json"));
+  assert.ok(pkg.scripts.doctor.includes("--doctor"));
+});
+await ok("preview: Software design page, 42 pages/icons matching", () => {
+  const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
+  for (const marker of ['id="software"', 'data-p="software"',
+      "#cyber-software", "Software design — Windows, Mac",
+      "start-windows.bat", "start-macos.command", "start-linux.sh",
+      "npm run doctor", "SOFTWARE-DESIGN.md",
+      "script launchers</b>, not signed native installers",
+      "<b>42</b> defence pages", "<b>222</b> tests passing"])
+    assert.ok(html.includes(marker), marker);
+  const btns = [...html.matchAll(/data-p="([^"]+)"/g)].map((x) => x[1]);
+  assert.equal(btns.length, 42);
+  assert.equal(new Set(btns).size, 42, "unique wheel icons");
+  for (const b of btns) assert.ok(html.includes(`id="${b}"`), b);
 });
 
 console.log(`\n${passed} passed, 0 failed`);

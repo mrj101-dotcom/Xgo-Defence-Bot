@@ -10,7 +10,8 @@
     "mfa-setup": "node --experimental-strip-types defence-bot.ts --mfa-setup",
     "start": "node --experimental-strip-types defence-bot.ts",
     "test": "node --experimental-strip-types test.js",
-    "simulate": "node --experimental-strip-types defence-bot.ts --simulate-attacks"
+    "simulate": "node --experimental-strip-types defence-bot.ts --simulate-attacks",
+    "doctor": "node --experimental-strip-types defence-bot.ts --doctor"
   },
   "type": "module",
   "version": "1000.0.0"

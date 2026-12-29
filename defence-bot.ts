@@ -1,4 +1,4 @@
-import { writeFileSync, renameSync } from "node:fs";
+import { writeFileSync, renameSync, existsSync } from "node:fs";
 import { randomBytes, randomInt } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
@@ -11512,6 +11512,67 @@ export async function simulateFalseAttacks(): Promise<{
     falsePositives, missed, results };
 }
 
+
+// ===== software doctor (install health check) =====
+// Cross-platform software check for the designed package: Node version,
+// platform, package files, config validity and whether secret keys are
+// present in the environment. It never prints a secret value, never
+// changes anything, and never touches the network.
+export function softwareDoctor(opts: any = {}): {
+  ok: boolean; platform: string;
+  checks: { name: string; ok: boolean; detail: string }[];
+} {
+  const cwd = opts.cwd || process.cwd();
+  const env = opts.env || process.env;
+  const exists = opts.exists || ((name: string) => existsSync(pathJoin(cwd, name)));
+  const read = opts.read || ((name: string) => readFileSync(pathJoin(cwd, name), "utf8"));
+  const platformNames: Record<string, string> = {
+    win32: "Windows", darwin: "macOS", linux: "Linux",
+  };
+  const platform = platformNames[opts.platform || process.platform] ||
+    String(opts.platform || process.platform);
+  const checks: { name: string; ok: boolean; detail: string }[] = [];
+  const version = String(opts.nodeVersion || process.versions.node);
+  const [major, minor] = version.split(".").map((n: string) => parseInt(n, 10) || 0);
+  const nodeOk = major > 22 || (major === 22 && minor >= 6);
+  checks.push({ name: "Node.js", ok: nodeOk,
+    detail: nodeOk ? `v${version} (22.6+ required)`
+      : `v${version} is too old — install Node.js 22.6+ from nodejs.org` });
+  checks.push({ name: "Platform", ok: true,
+    detail: `${platform} — use the ${platform === "Windows" ? "start-windows.bat"
+      : platform === "macOS" ? "start-macos.command" : "start-linux.sh"} launcher` });
+  const files = ["defence-bot.ts", "index.html", "package.json",
+    "config.example.json", "SOFTWARE-DESIGN.md",
+    "start-windows.bat", "start-macos.command", "start-linux.sh"];
+  const missing = files.filter((f) => !exists(f));
+  checks.push({ name: "Package files", ok: missing.length === 0,
+    detail: missing.length === 0 ? `all ${files.length} software files present`
+      : `missing: ${missing.join(", ")} — re-download the ZIP` });
+  if (!exists("config.json")) {
+    checks.push({ name: "Config", ok: false,
+      detail: "config.json not created yet — run first-time setup (--init)" });
+  } else {
+    try {
+      const result = validateConfig(JSON.parse(read("config.json")));
+      checks.push({ name: "Config", ok: result.errors.length === 0,
+        detail: result.errors.length === 0
+          ? `config.json valid (${result.warnings.length} warning(s))`
+          : `config.json has ${result.errors.length} error(s) — fix before starting` });
+    } catch {
+      checks.push({ name: "Config", ok: false,
+        detail: "config.json is not valid JSON — fix it or re-run --init" });
+    }
+  }
+  const secretNames = ["AAA_KEY", "LOG_KEY", "MFA_SECRET", "KILL_SWITCH_KEY",
+    "TWO_FACTOR_KEY", "MILITARY_COMMAND_KEY"];
+  const present = secretNames.filter((n) => typeof env[n] === "string" && env[n].length > 0);
+  checks.push({ name: "Secret keys", ok: true,
+    detail: present.length
+      ? `${present.length} secret key(s) present in environment (values never shown)`
+      : "no secret keys set yet — set them in the environment, never in code" });
+  return { ok: checks.every((c) => c.ok), platform, checks };
+}
+
 if (process.argv[1]?.endsWith("defence-bot.ts")) {
   if (process.argv.includes("--init")) {
     for (const [name, text] of [["config.json", CONFIG_TEMPLATE], ["vpn-setup.sh", VPN_SCRIPT]]) {
@@ -12125,6 +12186,15 @@ if (process.argv[1]?.endsWith("defence-bot.ts")) {
       console.log(`Could not run false-attack simulation (${e.message})`);
       process.exitCode = 2;
     });
+  } else if (process.argv.includes("--doctor")) {
+    const report = softwareDoctor();
+    console.log("Xgo Defence Bot — software health check (doctor)");
+    for (const c of report.checks)
+      console.log(`${c.ok ? "PASS" : "FIX "}  ${c.name}: ${c.detail}`);
+    console.log(report.ok
+      ? "Result: software is ready. Start in monitor mode first."
+      : "Result: fix the items above, then run the doctor again.");
+    if (!report.ok) process.exitCode = 1;
   } else if (process.argv.includes("--2fa-setup")) {
     // One-time recovery codes for the owner MFA gate. Codes are shown once
     // here; only their hashes go in the environment. Store codes offline.

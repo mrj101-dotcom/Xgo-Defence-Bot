@@ -911,7 +911,7 @@ US$19 · By Joel Garland
   staging first.
 - **Price:** US$19 one-time, or **A$20/month subscription package**
   (cancel any time on Gumroad once live) · By Joel Garland · Xgo Australia.
-- **Standard:** 218 test groups, fail-closed critical actions, hash-only
+- **Standard:** 222 test groups, fail-closed critical actions, hash-only
   logging, honest limits stated per layer; no guarantee against every
   possible attack — keep the app patched, MFA on, backups tested.
 
@@ -1120,3 +1120,11 @@ using the purchased copy as intended.
 - **Smaller wrapping phone text:** body/headings/cards/steps/diagrams use a compact phone type scale, step/flex/grid children can shrink (`min-width:0`), long words/code wrap, and code blocks wrap instead of running off the right edge. 212 tests.
 - **Attack Test (simulated false attacks):** `npm run simulate` / `--simulate-attacks` sends 19 synthetic attacks + 4 normal cases to a throwaway loopback bot (fresh bot per case), reports PASS/FAIL with HTTP status, 19/19 blocked and 4/4 normal allowed at v1000.0, honest simulated-only limits, Attack Test preview page (41st page). 215 tests.
 - **Buy Now Gumroad button:** front-page Buy Now button linking to the Xgo Gumroad store (https://moelicious7.gumroad.com/), US$19, pay-only-on-gumroad.com warning; listing not published yet (button only), honest note in preview + README. 218 tests.
+
+- **Software design + cross-platform launchers:** `SOFTWARE-DESIGN.md`
+  (architecture, control-panel design, packaging, honest roadmap),
+  `start-windows.bat` / `start-macos.command` / `start-linux.sh` menu
+  launchers (Node.js 22.6+ check, start/setup/doctor/tests/simulate),
+  `npm run doctor` / `--doctor` install health check that never prints a
+  secret value, and a Software preview page (42nd page). Script launchers,
+  not signed native installers yet. 222 tests.
