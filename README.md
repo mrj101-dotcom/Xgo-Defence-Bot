@@ -539,7 +539,15 @@ keys, webhooks or admin users):
   shell/delete/payment): 6+ sources in one category in the window
   (`maxSourcesPerCategory`) is a category swarm, and all three
   categories active at once across 6+ sources blocks immediately
-  (`classifyAgentSwarm()` is exported). Practical
+  (`classifyAgentSwarm()` is exported, with expanded recon/credential/
+  action patterns, `AGENT_CATEGORY_INFO` describing each category and
+  its defence, and `categoryStats()` / `stats().categories` reporting
+  live events + distinct sources per category and whether all three
+  are active at once). The preview shows an original AI bot picture
+  for each category — Recon (radar-eyed scanner), Credential (gold
+  key-holder) and Action/Tool (tool-armed) — on both the Agent and
+  Agent Swarm pages, and the bottom icon wheel slides down to hide
+  and back up on tap or swipe of its handle. Practical
   limits: thresholds tunable in `agentSwarmGuard`, correlation tracks
   sensitive/AI paths only (normal public visitors are not counted),
   own authorised multi-agent endpoints go in `allowPaths`, monitor mode

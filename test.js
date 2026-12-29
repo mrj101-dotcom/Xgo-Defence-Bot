@@ -2712,4 +2712,40 @@ await ok("pwa phone app: manifest, service worker, icons, install prompt", () =>
     assert.ok(readFileSync(new URL("./" + f, import.meta.url), "utf8").includes("<svg"));
 });
 
+await ok("agent categories upgraded: expanded classify, info, category stats", () => {
+  assert.deepEqual(m.classifyAgentSwarm("subdomain enumeration and banner grabbing"), ["recon"]);
+  assert.deepEqual(m.classifyAgentSwarm("otp token replay session hijack"), ["credential"]);
+  assert.deepEqual(m.classifyAgentSwarm("export data, create api key, change payout"), ["action"]);
+  for (const c of ["recon", "credential", "action"]) {
+    assert.ok(m.AGENT_CATEGORY_INFO[c].label.includes("AI Bot"));
+    assert.ok(m.AGENT_CATEGORY_INFO[c].does && m.AGENT_CATEGORY_INFO[c].defence);
+  }
+  const g = new m.AgentSwarmGuard({ maxSourcesPerCategory: 99, maxSourcesPerPayload: 99,
+    maxIpsPerFingerprint: 99, maxSourcesPerPathPerMinute: 99, maxEndpointsPerSwarm: 99,
+    maxBurstPerMinute: 99 }, () => {});
+  g.decide({ ip: "1.1.1.1", path: "/api/agent", bodyText: "scan endpoints" });
+  g.decide({ ip: "2.2.2.2", path: "/login", bodyText: "credential stuffing" });
+  g.decide({ ip: "3.3.3.3", path: "/api/agent", bodyText: "mcp tool-call shell" });
+  const cats = g.categoryStats();
+  assert.equal(cats.recon.sources, 1); assert.equal(cats.credential.sources, 1);
+  assert.equal(cats.action.sources, 2); assert.equal(cats.allThreeActive, true);
+  assert.equal(g.stats().categories.allThreeActive, true);
+});
+await ok("preview: AI bot pictures in 3 categories + sliding wheel tap/swipe", () => {
+  const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
+  for (const id of ["bot-recon", "bot-credential", "bot-action"]) {
+    assert.ok(html.includes(`id="${id}"`), id + " picture symbol");
+    assert.ok((html.match(new RegExp(`href="#${id}"`, "g")) ?? []).length >= 2,
+      id + " shown on Agent and Swarm pages");
+  }
+  for (const label of ["Recon AI Bot", "Credential AI Bot", "Action / Tool AI Bot"])
+    assert.ok(html.includes(label), label);
+  assert.ok((html.match(/class="bot-card /g) ?? []).length >= 6, "bot cards both pages");
+  assert.ok(html.includes("body.wheel-hidden nav{transform:translateY"), "wheel slides down");
+  assert.ok(html.includes("transition:transform"), "wheel slide animation");
+  assert.ok(html.includes("setWheel") && html.includes("touchstart") && html.includes("touchend"),
+    "tap + swipe hide/open");
+  assert.ok(html.includes("tap to open"), "open hint when hidden");
+});
+
 console.log(`\n${passed} passed, 0 failed`);

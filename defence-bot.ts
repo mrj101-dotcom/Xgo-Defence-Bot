@@ -6351,14 +6351,28 @@ export function inspectAgentSwarmPayload(text: string):
 // 3) Action/tool agents — AI prompts, MCP/tool calls, shell/delete/
 //    payment/email/persistence actions.
 export type AgentSwarmCategory = "recon" | "credential" | "action";
+// The three agent categories shown as AI bot pictures in the preview:
+// what each kind of agent does, and the defence that stops it.
+export const AGENT_CATEGORY_INFO: Record<AgentSwarmCategory,
+  { label: string; does: string; defence: string }> = {
+  recon: { label: "Recon AI Bot",
+    does: "Probes, scans, enumerates and scrapes to map your site, API and endpoints.",
+    defence: "Behaviour scoring, endpoint-division and synchronised-hit correlation slow then block it." },
+  credential: { label: "Credential AI Bot",
+    does: "Stuffs and sprays logins, sign-ups and resets, and replays stolen sessions or codes.",
+    defence: "Credential velocity limits, leaked-password checks, fresh 2FA and persistence MFA stop takeover." },
+  action: { label: "Action / Tool AI Bot",
+    does: "Calls AI/MCP tools to run shell, delete, pay, export data or plant persistence.",
+    defence: "Tool-call patterns, user-access double proof, human approval and the owner kill switch stop it." },
+};
 export function classifyAgentSwarm(text: string, path = ""): AgentSwarmCategory[] {
   const body = (String(path || "") + "\n" + String(text || "")).toLowerCase();
   const categories: AgentSwarmCategory[] = [];
-  if (/\b(?:recon|probe|probing|scan|scanning|enumerate|enumeration|scrape|scraping|fingerprint|discover|map\s+(?:the\s+)?(?:site|api|endpoints?)|endpoint\s+discovery|crawl)\b/.test(body))
+  if (/\b(?:recon|probe|probing|scan|scanning|port\s*scan|enumerate|enumeration|scrape|scraping|fingerprint|discover|map\s+(?:the\s+)?(?:site|api|endpoints?)|endpoint\s+discovery|crawl|subdomain|dns\s+(?:lookup|enumeration)|fuzz\w*|banner\s*grab\w*|directory\s*brute|osint|harvest\s+(?:urls?|links?|endpoints?))\b/.test(body))
     categories.push("recon");
-  if (/\b(?:credential|password|login|log\s*in|signin|sign\s*in|signup|sign\s*up|register|reset|stuffing|spraying|account\s+takeover|brute[-\s]?force)\b|\/(?:login|signin|signup|register|reset|account)(?:\/|\s|$)/.test(body))
+  if (/\b(?:credential|password|login|log\s*in|signin|sign\s*in|signup|sign\s*up|register|reset|stuffing|spraying|account\s+takeover|brute[-\s]?force|otp|mfa\s*code|session\s*hijack|cookie\s*theft|token\s*replay|credential\s*harvest\w*)\b|\/(?:login|signin|signup|register|reset|account)(?:\/|\s|$)/.test(body))
     categories.push("credential");
-  if (/\b(?:tool[-\s]?call|function[-\s]?call|mcp|shell|bash|powershell|delete|payment|transfer|send\s+email|persistence|api\s+key|webhook|prompt|completion|agent\s+task)\b|\/(?:api\/)?(?:ai|llm|chat|agent|agents|mcp|tools?|checkout|payment)(?:\/|\s|$)/.test(body))
+  if (/\b(?:tool[-\s]?call|function[-\s]?call|mcp|shell|bash|powershell|delete|payment|transfer|send\s+email|persistence|api\s+key|webhook|prompt|completion|agent\s+task|code\s*execution|run\s+(?:a\s+)?command|exfil\w*|export\s+data|file\s*upload|create\s+(?:api\s*key|webhook|user)|change\s+(?:password|email|payout)|refund|plugin\s*install)\b|\/(?:api\/)?(?:ai|llm|chat|agent|agents|mcp|tools?|checkout|payment)(?:\/|\s|$)/.test(body))
     categories.push("action");
   return categories;
 }
@@ -6428,7 +6442,23 @@ export class AgentSwarmGuard {
     alert: Alert = (m) => console.warn("[agent-swarm]", m)) {
     this.options = options; this.alert = alert;
   }
-  stats() { return { ...this.counts }; }
+  stats() { return { ...this.counts, categories: this.categoryStats() }; }
+  // Live picture of the three agent categories in the correlation
+  // window: events + distinct sources each, and whether all three
+  // categories are active at once (the many-at-a-time swarm signal).
+  categoryStats(now = Date.now()): Record<AgentSwarmCategory,
+      { events: number; sources: number }> & { allThreeActive: boolean } {
+    const windowMs = Math.min(Math.max(this.options.windowMinutes ?? 5, 1), 60) * 60_000;
+    const recent = this.events.filter((e) => now - e.at < windowMs);
+    const out = {} as Record<AgentSwarmCategory, { events: number; sources: number }>;
+    for (const category of ["recon", "credential", "action"] as const) {
+      const inCategory = recent.filter((e) => e.categories.includes(category));
+      out[category] = { events: inCategory.length,
+        sources: new Set(inCategory.map((e) => e.ip)).size };
+    }
+    return { ...out, allThreeActive:
+      out.recon.sources > 0 && out.credential.sources > 0 && out.action.sources > 0 };
+  }
   isSwarm(now = Date.now()): boolean { return now < this.swarmUntil; }
   private allowedPath(path: string, prefixes?: string[]): boolean {
     return (prefixes ?? []).some((prefix) => path.startsWith(normalizePath(prefix)));
