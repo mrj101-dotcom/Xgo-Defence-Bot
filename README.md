@@ -533,11 +533,37 @@ keys, webhooks or admin users):
   egress, prompt-injection defence, plus missing per-agent identity/
   scoped tokens, tool allowlists, human approval, rate/cost/concurrency
   caps, sandboxing, audit log, egress allowlist) with fixes. Practical
+  Three agent categories are tracked many-at-a-time — Recon
+  (probe/scan/enumerate/scrape), Credential (login/signup/reset/
+  stuffing/spraying) and Action/Tool (AI prompts, MCP/tool calls,
+  shell/delete/payment): 6+ sources in one category in the window
+  (`maxSourcesPerCategory`) is a category swarm, and all three
+  categories active at once across 6+ sources blocks immediately
+  (`classifyAgentSwarm()` is exported). Practical
   limits: thresholds tunable in `agentSwarmGuard`, correlation tracks
   sensitive/AI paths only (normal public visitors are not counted),
   own authorised multi-agent endpoints go in `allowPaths`, monitor mode
   watches first, and it cannot be switched off. Defence of your own
   site only — it never commands anyone else's agents.
+- **User Access Agent Guard (extra security for agents in user areas)**
+  — agent-like requests (agent/bot/tool user-agents, agent/MCP identity
+  headers, headless/automation signals) to `/account`, `/settings`,
+  `/profile` or `/billing` (configurable `userAccessGuard.protectedPaths`)
+  must present BOTH a fresh signed user 2FA assertion (authenticator/
+  passkey; email only with `allowEmailMethod: true`) AND a fresh signed
+  agent-identity assertion (`signAgentAccessAssertion`, key in
+  `AGENT_ACCESS_KEY`) issued by your app for that user, presented as
+  `x-xgo-agent-*` headers alongside the `x-xgo-2fa-*` headers. Either
+  alone is refused; headers are stripped upstream; identities hashed in
+  logs; human browser traffic is unaffected; fail-closed with no keys
+  configured. `auditUserAccessAgents()` /
+  `--audit-user-access-agents <file>` audits shared sessions, agents
+  changing password/email/payout without approval, anonymous/unlogged
+  agent access, long-lived tokens, and missing fresh 2FA/signed
+  identity/human approval/revocation/audit logging, with fixes. It
+  cannot be switched off; monitor mode logs first. Honest limit: a
+  perfectly disguised agent may not look agent-like — session binding,
+  passkeys, AAA and persistence MFA are the other layers.
 - **2FA security (for the user)** — two parts. (1) Owner/admin: the TOTP
   authenticator gate now does **step-up** — sensitive/persistence changes
   (API keys, webhooks, roles, backups…) need a *fresh* 2FA pass within
@@ -652,7 +678,7 @@ node --experimental-strip-types defence-bot.ts --mfa-setup  # prints your MFA se
 2. Set secrets as environment variables — never in code or Git:
    `LOG_KEY` and `MFA_SECRET`, each 32+ characters. Optional: `KILL_SWITCH_KEY` (owner kill switch), `VPN_DEVICE_KEY` (device assertions), `DROPBOX_APP_SECRET` (Dropbox webhooks), `AAA_KEY` (role assertions).
 3. `npm start` — then test on staging before real traffic.
-4. `npm test` — 161 test groups, including live proxy + MFA/2FA + every
+4. `npm test` — 167 test groups, including live proxy + MFA/2FA + every
    guard (Agent, Credential, Image, VPN, Dropbox, AI/kill switch,
    Legacy/DDoS, Sentinel, Clone, Secret/Shell, AD Paths, Exploit, SQL,
    OSINT Privacy, Subdomains, Censys, Malware, Static, Scam, Video Tools, WhatsApp, Defence Tools)

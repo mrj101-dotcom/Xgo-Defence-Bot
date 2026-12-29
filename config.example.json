@@ -261,6 +261,18 @@
     "maxIpsPerFingerprint": 5,
     "maxSourcesPerPathPerMinute": 8,
     "maxEndpointsPerSwarm": 10,
-    "maxBurstPerMinute": 25
+    "maxBurstPerMinute": 25,
+    "maxSourcesPerCategory": 6
+  },
+  "userAccessGuard": {
+    "mode": "enforce",
+    "protectedPaths": [
+      "/account",
+      "/settings",
+      "/profile",
+      "/billing"
+    ],
+    "freshMinutes": 10,
+    "allowEmailMethod": false
   }
 }

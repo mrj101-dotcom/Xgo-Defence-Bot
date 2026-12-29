@@ -2469,4 +2469,110 @@ await ok("proxy agent swarm: orchestration body blocked, normal passes", async (
 });
 
 
+
+await ok("agent swarm categories: recon/credential/action classified", () => {
+  assert.deepEqual(m.classifyAgentSwarm("probe and enumerate endpoints, scrape the api"), ["recon"]);
+  assert.deepEqual(m.classifyAgentSwarm("credential stuffing login password spraying"), ["credential"]);
+  assert.deepEqual(m.classifyAgentSwarm("mcp tool-call shell delete payment"), ["action"]);
+  assert.deepEqual(m.classifyAgentSwarm("scan endpoints then credential stuffing then tool-call shell"),
+    ["recon", "credential", "action"]);
+  assert.deepEqual(m.classifyAgentSwarm("hello there"), []);
+  assert.ok(m.classifyAgentSwarm("", "/login").includes("credential"));
+  assert.ok(m.classifyAgentSwarm("", "/api/agent").includes("action"));
+});
+await ok("agent swarm many-at-a-time: category swarm + all three categories blocked", () => {
+  const now = Date.now();
+  const g = new m.AgentSwarmGuard({ maxSourcesPerCategory: 3, maxSourcesPerPayload: 99,
+    maxIpsPerFingerprint: 99, maxSourcesPerPathPerMinute: 99,
+    maxEndpointsPerSwarm: 99, maxBurstPerMinute: 999 }, () => {});
+  for (let i = 0; i < 2; i++)
+    assert.equal(g.decide({ ip: `10.1.0.${i}`, path: "/api/agent",
+      bodyText: "recon probe endpoints " + i, fingerprint: "r" + i, now: now + i * 3000 }).allow, true);
+  const third = g.decide({ ip: "10.1.0.9", path: "/api/agent",
+    bodyText: "recon probe endpoints 9", fingerprint: "r9", now: now + 9000 });
+  assert.equal(third.allow, false);
+  assert.ok(third.reasons.some((r) => /recon agent swarm many-at-a-time/.test(r)));
+  const all = new m.AgentSwarmGuard({ maxSourcesPerCategory: 99, maxSourcesPerPayload: 99,
+    maxIpsPerFingerprint: 99, maxSourcesPerPathPerMinute: 99,
+    maxEndpointsPerSwarm: 99, maxBurstPerMinute: 999 }, () => {});
+  const bodies = ["recon scan endpoints", "credential login password", "mcp tool-call shell",
+    "probe enumerate api", "signup register account", "agent task payment"];
+  let last;
+  bodies.forEach((bodyText, i) => {
+    last = all.decide({ ip: `10.2.0.${i}`, path: "/api/agent", bodyText,
+      fingerprint: "c" + i, now: now + i * 3000 });
+  });
+  assert.equal(last.allow, false);
+  assert.ok(last.reasons.some((r) => /all three agent categories/.test(r)));
+});
+
+
+
+// User Access Agent Guard: extra security when agents touch user areas
+await ok("user access agents: human passes, agent without assertions blocked", () => {
+  const g = new m.UserAccessAgentGuard({}, () => {});
+  assert.equal(g.decide({ path: "/account", headers: { "user-agent": "Mozilla/5.0" } }).allow, true);
+  assert.equal(g.decide({ path: "/", headers: { "user-agent": "AI-Agent/1.0" } }).allow, true);
+  const blocked = g.decide({ path: "/settings", headers: { "user-agent": "AI-Agent/1.0" } });
+  assert.equal(blocked.allow, false);
+  assert.equal(blocked.reasons.length, 2);
+  assert.equal(m.isAgentLikeRequest({ "user-agent": "Mozilla/5.0" }), false);
+  assert.equal(m.isAgentLikeRequest({ "x-mcp-client": "x" }), true);
+  assert.equal(m.validateConfig({ target: "http://127.0.0.1:3000",
+    userAccessGuard: { mode: "off" } }).errors.length >= 1, true);
+});
+await ok("user access agents: fresh 2FA + signed agent identity both required", () => {
+  process.env.TWO_FACTOR_KEY = "test-two-factor-key-32-chars-long!!";
+  process.env.AGENT_ACCESS_KEY = "test-agent-access-key-32-chars!!";
+  const g = new m.UserAccessAgentGuard({}, () => {});
+  const now = Date.now();
+  const userSig = m.signTwoFactorAssertion(process.env.TWO_FACTOR_KEY, "userhash1", "webauthn", now);
+  const agentSig = m.signAgentAccessAssertion(process.env.AGENT_ACCESS_KEY, "agenthash1", "userhash1", now);
+  const base = { "user-agent": "AI-Agent/1.0", "x-xgo-2fa-user": "userhash1",
+    "x-xgo-2fa-method": "webauthn", "x-xgo-2fa-ts": String(now), "x-xgo-2fa-sig": userSig,
+    "x-xgo-agent-id": "agenthash1", "x-xgo-agent-ts": String(now), "x-xgo-agent-sig": agentSig };
+  assert.equal(g.decide({ path: "/billing", headers: base, now }).allow, true);
+  assert.equal(g.decide({ path: "/billing", headers: { ...base, "x-xgo-agent-sig": "0".repeat(64) }, now }).allow, false);
+  assert.equal(g.decide({ path: "/billing", headers: { ...base, "x-xgo-2fa-method": "email",
+    "x-xgo-2fa-sig": m.signTwoFactorAssertion(process.env.TWO_FACTOR_KEY, "userhash1", "email", now) }, now }).allow, false);
+  const stale = now - 11 * 60_000;
+  assert.equal(g.decide({ path: "/billing", headers: { ...base,
+    "x-xgo-agent-ts": String(stale),
+    "x-xgo-agent-sig": m.signAgentAccessAssertion(process.env.AGENT_ACCESS_KEY, "agenthash1", "userhash1", stale) }, now }).allow, false);
+  assert.equal(g.stats().agentAllowed, 1);
+  delete process.env.TWO_FACTOR_KEY; delete process.env.AGENT_ACCESS_KEY;
+});
+await ok("user access agent audit: shared session flagged, hardened passes", () => {
+  const weak = m.auditUserAccessAgents("agents can access user accounts without 2fa, agents share the user's session cookie, agents can change payout without approval, long-lived agent tokens never expire");
+  assert.equal(weak.ok, false);
+  assert.ok(weak.findings.length >= 4);
+  const strong = m.auditUserAccessAgents("fresh passkey 2fa for agent access, signed agent identity per-agent identity, human approval for sensitive agent actions, revoke kill switch, audit log agent access log");
+  assert.equal(strong.ok, true);
+  assert.equal(strong.findings.length, 0);
+});
+await ok("proxy user access agents: agent blocked from account, human passes", async () => {
+  const target = createServer((req, res) => { req.resume(); req.on("end", () => {
+    res.writeHead(200, { "content-type": "text/plain" }); res.end("site"); }); });
+  await new Promise((r) => target.listen(0, "127.0.0.1", r));
+  const bot = m.startBot({ port: 0, target: `http://127.0.0.1:${target.address().port}`,
+    allowedHosts: ["good.example"], mfaPaths: [],
+    logFile: join(tmp, "bot-useraccess.log"), blockFile: join(tmp, "blocks-useraccess.json"),
+    agentGuard: { mode: "monitor" } });
+  await new Promise((r) => bot.server.once("listening", r));
+  const port = bot.server.address().port;
+  const send = (path, ua) => new Promise((resolve, reject) => {
+    const req = httpRequest({ hostname: "127.0.0.1", port, path, method: "GET",
+      headers: { host: "good.example", "user-agent": ua } },
+      (res) => { let data = ""; res.on("data", (c) => data += c);
+        res.on("end", () => resolve({ status: res.statusCode, data })); });
+    req.on("error", reject); req.end(); });
+  try {
+    assert.equal((await send("/billing", "AI-Agent/1.0")).status, 403);
+    assert.equal((await send("/billing", "Mozilla/5.0")).status, 200);
+    assert.equal((await send("/", "AI-Agent/1.0")).status, 200);
+    assert.ok(bot.userAccessGuard.stats().denied >= 1);
+  } finally { bot.stop(); bot.server.close(); target.close(); }
+});
+
+
 console.log(`\n${passed} passed, 0 failed`);
