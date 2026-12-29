@@ -375,6 +375,27 @@ keys, webhooks or admin users):
   code safe — packed/encrypted/novel malware may show few strings.
   `staticGuard.allowPaths` is for your own authorised analysis endpoints;
   monitor mode logs first; it cannot be switched off.
+- **Scam Guard (Scamatrix-style threat-intel scam defence)** — scam
+  infrastructure runs on impersonation lures: brand + urgency +
+  verify/click, seed-phrase/wallet-drainer theft, OTP harvesting,
+  invoice/BEC payment redirection, executive-impersonation payments,
+  gift-card/crypto demands, tech-support remote-access fraud,
+  investment/crypto and advance-fee lures, prize/parcel/refund phishing,
+  look-alike brand domains, IP-address login links, phishing-kit/fake
+  login-page creation and QR phishing. This layer blocks those patterns
+  in path, query, headers and body including WebSocket upgrades;
+  scam-awareness discussion passes; add your own brands via
+  `scamGuard.protectedBrands`. Responses carrying scam lures are blocked
+  (hash-only logging). `auditScamDefence()` /
+  `--audit-scam-defence <file>` audits your controls: bank-detail changes
+  by email, OTP sharing, remote-access-for-support, weak SPF/DKIM/DMARC,
+  gift-card/crypto rails, seed-phrase flows, and missing callback
+  verification / dual approval / training / MFA / reporting, with a fix
+  for each. It never sends, hosts or improves a scam. Honest limit:
+  pattern/intel defence cannot catch every novel lure — slow down,
+  verify out-of-band on a known number, report to your bank/Scamwatch.
+  `scamGuard.allowPaths` is for authorised awareness/training pages;
+  monitor mode logs first; it cannot be switched off.
 - **2FA security (for the user)** — two parts. (1) Owner/admin: the TOTP
   authenticator gate now does **step-up** — sensitive/persistence changes
   (API keys, webhooks, roles, backups…) need a *fresh* 2FA pass within

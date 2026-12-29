@@ -1845,4 +1845,60 @@ await ok("proxy static: encoded chain query blocked, normal passes", async () =>
   } finally { bot.stop(); bot.server.close(); target.close(); }
 });
 
+
+// Scam Guard (Scamatrix-style threat-intel scam defence)
+await ok("scam guard: impersonation/seed/bec/remote/investment lures blocked, safe passes", () => {
+  const g = new m.ScamGuard({}, () => {});
+  assert.equal(g.decide({ path: "/api/x", bodyText: "PayPal urgent account suspended verify now click here" }).allow, false);
+  assert.equal(g.decide({ path: "/api/x", bodyText: "enter your seed phrase to validate wallet claim airdrop" }).allow, false);
+  assert.equal(g.decide({ path: "/api/x", bodyText: "updated bank details pay invoice to the new account" }).allow, false);
+  assert.equal(g.decide({ path: "/api/x", bodyText: "Microsoft support install AnyDesk remote access code virus infected" }).allow, false);
+  assert.equal(g.decide({ path: "/api/x", bodyText: "guaranteed risk-free crypto investment double your profit" }).allow, false);
+  assert.equal(g.decide({ path: "/api/x", bodyText: "pay tax debt with gift cards immediately avoid arrest warrant" }).allow, false);
+  assert.equal(g.decide({ path: "/api/comment", bodyText: "How do we spot a scam and protect staff? Report a scam to Scamwatch" }).allow, true);
+  assert.equal(g.decide({ path: "/about", bodyText: "Our shop accepts card and cash" }).allow, true);
+  const own = new m.ScamGuard({ allowPaths: ["/training"] }, () => {});
+  assert.equal(own.decide({ path: "/training/lure", bodyText: "PayPal urgent verify now click here" }).allow, true);
+});
+await ok("scam audit: bec/otp/remote flagged, hardened passes", () => {
+  const weak = m.auditScamDefence("bank details changed by email pay invoices without verifying, staff share otp codes, remote access anydesk allowed for support, no dmarc");
+  assert.equal(weak.ok, false);
+  assert.ok(weak.findings.some((f) => f.severity === "critical"));
+  assert.ok(weak.findings.length >= 7);
+  const strong = m.auditScamDefence("dmarc spf dkim p=reject, callback known number out-of-band verification, dual approval payment limits, scam awareness training, mfa passkey, report scamwatch incident process");
+  assert.equal(strong.ok, true);
+  assert.equal(strong.findings.length, 0);
+});
+await ok("scam guard: lure response blocked, config-off refused", () => {
+  const g = new m.ScamGuard({}, () => {});
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "Telstra urgent account suspended verify now click here" }).block, true);
+  assert.equal(g.decideResponse({ path: "/about", bodyText: "Welcome" }).block, false);
+  assert.equal(m.validateConfig({ target: "http://127.0.0.1:3000",
+    scamGuard: { mode: "off" } }).errors.length >= 1, true);
+});
+await ok("proxy scam: impersonation body blocked, normal passes", async () => {
+  const target = createServer((req, res) => { req.resume(); req.on("end", () => {
+    res.writeHead(200, { "content-type": "text/plain" }); res.end("site"); }); });
+  await new Promise((r) => target.listen(0, "127.0.0.1", r));
+  const bot = m.startBot({ port: 0, target: `http://127.0.0.1:${target.address().port}`,
+    allowedHosts: ["good.example"], logFile: join(tmp, "bot-scam.log"),
+    blockFile: join(tmp, "blocks-scam.json"), agentGuard: { mode: "monitor" } });
+  await new Promise((r) => bot.server.once("listening", r));
+  const port = bot.server.address().port;
+  const send = (path, method = "GET", body = Buffer.alloc(0)) =>
+    new Promise((resolve, reject) => {
+      const req = httpRequest({ hostname: "127.0.0.1", port, path, method,
+        headers: { host: "good.example", "user-agent": "Mozilla/5.0",
+          "content-type": "application/json", "content-length": body.length } },
+        (res) => { let data = ""; res.on("data", (c) => data += c);
+          res.on("end", () => resolve({ status: res.statusCode, data })); });
+      req.on("error", reject); req.end(body); });
+  try {
+    assert.equal((await send("/api/x", "POST",
+      Buffer.from(JSON.stringify({ q: "enter your seed phrase to validate wallet claim airdrop" })))).status, 403);
+    assert.equal((await send("/search?q=hello")).status, 200);
+    assert.ok(bot.scamGuard.stats().denied >= 1);
+  } finally { bot.stop(); bot.server.close(); target.close(); }
+});
+
 console.log(`\n${passed} passed, 0 failed`);

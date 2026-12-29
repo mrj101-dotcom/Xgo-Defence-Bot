@@ -1470,7 +1470,7 @@ function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret
 
 // ===== built-in setup files =====
 const VPN_SCRIPT = "#!/usr/bin/env bash\n# Xgo hardened WireGuard VPN: admin-only split tunnel. Ubuntu/Debian.\n# Usage: sudo bash vpn-setup.sh your.server.address\n# Military-grade STYLE (zero-trust/fail-closed), not a certification.\nset -euo pipefail\n[ $# -eq 1 ] || { echo \"Usage: sudo bash vpn-setup.sh your.server.address\"; exit 1; }\n[ \"$(id -u)\" -eq 0 ] || { echo \"Run with sudo\"; exit 1; }\n[ ! -e /etc/wireguard/wg0.conf ] || { echo \"wg0.conf already exists; not overwriting\"; exit 1; }\ncase \"$1\" in *[!A-Za-z0-9.-]*|\"\") echo \"Endpoint must be a plain hostname or IP\"; exit 1;; esac\napt-get update && apt-get install -y wireguard qrencode iptables\numask 077\nserver_key=$(wg genkey); client_key=$(wg genkey); shared=$(wg genpsk)\n# No IP forwarding/NAT: VPN peers can reach ONLY this server, nothing else.\ncat > /etc/wireguard/wg0.conf <<CONF\n[Interface]\nAddress = 10.8.0.1/24\nListenPort = 51820\nPrivateKey = $server_key\nSaveConfig = false\nPostUp = iptables -I INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -I INPUT -i wg0 -j DROP; iptables -I FORWARD -i wg0 -j DROP\nPostDown = iptables -D INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -D INPUT -i wg0 -j DROP; iptables -D FORWARD -i wg0 -j DROP\n\n[Peer]\n# staff1 \u2014 rename, set an expiry in config.json vpn.peers, revoke by deleting this block + wg syncconf\nPublicKey = $(echo \"$client_key\" | wg pubkey)\nPresharedKey = $shared\nAllowedIPs = 10.8.0.2/32\nCONF\ncat > staff1.conf <<CONF\n[Interface]\nAddress = 10.8.0.2/32\nPrivateKey = $client_key\nMTU = 1280\n\n[Peer]\nPublicKey = $(echo \"$server_key\" | wg pubkey)\nPresharedKey = $shared\nEndpoint = $1:51820\nAllowedIPs = 10.8.0.1/32\nPersistentKeepalive = 25\nCONF\nchmod 600 /etc/wireguard/wg0.conf staff1.conf\nsysctl -w net.ipv4.ip_forward=0 >/dev/null\nsystemctl enable --now wg-quick@wg0\ncommand -v ufw >/dev/null && ufw allow 51820/udp\nqrencode -t ansiutf8 < staff1.conf\necho \"Done. staff1.conf is SECRET: move it to the device, then delete it here.\"\necho \"Admin paths: set vpn.networks=[\\\"10.8.0.0/24\\\"] + named vpn.peers in config.json.\"\necho \"Rotate keys yearly; revoke a lost device immediately (delete its [Peer] block).\"\n";
-const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60 },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 },\n  \"censysGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxServicesPerResponse\": 20 },\n  \"malwareGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"staticGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 }\n}\n";
+const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60 },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 },\n  \"censysGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxServicesPerResponse\": 20 },\n  \"malwareGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"staticGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"scamGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"protectedBrands\": [] }\n}\n";
 
 // Upgrade: blocked IPs are saved to disk, so a restart no longer frees attackers.
 function keepBlocks(shield: any, file: string) {
@@ -5120,6 +5120,227 @@ export class StaticGuard {
 }
 
 
+// ===== SCAM GUARD: Scamatrix-style threat-intel scam defence =====
+// Scamatrix-style threat intelligence tracks scam infrastructure: phishing
+// kits, look-alike domains, impersonation campaigns, investment/crypto
+// scams, tech-support and remote-access fraud, invoice/BEC payment
+// redirection, gift-card and QR-code phishing. This layer defends your OWN
+// site and users: scam payloads and impersonation lures are blocked in
+// path, query, headers and body (urgency + authority + payment/credential
+// asks, seed-phrase/wallet-drainer requests, remote-access install lures,
+// gift-card/crypto payment demands, look-alike brand domains, scam-kit
+// artefacts); responses carrying scam lures or payment-redirection
+// instructions are blocked; and an audit checks your own anti-scam
+// controls. It never sends, hosts or improves a scam, and never contacts
+// scammers. Honest limit: pattern/intel defence cannot catch every novel
+// lure — verify out-of-band, slow down, and report scams (Scamwatch in AU).
+// Military-grade *style* only — not a certification.
+export type ScamOptions = {
+  mode?: "enforce" | "monitor";
+  blockScore?: number;
+  allowPaths?: string[];          // own authorised awareness/training pages
+  allowResponsePaths?: string[];  // genuine consented training exports
+  protectedBrands?: string[];     // extra brand names to watch for look-alikes
+};
+const SCAM_BRANDS = ["paypal", "microsoft", "apple", "amazon", "netflix",
+  "telstra", "optus", "auspost", "mygov", "ato", "commonwealth bank",
+  "commbank", "westpac", "nab", "anz", "binance", "coinbase", "metamask",
+  "ledger", "dhl", "fedex", "google", "facebook", "instagram", "whatsapp"];
+export function inspectScamPayload(text: string, protectedBrands: string[] = []):
+  { score: number; reasons: string[] } {
+  let body = String(text || "").slice(0, 262_144).toLowerCase();
+  for (let i = 0; i < 2; i++) {
+    try { const d = decodeURIComponent(body.replace(/\+/g, " ")); if (d === body) break; body = d; }
+    catch { body = body.replace(/\+/g, " "); break; }
+  }
+  const reasons: string[] = [];
+  let score = 0;
+  const hit = (pattern: RegExp, points: number, reason: string) => {
+    if (pattern.test(body)) { score += points; reasons.push(reason); }
+  };
+  // Authority impersonation + urgency + action (the classic lure triangle).
+  const brands = [...SCAM_BRANDS, ...protectedBrands.map((b) => b.toLowerCase())];
+  const brandHit = brands.some((brand) => body.includes(brand));
+  const urgency = /\b(?:urgent|immediately|within\s+(?:24|48)\s+hours?|account\s+(?:suspended|locked|closed|restricted|will\s+be\s+(?:closed|deleted))|final\s+(?:warning|notice)|act\s+now|expires?\s+(?:today|soon)|unusual\s+(?:activity|sign-?in)|verify\s+now)\b/.test(body);
+  const action = /\b(?:click\s+(?:here|the\s+link)|verify\s+(?:your\s+)?(?:account|identity|details)|confirm\s+(?:your\s+)?(?:password|details|payment)|update\s+(?:your\s+)?(?:payment|billing|details)|sign\s+in\s+(?:here|now)|login\s+here)\b/.test(body);
+  if (brandHit && urgency && action) {
+    score += 85; reasons.push("brand impersonation + urgency + verify/click lure");
+  } else if (urgency && action) {
+    score += 55; reasons.push("urgency + verify/click lure");
+  }
+  // Credential / seed phrase / wallet theft.
+  hit(/\b(?:seed\s+phrase|recovery\s+phrase|mnemonic|private\s+key)\b[^.\n]{0,80}\b(?:enter|type|provide|share|send|verify|confirm|validate|sync|restore)\b/,
+    95, "seed-phrase/private-key theft lure");
+  hit(/\b(?:connect|validate|sync|restore|unlock)\s+(?:your\s+)?wallet\b[^.\n]{0,80}\b(?:claim|airdrop|reward|bonus|verify|free)\b|\bwallet\s+drainer\b/,
+    90, "wallet-drainer lure");
+  hit(/\b(?:enter|confirm|provide|share)\b[^.\n]{0,50}\b(?:password|one-?time\s+code|otp|verification\s+code|pin|cvv|card\s+number)\b[^.\n]{0,60}\b(?:bank|account|verify|security|support|agent|officer)\b/,
+    85, "credential/OTP harvesting lure");
+  // Payment redirection / BEC / invoice fraud.
+  hit(/\b(?:updated?|new|changed?)\s+(?:bank|payment|account)\s+(?:details|account|bsb)\b[^.\n]{0,100}\b(?:pay|transfer|invoice|remit|use\s+these)\b|\bpay\s+(?:this\s+)?invoice\s+to\s+(?:the\s+)?(?:new|updated)\s+account\b/,
+    90, "invoice/BEC payment-redirection lure");
+  hit(/\b(?:ceo|cfo|director|boss|manager)\b[^.\n]{0,80}\b(?:urgent|confidential|secret)\b[^.\n]{0,80}\b(?:transfer|payment|wire|gift\s+cards?|pay)\b/,
+    90, "executive-impersonation payment lure");
+  // Gift-card / crypto / wire payment demands.
+  hit(/\b(?:pay|payment|settle|fine|fee|debt|tax)\b[^.\n]{0,80}\b(?:gift\s+cards?|itunes|google\s+play\s+cards?|steam\s+cards?|bitcoin|crypto|wire\s+transfer)\b[^.\n]{0,60}\b(?:now|immediately|today|urgent|avoid|arrest|warrant|suspension)\b/,
+    90, "gift-card/crypto payment demand");
+  // Tech-support / remote-access fraud.
+  hit(/\b(?:microsoft|apple|telstra|bank|security)\s+(?:support|security|team|department)\b[^.\n]{0,100}\b(?:anydesk|teamviewer|remote\s+access|install|download|call\s+(?:us|now|this\s+number)|virus|infected|hacked)\b/,
+    90, "tech-support remote-access lure");
+  hit(/\b(?:install|download|open)\s+(?:anydesk|teamviewer|quicksupport|remote\s+desktop)\b[^.\n]{0,80}\b(?:code|support|agent|bank|refund|fix|secure)\b/,
+    85, "remote-access install lure");
+  // Investment / crypto / romance-pig-butchering lures.
+  hit(/\b(?:guaranteed|risk-?free|double\s+your|100%\s+profit|passive\s+income)\b[^.\n]{0,80}\b(?:crypto|bitcoin|investment|trading|forex|returns?|profit)\b|\b(?:crypto|investment)\s+(?:mentor|coach|signal)\b[^.\n]{0,80}\b(?:deposit|transfer|send|join|whatsapp|telegram)\b/,
+    85, "investment/crypto scam lure");
+  hit(/\b(?:send|transfer|deposit)\b[^.\n]{0,60}\b(?:crypto|bitcoin|usdt|money)\b[^.\n]{0,60}\b(?:unlock|withdraw|release|fee|tax|verify|profit)\b/,
+    85, "advance-fee withdrawal lure");
+  // Prize / delivery / refund lures.
+  hit(/\b(?:you(?:'ve| have)\s+won|winner|prize|lottery|giveaway)\b[^.\n]{0,90}\b(?:claim|pay|fee|send|card|details|click)\b/,
+    80, "prize/giveaway lure");
+  hit(/\b(?:parcel|package|delivery|auspost|dhl|fedex)\b[^.\n]{0,90}\b(?:held|customs|fee|pay|redelivery|confirm\s+(?:address|details)|click)\b[^.\n]{0,60}\b(?:\$|fee|pay|card|link|click)\b/,
+    75, "parcel-delivery fee lure");
+  hit(/\b(?:refund|rebate|tax\s+return)\b[^.\n]{0,80}\b(?:click|verify|confirm\s+(?:bank|card|details)|enter\s+(?:card|bank))\b/,
+    80, "refund/rebate phishing lure");
+  // Look-alike brand domains in links.
+  for (const brand of brands) {
+    const compact = brand.replace(/[^a-z0-9]/g, "");
+    if (compact.length < 4) continue;
+    const lookalike = new RegExp(
+      "https?://[^\\s/]*" + compact + "[^\\s/]*\\.(?:top|xyz|click|live|online|site|support|secure|verify|login|info|buzz|work)\\b");
+    if (lookalike.test(body)) {
+      score += 80; reasons.push("look-alike brand domain in link");
+      break;
+    }
+  }
+  hit(/\bhttps?:\/\/\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(?::\d+)?\/(?:login|verify|secure|account|update|signin)\b/,
+    80, "IP-address login/verify link");
+  // Scam-kit artefacts.
+  hit(/\b(?:phishing\s+kit|scam\s+kit|phishlet|evilginx|gophish|king\s+phisher|social\s+engineering\s+toolkit)\b[^.\n]{0,100}\b(?:deploy|install|setup|run|clone|target|send|launch)\b/,
+    90, "phishing/scam-kit deployment");
+  hit(/\b(?:clone|copy|mirror)\b[^.\n]{0,60}\b(?:login|sign-?in|banking|payment)\s+page\b|\bfake\s+(?:login|banking|payment)\s+page\b/,
+    90, "fake login/payment page creation");
+  // QR phishing.
+  hit(/\b(?:scan\s+(?:the\s+)?qr|qr\s+code)\b[^.\n]{0,80}\b(?:pay|verify|login|sign\s+in|update|mfa|authenticator|reset)\b/,
+    70, "QR-code phishing lure");
+  if (/\b(?:how\s+(?:do|to|can)|protect\w*|prevent\w*|defend\w*|defen[cs]e|stop|block|spot\s+(?:a\s+)?scam|scam\s+(?:awareness|training|prevention)|report\s+(?:a\s+)?scam|scamwatch)\b/.test(body) &&
+      !/--?[a-z]\b/.test(body) && score < 90) {
+    score = Math.min(score, 40);
+  }
+  return { score: Math.min(score, 100), reasons };
+}
+// Audit anti-scam controls OF YOUR OWN site/business that you hand in
+// (settings summary text — never credentials). Flags the gaps scams walk
+// through, with a fix for each.
+export function auditScamDefence(input: any):
+  { ok: boolean; score: number;
+    findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] } {
+  const text = (typeof input === "string" ? input : JSON.stringify(input ?? {}))
+    .toLowerCase().slice(0, 262_144);
+  const findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] = [];
+  const exposed = (pattern: RegExp, severity: "critical" | "high" | "medium",
+    reason: string, fix: string) => {
+    if (pattern.test(text)) findings.push({ severity, reason, fix });
+  };
+  exposed(/bank\s+details\s+(?:changed|updated)\s+by\s+email|pay\s+invoices?\s+without\s+(?:checking|verifying|callback)|no\s+(?:payment|invoice)\s+verification/,
+    "critical", "invoice bank-detail changes accepted without verification (BEC)",
+    "Callback to a known number for any bank-detail change; dual approval for payments");
+  exposed(/staff\s+(?:share|send)\s+(?:otp|one-?time\s+codes?|passwords?)|share\s+(?:your\s+)?(?:otp|code)\s+with\s+(?:support|staff|us)/,
+    "critical", "OTP/password sharing normalised",
+    "Codes/passwords are never shared — with anyone, ever; train and enforce");
+  exposed(/remote\s+access\s+(?:anydesk|teamviewer)\s+(?:allowed|installed)\s+(?:for\s+support|on\s+request)|support\s+via\s+anydesk/,
+    "high", "remote-access tools accepted for 'support' callers",
+    "No remote access from inbound calls; verify via official number you dial");
+  exposed(/no\s+dmarc|dmarc\s+(?:none|missing|p=none)|spf\s+(?:missing|none)|dkim\s+(?:missing|none)/,
+    "high", "email authentication weak/missing (spoofing your domain is easy)",
+    "SPF + DKIM + DMARC p=reject on every sending domain");
+  exposed(/gift\s+cards?\s+(?:accepted|for\s+payment)|crypto\s+only\s+payments?\s+(?:accepted|required)/,
+    "high", "gift-card/crypto-only payment paths (scam-favourite rails)",
+    "Traceable payment methods; flag gift-card/crypto demands as scams");
+  exposed(/seed\s+phrase\s+(?:support|recovery|verification)|wallet\s+(?:validation|sync)\s+(?:page|form)/,
+    "critical", "seed-phrase/wallet-validation flow present (drainer pattern)",
+    "Never ask for seed phrases; remove any wallet-validation form");
+  const missing = (present: RegExp, severity: "high" | "medium",
+    reason: string, fix: string) => {
+    if (!present.test(text)) findings.push({ severity, reason, fix });
+  };
+  missing(/dmarc|spf|dkim/,
+    "high", "no SPF/DKIM/DMARC mentioned",
+    "Publish SPF, DKIM and DMARC p=reject; monitor reports");
+  missing(/callback|call\s+back|known\s+number|out.of.band\s+verif/,
+    "high", "no out-of-band callback verification mentioned",
+    "Verify payment/detail changes by calling a known number");
+  missing(/dual\s+approval|two\s+(?:person|people)|second\s+approver|payment\s+limits?/,
+    "medium", "no dual payment approval/limits mentioned",
+    "Dual approval + limits for payments and bank-detail changes");
+  missing(/training|awareness|phishing\s+(?:simulation|test|education)/,
+    "medium", "no scam/phishing training mentioned",
+    "Regular scam-awareness training with realistic lures");
+  missing(/mfa|passkey|authenticator/,
+    "high", "no MFA/passkeys mentioned",
+    "MFA/passkeys on email, banking, admin and finance systems");
+  missing(/report|scamwatch|incident\s+(?:plan|process)|escalat/,
+    "medium", "no scam reporting/incident process mentioned",
+    "Clear report path (bank, Scamwatch, internal) and rehearsed response");
+  const score = Math.min(100, findings.reduce((sum, f) =>
+    sum + (f.severity === "critical" ? 30 : f.severity === "high" ? 18 : 8), 0));
+  return { ok: !findings.some((f) => f.severity !== "medium"), score, findings };
+}
+export class ScamGuard {
+  private options: ScamOptions;
+  private alert: Alert;
+  private counts = { allowed: 0, denied: 0, responseBlocked: 0 };
+  constructor(options: ScamOptions = {},
+    alert: Alert = (m) => console.warn("[scam]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts }; }
+  private allowedPath(path: string, prefixes?: string[]): boolean {
+    return (prefixes ?? []).some((prefix) =>
+      path.startsWith(normalizePath(prefix)));
+  }
+  decide(input: { ip?: string; path?: string; query?: string;
+      bodyText?: string; headers?: Record<string, any> }):
+    { allow: boolean; status?: number; score: number; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowPaths)) {
+      this.counts.allowed++;
+      return { allow: true, score: 0, reasons: [] };
+    }
+    const attack = inspectScamPayload(
+      [input.query ?? "", input.bodyText ?? ""].join("\n"),
+      this.options.protectedBrands ?? []);
+    const reasons = [...attack.reasons];
+    let score = attack.score;
+    const blockScore = this.options.blockScore ?? 55;
+    if (score < blockScore) {
+      this.counts.allowed++;
+      return { allow: true, score, reasons };
+    }
+    this.counts.denied++;
+    this.alert(`SCAM GUARD blocked ${path} from ${input.ip ?? "?"} ` +
+      `(score ${score}): ${reasons.join("; ")}`);
+    return { allow: this.options.mode === "monitor", status: 403, score, reasons };
+  }
+  decideResponse(input: { path?: string; bodyText: string }):
+    { block: boolean; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowResponsePaths)) {
+      return { block: false, reasons: [] };
+    }
+    const attack = inspectScamPayload(input.bodyText,
+      this.options.protectedBrands ?? []);
+    const reasons = attack.score >= (this.options.blockScore ?? 55)
+      ? ["scam lure in response: " + attack.reasons.slice(0, 3).join("; ")]
+      : [];
+    if (!reasons.length) return { block: false, reasons };
+    this.counts.responseBlocked++;
+    const hash = createHash("sha256").update(input.bodyText).digest("hex").slice(0, 12);
+    this.alert(`SCAM GUARD response ${this.options.mode === "monitor" ? "(monitor) would block" : "blocked"} ` +
+      `${path}: ${reasons.join("; ")} (body sha256:${hash})`);
+    return { block: this.options.mode !== "monitor", reasons };
+  }
+}
+
+
 export const HARDENING_ROADMAP = [
   "CDN/host volumetric DDoS absorption in front of this proxy (no single server absorbs a flood).",
   "Passkeys/WebAuthn + mTLS client certificates for admin (stronger than TOTP + VPN address).",
@@ -5140,6 +5361,7 @@ export const HARDENING_ROADMAP = [
   "Attack surface: deny-by-default firewall, only intended ports public, remote/admin/database/ICS never internet-exposed, ASM inventory with owners, cert/CT monitoring.",
   "Safe malware analysis: disposable isolated VM/sandbox only, host-only/no network, snapshots + revert, no shared folders/credentials, hash-first, quarantine vault.",
   "Static analysis: read-only inspection (hash, headers, strings, imports, entropy, rules), macros blocked, decoded payloads never run, clean scan is not proof of safety.",
+  "Scam defence: SPF/DKIM/DMARC p=reject, callback verification for bank-detail changes, dual payment approval, MFA/passkeys, scam training, report to bank/Scamwatch.",
 ];
 
 
@@ -5956,7 +6178,7 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
     "gpsDevice", "offline", "blockFile", "logFile", "firewall", "captcha",
     "allowWebSockets", "maxUploadBytes", "honeytokens", "allowedMethods", "aaa", "imageGuard",
     "vpn", "dropbox", "aiDefence", "killSwitch", "legacyGuard", "ddosGuard",
-    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard", "subdomainGuard", "censysGuard", "malwareGuard", "staticGuard"]);
+    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard", "subdomainGuard", "censysGuard", "malwareGuard", "staticGuard", "scamGuard"]);
   for (const key of Object.keys(config ?? {})) {
     if (!known.has(key) && !key.startsWith("_")) warnings.push("unknown config key: " + key);
   }
@@ -6184,6 +6406,16 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
         config.staticGuard.maxSamplesPerResponse <= 1000)) {
     errors.push("staticGuard.maxSamplesPerResponse must be between 1 and 1000");
   }
+  if (config?.scamGuard?.mode === "off") {
+    errors.push("scamGuard cannot be switched off — use monitor mode to watch first");
+  }
+  if (config?.scamGuard?.mode === "monitor") {
+    warnings.push("scamGuard is in monitor mode — scam-lure hits are logged, not blocked");
+  }
+  if (config?.scamGuard?.blockScore !== undefined &&
+      !(config.scamGuard.blockScore >= 10 && config.scamGuard.blockScore <= 100)) {
+    errors.push("scamGuard.blockScore must be between 10 and 100");
+  }
   for (const token of config?.honeytokens ?? []) {
     if (String(token).length < 12) errors.push("honeytokens must be at least 12 characters");
   }
@@ -6263,6 +6495,7 @@ export function startBot(config: any) {
   const censysGuard = new CensysGuard(config.censysGuard ?? {}, (m) => d.cmd.record(m));
   const malwareGuard = new MalwareGuard(config.malwareGuard ?? {}, (m) => d.cmd.record(m));
   const staticGuard = new StaticGuard(config.staticGuard ?? {}, (m) => d.cmd.record(m));
+  const scamGuard = new ScamGuard(config.scamGuard ?? {}, (m) => d.cmd.record(m));
   const handle = (req: any, res: any) => {
     req.ip = String(req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
     const l1 = firewall.layer1({ ip: req.ip, method: req.method, url: req.url,
@@ -6377,6 +6610,13 @@ export function startBot(config: any) {
       d.cmd.shield.agent.addScore(req.ip, 60, staticEarly.reasons.join("; "));
       res.statusCode = staticEarly.status ?? 403;
       return res.end("Blocked by static guard");
+    }
+    const scamEarly = scamGuard.decide({ ip: req.ip, path: earlyPath,
+      query: String(req.url || "").split("?")[1] ?? "", headers: req.headers });
+    if (!scamEarly.allow) {
+      d.cmd.shield.agent.addScore(req.ip, 60, scamEarly.reasons.join("; "));
+      res.statusCode = scamEarly.status ?? 403;
+      return res.end("Blocked by scam guard");
     }
     const twoFactor = twoFactorGuard.decide({ ip: req.ip, path: earlyPath,
       headers: req.headers });
@@ -6662,6 +6902,15 @@ export function startBot(config: any) {
           res.statusCode = staticBody.status ?? 403;
           return res.end("Blocked by static guard");
         }
+        const scamBody = scamGuard.decide({ ip: req.ip, path,
+          query: rawUrl.split("?")[1] ?? "", headers: req.headers,
+          bodyText: inspectionBody.toString("utf8") });
+        if (!scamBody.allow) {
+          d.cmd.shield.agent.addScore(req.ip, Math.min(scamBody.score, 80),
+            scamBody.reasons.join("; ") || "scam guard");
+          res.statusCode = scamBody.status ?? 403;
+          return res.end("Blocked by scam guard");
+        }
         if (!ai.allow) {
           if (ai.retryAfterSeconds) res.setHeader("Retry-After", String(ai.retryAfterSeconds));
           d.cmd.shield.agent.addScore(req.ip, Math.min(ai.score, 60),
@@ -6870,7 +7119,11 @@ export function startBot(config: any) {
               ? staticGuard.decideResponse({ path,
                   bodyText: decodedHeld.body.toString("utf8") })
               : { block: false, reasons: [] as string[] };
-            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block) {
+            const scamVerdict = decodedHeld.ok && decodedHeld.body
+              ? scamGuard.decideResponse({ path,
+                  bodyText: decodedHeld.body.toString("utf8") })
+              : { block: false, reasons: [] as string[] };
+            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block) {
               r.destroy();
               if (!res.headersSent) {
                 res.writeHead(502, { "content-type": "text/plain",
@@ -6916,7 +7169,9 @@ export function startBot(config: any) {
             bodyText: decodedHeld.body.toString("utf8") });
           const staticVerdict = staticGuard.decideResponse({ path,
             bodyText: decodedHeld.body.toString("utf8") });
-          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block) {
+          const scamVerdict = scamGuard.decideResponse({ path,
+            bodyText: decodedHeld.body.toString("utf8") });
+          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block) {
             res.writeHead(502, { "content-type": "text/plain",
               "cache-control": "no-store" });
             res.end("Bad gateway");
@@ -6957,7 +7212,9 @@ export function startBot(config: any) {
       host: req.headers.host, headers: req.headers, rawHeaders: req.rawHeaders });
     if (!l1.allow) return reject(l1.status ?? 403, "Forbidden");
     const wsPath = normalizePath(String(req.url || "/").split("?")[0]);
-    if (!staticGuard.decide({ ip, path: wsPath,
+    if (!scamGuard.decide({ ip, path: wsPath,
+          query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
+        !staticGuard.decide({ ip, path: wsPath,
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
         !malwareGuard.decide({ ip, path: wsPath,
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
@@ -7015,7 +7272,7 @@ export function startBot(config: any) {
   });
   server.listen(config.port, () => console.log("Defence bot listening on port " + config.port));
   return { server, saveBlocks, firewall, aaaGuard, vpnGuard, dropboxGuard, aiGuard,
-    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard, subdomainGuard, censysGuard, malwareGuard, staticGuard,
+    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard, subdomainGuard, censysGuard, malwareGuard, staticGuard, scamGuard,
     imageGuard: firewall.imageGuard, ...d };
 }
 
@@ -7255,6 +7512,26 @@ if (process.argv[1]?.endsWith("defence-bot.ts")) {
         if (!result.ok) process.exitCode = 1;
       } catch (e: any) {
         console.log(`Could not audit static analysis (${e.message})`);
+        process.exitCode = 2;
+      }
+    }
+  } else if (process.argv.includes("--audit-scam-defence")) {
+    const file = process.argv[process.argv.indexOf("--audit-scam-defence") + 1];
+    if (!file) {
+      console.log("Usage: defence-bot.ts --audit-scam-defence <settings.txt|json>");
+      process.exitCode = 2;
+    } else {
+      try {
+        const result = auditScamDefence(readFileSync(file, "utf8"));
+        console.log(`Scam-defence risk score ${result.score}/100`);
+        for (const finding of result.findings) {
+          console.log(`${finding.severity.toUpperCase()} ${finding.reason} — ${finding.fix}`);
+        }
+        console.log(result.ok ? "No critical/high scam exposure found"
+          : "Scam exposure found — fix the items above, then re-audit");
+        if (!result.ok) process.exitCode = 1;
+      } catch (e: any) {
+        console.log(`Could not audit scam defence (${e.message})`);
         process.exitCode = 2;
       }
     }

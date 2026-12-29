@@ -203,5 +203,12 @@
     "allowPaths": [],
     "allowResponsePaths": [],
     "maxSamplesPerResponse": 20
+  },
+  "scamGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "protectedBrands": []
   }
 }
