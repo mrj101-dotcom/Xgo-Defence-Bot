@@ -1021,3 +1021,5 @@ from moelzy, and moelzy merges himself.
 All Rights Reserved — Copyright (c) Joel Garland / Xgo. No copying,
 redistribution or commercial use without written permission, except
 using the purchased copy as intended.
+
+- **Set it up page:** the front “Set it up” button opens its own point-by-point setup page (39th page, Setup Steps wheel icon) with a labelled AI-generated realistic setup picture, seven numbered steps, the visitor → Defence Bot → website diagram, and honest military-grade-style limits (style, not certification). 206 tests.

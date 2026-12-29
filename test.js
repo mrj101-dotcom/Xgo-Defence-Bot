@@ -2778,8 +2778,8 @@ await ok("preview: compact bottom icons slide left and loop from the right", () 
   // Professional front: badge, gradient title, tagline, stats, working CTAs.
   for (const marker of ["Xgo Australia · Defensive Security", 'class="tagline"',
       "checking every request before it ever reaches you", 'class="hero-stats"',
-      "<b>38</b> defence pages", "<b>205</b> tests passing",
-      'data-goto="guide"', 'data-goto="setup"', "button[data-goto]"])
+      "<b>39</b> defence pages", "<b>206</b> tests passing",
+      'data-goto="guide"', 'data-goto="setupsteps"', "button[data-goto]"])
     assert.ok(html.includes(marker), marker);
 });
 
@@ -3189,10 +3189,10 @@ await ok("eagle osint guard: dossier DLP + config-off refused + preview page", (
   const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
   for (const marker of ['id="eagleosint"', 'data-p="eagleosint"', "#cyber-eagleosint",
       "Eagle OSINT Guard — one-seed dossier defence", "--audit-eagle-osint",
-      "<b>38</b> defence pages", "<b>205</b> tests passing"])
+      "<b>39</b> defence pages", "<b>206</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   const btns = [...html.matchAll(/data-p="([^"]+)"/g)].map((x) => x[1]);
-  assert.equal(btns.length, 38);
+  assert.equal(btns.length, 39);
   for (const b of btns) assert.ok(html.includes(`id="${b}"`), b);
 });
 await ok("proxy eagle osint: tool command body 403, dossier leak 502, normal 200", async () => {
@@ -3222,5 +3222,22 @@ await ok("proxy eagle osint: tool command body 403, dossier leak 502, normal 200
   } finally { bot.stop(); bot.server.close(); target.close(); }
 });
 
+
+await ok("preview: Set it up opens its own setup-steps photo page with setup icon", () => {
+  const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
+  for (const marker of ['id="setupsteps"', 'data-p="setupsteps"', "#cyber-setupsteps",
+      'data-goto="setupsteps">Set it up', "Set it up — point by point",
+      'class="setup-photo"', "AI-generated realistic picture — not a photograph",
+      "What you are buying", "military-grade", "not</b> a military certification",
+      "Watch first, then enforce", "Six layers + AAA stand guard",
+      "Lock the admin door", "signed, hash-chained audit log",
+      'data-goto="setup">Technical setup commands'])
+    assert.ok(html.includes(marker), marker);
+  assert.equal((html.match(/class="step-num"/g) ?? []).length, 7, "seven setup steps");
+  const btns = [...html.matchAll(/data-p="([^"]+)"/g)].map((x) => x[1]);
+  assert.equal(btns.length, 39);
+  assert.equal(new Set(btns).size, 39, "unique wheel icons");
+  for (const b of btns) assert.ok(html.includes(`id="${b}"`), b);
+});
 
 console.log(`\n${passed} passed, 0 failed`);
