@@ -540,4 +540,144 @@ await ok("AAA top layer: authentication, authorization, accounting", () => {
   delete process.env.AAA_KEY;
 });
 
+
+// Backdoor Image Firewall B1-B6 (mirrored-image / polyglot backdoor defence)
+const crc32 = (buf) => { let c = 0xffffffff;
+  for (const b of buf) { c ^= b; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; }
+  return (c ^ 0xffffffff) >>> 0; };
+const pngChunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+  const body = Buffer.concat([Buffer.from(type), data]);
+  const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(body));
+  return Buffer.concat([len, body, crc]); };
+const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(1, 0); ihdr.writeUInt32BE(1, 4); ihdr[8] = 8; ihdr[9] = 2;
+const cleanPng = Buffer.concat([Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]),
+  pngChunk("IHDR", ihdr), pngChunk("IDAT", Buffer.from([0x78,0x9c,0x63,0x60,0x60,0x60,0x00,0x00,0x00,0x04,0x00,0x01])),
+  pngChunk("IEND", Buffer.alloc(0))]);
+const jpegSeg = (marker, data) => Buffer.concat([Buffer.from([0xff, marker, 0, data.length + 2]), data]);
+const cleanJpeg = Buffer.concat([Buffer.from([0xff,0xd8]),
+  jpegSeg(0xe0, Buffer.from("JFIF\0\x01\x01\0\0\x01\0\x01\0\0", "latin1")),
+  jpegSeg(0xc0, Buffer.from([8,0,1,0,1,1,1,0x11,0])),
+  jpegSeg(0xda, Buffer.from([1,1,0,0,63,0])),
+  Buffer.from([0x00,0x11,0x22,0xff,0x00,0x33]), Buffer.from([0xff,0xd9])]);
+const cleanGif = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64"); // 1x1 GIF
+await ok("image guard B1/B2: clean PNG passes, polyglot/mismatch/CRC blocked", () => {
+  const clean = m.inspectImage(cleanPng, { filename: "photo.png", contentType: "image/png" });
+  assert.equal(clean.allow, true); assert.equal(clean.format, "png"); assert.equal(clean.width, 1);
+  const appended = Buffer.concat([cleanPng, Buffer.from("<?php system($_GET['c']); ?>")]);
+  const poly = m.inspectImage(appended, { filename: "photo.png", contentType: "image/png" });
+  assert.equal(poly.allow, false); assert.ok(poly.layers.includes("B2") && poly.layers.includes("B3"));
+  assert.equal(m.inspectImage(cleanPng, { filename: "photo.jpg", contentType: "image/jpeg" }).allow, false);
+  assert.equal(m.inspectImage(cleanPng, { filename: "shell.php.png", contentType: "image/png" }).allow, false);
+  assert.equal(m.inspectImage(Buffer.from("<?php echo 1;"), { filename: "x.png", contentType: "image/png" }).allow, false);
+  const badCrc = Buffer.from(cleanPng); badCrc[badCrc.length - 1] ^= 0xff;
+  assert.equal(m.inspectImage(badCrc, { filename: "photo.png", contentType: "image/png" }).allow, false);
+  const textChunk = Buffer.concat([cleanPng.subarray(0, cleanPng.length - 12),
+    pngChunk("tEXt", Buffer.from("Comment\0<script>alert(1)</script>")),
+    pngChunk("IEND", Buffer.alloc(0))]);
+  assert.equal(m.inspectImage(textChunk, { filename: "photo.png", contentType: "image/png" }).allow, false);
+  const metaPng = Buffer.concat([cleanPng.subarray(0, cleanPng.length - 12),
+    pngChunk("tEXt", Buffer.from("Author\0moelzy")), pngChunk("IEND", Buffer.alloc(0))]);
+  assert.equal(m.inspectImage(metaPng, { filename: "photo.png", contentType: "image/png" }).allow, true);
+  assert.equal(m.inspectImage(metaPng, { filename: "photo.png", contentType: "image/png",
+    options: { strictMetadata: true } }).allow, false);
+});
+await ok("image guard B2/B3: JPEG/GIF/WebP/SVG structure and appended payloads", () => {
+  assert.equal(m.inspectImage(cleanJpeg, { filename: "a.jpg", contentType: "image/jpeg" }).allow, true);
+  const zipAppend = Buffer.concat([cleanJpeg, Buffer.from("PK\x03\x04rest", "latin1")]);
+  assert.equal(m.inspectImage(zipAppend, { filename: "a.jpg", contentType: "image/jpeg" }).allow, false);
+  const comJpeg = Buffer.concat([cleanJpeg.subarray(0, 2),
+    jpegSeg(0xfe, Buffer.from("<?php eval($_POST['x']);")), cleanJpeg.subarray(2)]);
+  assert.equal(m.inspectImage(comJpeg, { filename: "a.jpg", contentType: "image/jpeg" }).allow, false);
+  assert.equal(m.inspectImage(cleanGif, { filename: "a.gif", contentType: "image/gif" }).allow, true);
+  assert.equal(m.inspectImage(Buffer.concat([cleanGif, Buffer.from("<script>x</script>")]),
+    { filename: "a.gif", contentType: "image/gif" }).allow, false);
+  const vp8l = Buffer.from([0x2f, 0, 0, 0, 0]);
+  const riffSize = Buffer.alloc(4); riffSize.writeUInt32LE(4 + 8 + vp8l.length + 1);
+  const chunkSize = Buffer.alloc(4); chunkSize.writeUInt32LE(vp8l.length);
+  const cleanWebp = Buffer.concat([Buffer.from("RIFF"), riffSize, Buffer.from("WEBP"),
+    Buffer.from("VP8L"), chunkSize, vp8l, Buffer.from([0])]);
+  assert.equal(m.inspectImage(cleanWebp, { filename: "a.webp", contentType: "image/webp" }).allow, true);
+  assert.equal(m.inspectImage(Buffer.concat([cleanWebp, Buffer.from("MZ\x90\0", "latin1")]),
+    { filename: "a.webp", contentType: "image/webp" }).allow, false);
+  assert.equal(m.inspectImage(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>'),
+    { filename: "a.svg", contentType: "image/svg+xml" }).allow, true);
+  assert.equal(m.inspectImage(Buffer.from('<svg><script>alert(1)</script></svg>'),
+    { filename: "a.svg", contentType: "image/svg+xml" }).allow, false);
+  assert.equal(m.inspectImage(Buffer.from('<svg><image href="https://evil.example/x.png"/></svg>'),
+    { filename: "a.svg", contentType: "image/svg+xml" }).allow, false);
+});
+await ok("image guard B4/B5/B6: mirror, repeat rejects, destination, monitor, oversize", () => {
+  const guard = new m.BackdoorImageFirewall({ mirrorIpThreshold: 3 }, () => {});
+  assert.equal(guard.inspectUpload({ ip: "198.51.100.1", path: "/upload", filename: "a.png",
+    contentType: "image/png", bytes: cleanPng, now: 1000 }).allow, true);
+  assert.equal(guard.inspectUpload({ ip: "198.51.100.2", path: "/upload", filename: "a.png",
+    contentType: "image/png", bytes: cleanPng, now: 2000 }).allow, true);
+  const mirrored = guard.inspectUpload({ ip: "198.51.100.3", path: "/upload", filename: "a.png",
+    contentType: "image/png", bytes: cleanPng, now: 3000 });
+  assert.equal(mirrored.allow, false); assert.ok(mirrored.layers.includes("B4"));
+  assert.equal(guard.inspectUpload({ ip: "198.51.100.9", path: "/wp-admin/plugins/upload",
+    filename: "a.png", contentType: "image/png", bytes: cleanPng, now: 4000 }).allow, false);
+  const repeat = new m.BackdoorImageFirewall({}, () => {});
+  const bad = Buffer.concat([cleanPng, Buffer.from("<?php x")]);
+  for (let i = 0; i < 3; i++) repeat.inspectUpload({ ip: "198.51.100.7", path: "/upload",
+    filename: "a.png", contentType: "image/png", bytes: bad, now: 1000 + i });
+  assert.equal(repeat.inspectUpload({ ip: "198.51.100.7", path: "/upload", filename: "a.png",
+    contentType: "image/png", bytes: cleanPng, now: 2000 }).allow, false);
+  assert.equal(m.inspectImage(bad, { filename: "a.png", contentType: "image/png",
+    options: { mode: "monitor" } }).allow, true);
+  assert.equal(m.inspectImage(cleanPng, { filename: "a.png", contentType: "image/png",
+    options: { maxInspectBytes: 10 } }).allow, false);
+  assert.ok(m.validateConfig({ target: "http://127.0.0.1:3000",
+    imageGuard: { mode: "off" } }).errors.length > 0);
+});
+await ok("image guard: multipart raw bytes and data-URI images inspected in L2", () => {
+  const boundary = "----xgotest";
+  const multipart = (bytes, name = "photo.png", type = "image/png") => Buffer.concat([
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${name}"\r\nContent-Type: ${type}\r\n\r\n`),
+    bytes, Buffer.from(`\r\n--${boundary}--\r\n`)]);
+  const fw = new m.DoubleFirewall({}, () => {});
+  const ct = "multipart/form-data; boundary=" + boundary;
+  assert.equal(fw.layer2({ ip: "198.51.100.1", path: "/upload", body: "",
+    rawBody: multipart(cleanPng), contentType: ct }).allow, true);
+  assert.equal(fw.layer2({ ip: "198.51.100.1", path: "/upload", body: "",
+    rawBody: multipart(Buffer.concat([cleanPng, Buffer.from("<?php system(1);") ])),
+    contentType: ct }).allow, false);
+  const dataUri = "data:image/png;base64," +
+    Buffer.concat([cleanPng, Buffer.from("<script>x</script>")]).toString("base64");
+  assert.equal(fw.layer2({ ip: "198.51.100.1", path: "/api/avatar",
+    body: JSON.stringify({ image: dataUri }) }).allow, false);
+  assert.equal(m.parseMultipartFiles(multipart(cleanPng), ct)[0].bytes.equals(cleanPng), true);
+});
+await ok("proxy image guard: clean upload passes, polyglot + oversize refused", async () => {
+  let hits = 0;
+  const target = createServer((req, res) => { hits++; req.resume();
+    req.on("end", () => { res.writeHead(200); res.end("site"); }); });
+  await new Promise((r) => target.listen(0, "127.0.0.1", r));
+  const bot = m.startBot({ port: 0, target: `http://127.0.0.1:${target.address().port}`,
+    allowedHosts: ["good.example"], logFile: join(tmp, "bot-img.log"),
+    blockFile: join(tmp, "blocks-img.json"),
+    imageGuard: { maxInspectBytes: 4096 } });
+  await new Promise((r) => bot.server.once("listening", r));
+  const port = bot.server.address().port;
+  const boundary = "----xgoproxy";
+  const send = (bytes) => new Promise((resolve, reject) => {
+    const body = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="photo.png"\r\nContent-Type: image/png\r\n\r\n`),
+      bytes, Buffer.from(`\r\n--${boundary}--\r\n`)]);
+    const req = httpRequest({ hostname: "127.0.0.1", port, path: "/upload", method: "POST",
+      headers: { host: "good.example", "user-agent": "Mozilla/5.0",
+        "content-type": "multipart/form-data; boundary=" + boundary,
+        "content-length": body.length } }, (res) => { res.resume();
+        res.on("end", () => resolve(res.statusCode)); });
+    req.on("error", reject); req.end(body);
+  });
+  try {
+    assert.equal(await send(cleanPng), 200);
+    assert.equal(await send(Buffer.concat([cleanPng, Buffer.from("<?php system(1);")])), 403);
+    assert.equal(await send(Buffer.concat([cleanPng, Buffer.alloc(5000)])), 413);
+    assert.equal(hits, 1);
+    assert.ok(bot.imageGuard.stats().blocked >= 1);
+  } finally { bot.stop(); bot.server.close(); target.close(); }
+});
+
 console.log(`\n${passed} passed, 0 failed`);

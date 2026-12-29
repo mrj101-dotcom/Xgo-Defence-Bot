@@ -41,6 +41,15 @@
     "maxConcurrentTotal": 512,
     "maxQueryParams": 100
   },
+  "imageGuard": {
+    "mode": "enforce",
+    "strictMetadata": false,
+    "allowedFormats": ["png", "jpeg", "gif", "webp", "bmp", "svg"],
+    "maxPixels": 40000000,
+    "maxDimension": 16384,
+    "maxInspectBytes": 10485760,
+    "mirrorIpThreshold": 5
+  },
   "aaa": {
     "protectedPaths": [
       "/admin",

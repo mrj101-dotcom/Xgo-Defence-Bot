@@ -22,6 +22,26 @@ keys, webhooks or admin users):
   lockdown). Optional CAPTCHA step-up (Turnstile/hCaptcha, secret via env
   var) on login/sign-up/reset, strict start-up config validation that
   fails closed, and an upload size cap.
+- **Backdoor Image Firewall (B1–B6)** — a dedicated six-layer firewall
+  against mirrored-image backdoors: pictures that are secretly also code.
+  **B1 perimeter identity** (filename/extension/MIME/magic-byte agreement,
+  double-extension and unicode disguises, format allowlist), **B2 structural
+  integrity** (full PNG/JPEG/GIF/WebP/BMP/SVG structure walk — chunk/marker
+  lengths, PNG CRCs, exact end-of-image at EOF so nothing is appended after
+  IEND/EOI/trailer, truncation, dimension/pixel-bomb caps), **B3
+  payload/polyglot** (archive/executable/script signatures in metadata,
+  comment and trailing regions; SVG script/event/external-reference checks;
+  optional `strictMetadata` rejects EXIF/XMP/comment carriers outright),
+  **B4 mirror/behaviour** (identical image hash mirrored in from many IPs,
+  repeat rejected uploads refused), **B5 privilege/persistence** (image
+  uploads aimed at plugin/theme/template/backup/restore/import/admin
+  destinations or config filenames), **B6 audit/quarantine** (oversize or
+  unparseable images fail closed instead of streaming past inspection,
+  hash-only accounting into the signed log, `monitor` mode to watch first).
+  Multipart parts, raw image bodies and base64 data-URI images are all
+  inspected from raw bytes before forwarding, and image-guard blocks apply
+  even to trusted IPs. Military-grade *style* — zero-trust, fail-closed,
+  least-privilege; not a military certification (see AAA note).
 - **AAA top layer** — Authentication, Authorization, Accounting on top of
   all six layers, military-grade *style*: zero-trust, fail-closed,
   least-privilege. Protected areas require an authenticated identity
@@ -91,7 +111,7 @@ node --experimental-strip-types defence-bot.ts --mfa-setup  # prints your MFA se
 2. Set secrets as environment variables — never in code or Git:
    `LOG_KEY` and `MFA_SECRET`, each 32+ characters.
 3. `npm start` — then test on staging before real traffic.
-4. `npm test` — 53 test groups, including live proxy + MFA + Agent Guard +
+4. `npm test` — 58 test groups, including live proxy + MFA + Agent Guard +
    Credential Guard + cross-site/cookie tests.
 
 Optional config: `adminNetwork` (admin only from your VPN range, CIDR
@@ -109,7 +129,11 @@ none imposed by default), `persistenceMfa`
 as your web root — new files are reported), `firewall` (`mode`, `maxConcurrentPerIp`, `maxConcurrentTotal`,
 `maxQueryParams`), `honeytokens` (decoy secrets — any use blocks + alerts),
 `allowWebSockets` (default `false`; when `true`, upgrades still pass L1/L3
-+ same-origin checks), `maxUploadBytes` (default 25 MB), `aaa` (`protectedPaths`, `roleRules`, `roleKeyEnv`), `captcha`
++ same-origin checks), `maxUploadBytes` (default 25 MB), `imageGuard`
+(`mode`: `"enforce"` default or `"monitor"` — it cannot be switched off,
+`strictMetadata`, `allowedFormats`, `maxPixels`, `maxDimension`,
+`maxInspectBytes` default 10 MiB — larger image bodies are refused 413
+fail-closed, raise it knowingly for big-photo sites, `mirrorIpThreshold`), `aaa` (`protectedPaths`, `roleRules`, `roleKeyEnv`), `captcha`
 (`provider`: `turnstile`/`hcaptcha`, `secretEnv`, `kinds` — secret stays in
 an environment variable), `gpsDevice` (NMEA serial feed),
 `offline` (known USB/hosts), `blockFile`, `logFile`.
@@ -125,6 +149,13 @@ signed log, then switch to `"enforce"` and allowlist your own IP first.
 - Not an antivirus, penetration test, security audit or guarantee.
 - Bans are real and persist in `blocks.json` — allowlist yourself first.
 - Single-server state; multi-server needs shared storage (e.g. Redis).
+- Image Guard structural checks catch polyglots, appended payloads and
+  metadata carriers, but no proxy can prove an image carries no
+  steganographic payload hidden in its pixels. For the strongest guarantee,
+  re-encode uploaded images and strip metadata in your app, serve them from
+  a separate domain with `Content-Disposition`/`nosniff`, and never execute
+  anything from an uploads folder. AVIF/HEIC/TIFF are refused by default
+  because this package cannot structurally verify them yet.
 - Agent Guard is behavioural scoring, not magic: a slow, patient agent that
   behaves exactly like a normal visitor is hard for any proxy to spot. It
   raises the cost and catches the noisy majority — keep your app patched,
