@@ -131,6 +131,23 @@ keys, webhooks or admin users):
   auto-run hooks, unpinned dependencies and approval-skipping. It copies no
   app, clones nothing and never attacks the tool — it only defends your own
   site and warns you about plugins you hand it.
+- **Secret + Shell Guard (TruffleHog-style exposure / reverse shells)** —
+  scanners like TruffleHog find secrets already leaked into code, logs and
+  backups; this layer stops your own proxy serving or accepting them.
+  `scanForSecrets()` checks text you own for private keys, AWS/GitHub/GitLab/
+  Slack/Stripe/Google/SendGrid/AI-provider/package tokens, URLs with embedded
+  passwords, JWTs and high-entropy secret assignments, returning **redacted**
+  findings only (type + line + hash — never the value, never logged).
+  Secret-file hunting (`.env`, `.git/`, `.aws/credentials`, `.ssh`, `id_rsa`,
+  `*.pem/*.key`, database dumps, `terraform.tfstate`, kubeconfig…) is blocked
+  at the path, secret material in request bodies and responses is blocked,
+  and reverse-shell / remote-code payloads (`bash -i` to `/dev/tcp`, netcat
+  `-e`, named-pipe shells, socat EXEC, script socket shells, PowerShell
+  TCPClient/IEX, `curl | bash`, encoded payloads piped to a shell, certutil/
+  mshta/rundll32 download-execute) are blocked before they reach your app.
+  It never scans other people's systems or verifies stolen credentials.
+  `secretShellGuard.allowPaths` is for your own security-tool endpoints;
+  monitor mode logs first; it cannot be switched off.
 - **Agent Guard** — behavioural scoring of every request: rapid endpoint
   enumeration, sensitive-endpoint probing, error harvesting, sequential
   record-ID walking, query fuzzing, write-operation spread, machine-regular
@@ -190,10 +207,10 @@ node --experimental-strip-types defence-bot.ts --mfa-setup  # prints your MFA se
 2. Set secrets as environment variables — never in code or Git:
    `LOG_KEY` and `MFA_SECRET`, each 32+ characters. Optional: `KILL_SWITCH_KEY` (owner kill switch), `VPN_DEVICE_KEY` (device assertions), `DROPBOX_APP_SECRET` (Dropbox webhooks), `AAA_KEY` (role assertions).
 3. `npm start` — then test on staging before real traffic.
-4. `npm test` — 72 test groups, including live proxy + MFA + Agent Guard +
+4. `npm test` — 76 test groups, including live proxy + MFA + Agent Guard +
    Credential Guard + cross-site/cookie tests.
 
-Optional config: `vpn` (`networks`, named `peers` with expiry/scope, `requireForPersistence`, `requireDeviceAssertion`), `dropbox` (`webhookPaths`, `blockSensitivePublicLinks`), `aiDefence` (`maxRequestsPerMinute`, `maxPromptChars`, `aiPaths`), `killSwitch` (`path`, `autoEngageOnSwarm`, `autoReleaseMinutes`), `legacyGuard` (`allowPathPrefixes`), `ddosGuard` (flood limits), `sentinel` (`inspectAllWrites`, `maxDecodedBytes`, `maxCompressionRatio`, `maxResponseInspectBytes`, `allowResponsePaths`, `blockStackTraces`), `cloneGuard` (`blockScore`, `allowPaths`), `adminNetwork` (admin only from your VPN range, CIDR
+Optional config: `vpn` (`networks`, named `peers` with expiry/scope, `requireForPersistence`, `requireDeviceAssertion`), `dropbox` (`webhookPaths`, `blockSensitivePublicLinks`), `aiDefence` (`maxRequestsPerMinute`, `maxPromptChars`, `aiPaths`), `killSwitch` (`path`, `autoEngageOnSwarm`, `autoReleaseMinutes`), `legacyGuard` (`allowPathPrefixes`), `ddosGuard` (flood limits), `sentinel` (`inspectAllWrites`, `maxDecodedBytes`, `maxCompressionRatio`, `maxResponseInspectBytes`, `allowResponsePaths`, `blockStackTraces`), `cloneGuard` (`blockScore`, `allowPaths`), `secretShellGuard` (`blockScore`, `allowPaths`, `allowResponsePaths`), `adminNetwork` (admin only from your VPN range, CIDR
 `"10.8.0.0/24"` or prefix `"10.8.0."`), `trustedNetworks`/`blockedNetworks`
 (CIDR ranges, IPv4/IPv6, blocked wins), `allowedHosts` (your real hostnames —
 set this), `trustedOrigins`, `crossSiteGuard` (default `true`),
@@ -274,6 +291,13 @@ signed log, then switch to `"enforce"` and allowlist your own IP first.
   `sentinel.allowResponsePaths`. Inspecting every small write body can slow
   chatty APIs — `sentinel.inspectAllWrites: false` returns to
   sensitive-routes-only, knowingly.
+- Secret + Shell Guard is pattern/entropy based: it cannot find a secret
+  that looks like ordinary text, and a novel reverse-shell encoding may slip
+  past. Rotate any secret that was ever committed or served, run a scanner
+  (TruffleHog/gitleaks) in CI + pre-commit on your own repos, enable GitHub
+  secret scanning/push protection, and put an egress firewall on the app
+  server so a shell has nowhere to connect. Legitimate security-tool
+  endpoints may need `secretShellGuard.allowPaths`/monitor mode.
 - Clone Guard is pattern/behaviour based: it cannot stop someone screenshotting
   a public page by hand, and legitimate own-work rebuild prompts may need
   `cloneGuard.allowPaths`/monitor mode. Plugin-manifest audit is a warning

@@ -124,5 +124,11 @@
     "mode": "enforce",
     "blockScore": 55,
     "allowPaths": []
+  },
+  "secretShellGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": []
   }
 }

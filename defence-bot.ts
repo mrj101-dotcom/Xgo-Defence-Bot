@@ -16,7 +16,7 @@ type Hit = { count: number; start: number };
 
 const MINUTE = 60_000;
 const BAN_MS = 15 * MINUTE;
-const PROBES = /(\.\.\/|\/\.env(?:\.|$)|\/\.git(?:\/|$)|\/\.aws\/|\/\.ssh\/|id_rsa|wp-login|phpmyadmin|phpinfo|server-status|actuator\/(?:env|heapdump|shutdown)|union[\s+]+select|<script|\/etc\/passwd|\/proc\/self\/environ)/i;
+const PROBES = /(\.\.\/|\/\.env(?:\.|$)|\/\.git(?:\/.*|$)|\/\.aws\/|\/\.ssh\/|id_rsa|wp-login|phpmyadmin|phpinfo|server-status|actuator\/(?:env|heapdump|shutdown)|union[\s+]+select|<script|\/etc\/passwd|\/proc\/self\/environ)/i;
 
 // Repeatedly decode and canonicalise a URL so double-encoding, backslashes,
 // semicolon parameters and duplicate slashes cannot hide a probe.
@@ -1318,7 +1318,7 @@ function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret
 
 // ===== built-in setup files =====
 const VPN_SCRIPT = "#!/usr/bin/env bash\n# Xgo hardened WireGuard VPN: admin-only split tunnel. Ubuntu/Debian.\n# Usage: sudo bash vpn-setup.sh your.server.address\n# Military-grade STYLE (zero-trust/fail-closed), not a certification.\nset -euo pipefail\n[ $# -eq 1 ] || { echo \"Usage: sudo bash vpn-setup.sh your.server.address\"; exit 1; }\n[ \"$(id -u)\" -eq 0 ] || { echo \"Run with sudo\"; exit 1; }\n[ ! -e /etc/wireguard/wg0.conf ] || { echo \"wg0.conf already exists; not overwriting\"; exit 1; }\ncase \"$1\" in *[!A-Za-z0-9.-]*|\"\") echo \"Endpoint must be a plain hostname or IP\"; exit 1;; esac\napt-get update && apt-get install -y wireguard qrencode iptables\numask 077\nserver_key=$(wg genkey); client_key=$(wg genkey); shared=$(wg genpsk)\n# No IP forwarding/NAT: VPN peers can reach ONLY this server, nothing else.\ncat > /etc/wireguard/wg0.conf <<CONF\n[Interface]\nAddress = 10.8.0.1/24\nListenPort = 51820\nPrivateKey = $server_key\nSaveConfig = false\nPostUp = iptables -I INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -I INPUT -i wg0 -j DROP; iptables -I FORWARD -i wg0 -j DROP\nPostDown = iptables -D INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -D INPUT -i wg0 -j DROP; iptables -D FORWARD -i wg0 -j DROP\n\n[Peer]\n# staff1 \u2014 rename, set an expiry in config.json vpn.peers, revoke by deleting this block + wg syncconf\nPublicKey = $(echo \"$client_key\" | wg pubkey)\nPresharedKey = $shared\nAllowedIPs = 10.8.0.2/32\nCONF\ncat > staff1.conf <<CONF\n[Interface]\nAddress = 10.8.0.2/32\nPrivateKey = $client_key\nMTU = 1280\n\n[Peer]\nPublicKey = $(echo \"$server_key\" | wg pubkey)\nPresharedKey = $shared\nEndpoint = $1:51820\nAllowedIPs = 10.8.0.1/32\nPersistentKeepalive = 25\nCONF\nchmod 600 /etc/wireguard/wg0.conf staff1.conf\nsysctl -w net.ipv4.ip_forward=0 >/dev/null\nsystemctl enable --now wg-quick@wg0\ncommand -v ufw >/dev/null && ufw allow 51820/udp\nqrencode -t ansiutf8 < staff1.conf\necho \"Done. staff1.conf is SECRET: move it to the device, then delete it here.\"\necho \"Admin paths: set vpn.networks=[\\\"10.8.0.0/24\\\"] + named vpn.peers in config.json.\"\necho \"Rotate keys yearly; revoke a lost device immediately (delete its [Peer] block).\"\n";
-const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" }\n}\n";
+const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] }\n}\n";
 
 // Upgrade: blocked IPs are saved to disk, so a restart no longer frees attackers.
 function keepBlocks(shield: any, file: string) {
@@ -2398,6 +2398,14 @@ export function inspectResponseLeak(text: string, blockStackTraces = true):
   hit(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/, 100, "AWS access key id in response");
   hit(/\b(?:ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}|sk_live_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{30,})\b/,
     100, "live API token in response");
+  hit(/\b(?:glpat-[A-Za-z0-9_-]{20,}|gho_[A-Za-z0-9]{30,}|ghu_[A-Za-z0-9]{30,}|ghs_[A-Za-z0-9]{30,}|ghr_[A-Za-z0-9]{30,}|npm_[A-Za-z0-9]{30,}|pypi-[A-Za-z0-9_-]{30,}|dckr_pat_[A-Za-z0-9_-]{20,}|SG\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}|sk-(?:proj|ant)-[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16})\b/,
+    100, "provider API token in response");
+  hit(/\b(?:Bearer\s+[A-Za-z0-9._-]{24,}|Basic\s+[A-Za-z0-9+/=]{24,})\b/,
+    90, "authorization credential in response");
+  hit(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/,
+    90, "JWT in response");
+  hit(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'/:@]+:[^\s"'@/]+@/i,
+    90, "URL with embedded password in response");
   hit(/\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp):\/\/[^\s"']+:[^\s"'@]+@/i,
     100, "database URL with password in response");
   hit(/(?:^|\n)\s*(?:AWS_SECRET_ACCESS_KEY|DATABASE_URL|CLIENT_SECRET|API_SECRET|PRIVATE_KEY|JWT_SECRET|SESSION_SECRET)\s*=\s*\S+/,
@@ -2612,6 +2620,166 @@ export class CloneGuard {
       score: result.score, reasons: result.reasons };
   }
 }
+
+// ===== SECRET + SHELL GUARD: TruffleHog-style exposure / reverse shells =====
+// Defensive, own-site only. TruffleHog-type scanners find secrets that have
+// already leaked into code, logs, backups and responses; this layer stops
+// your own proxy serving or accepting them, blocks secret-file hunting, and
+// blocks reverse-shell / remote-code payloads aimed at your app. It never
+// scans other people's systems, verifies stolen credentials, opens shells,
+// or logs a secret value — findings carry only a type, line and short hash.
+export type SecretShellOptions = {
+  mode?: "enforce" | "monitor";
+  blockScore?: number;
+  allowPaths?: string[];          // own security-tool endpoints, exact prefixes
+  allowResponsePaths?: string[];  // genuine secret-export endpoints
+};
+const SECRET_PATTERNS: [RegExp, string][] = [
+  [/-----BEGIN (?:RSA |EC |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY-----/, "private key"],
+  [/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/, "AWS access key id"],
+  [/\b(?:ghp_|gho_|ghu_|ghs_|ghr_)[A-Za-z0-9]{30,}\b|github_pat_[A-Za-z0-9_]{30,}/, "GitHub token"],
+  [/\bglpat-[A-Za-z0-9_-]{20,}\b/, "GitLab token"],
+  [/\bxox[baprs]-[A-Za-z0-9-]{10,}\b/, "Slack token"],
+  [/\b(?:sk_live_|rk_live_|whsec_)[A-Za-z0-9]{16,}\b/, "Stripe live secret"],
+  [/\bAIza[0-9A-Za-z_-]{30,}\b/, "Google API key"],
+  [/\bSG\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\b/, "SendGrid API key"],
+  [/\bsk-(?:proj|ant)-[A-Za-z0-9_-]{20,}\b/, "AI provider API key"],
+  [/\b(?:npm_|pypi-|hf_)[A-Za-z0-9_-]{30,}\b|\bdckr_pat_[A-Za-z0-9_-]{20,}\b/, "package/registry token"],
+  [/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'/:@]+:[^\s"'@/]+@/i, "URL with embedded password"],
+  [/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/, "JWT"],
+];
+function shannonEntropy(value: string): number {
+  const counts = new Map<string, number>();
+  for (const c of value) counts.set(c, (counts.get(c) ?? 0) + 1);
+  let entropy = 0;
+  for (const n of counts.values()) {
+    const p = n / value.length;
+    entropy -= p * Math.log2(p);
+  }
+  return entropy;
+}
+const PLACEHOLDER = /^(?:example|sample|placeholder|changeme|change-me|your[-_]|xxx+|test|demo|redacted|none|null|undefined|\$\{|<)/i;
+// Scan text you own (code, config, logs, a response) for exposed secrets.
+// Returns redacted findings only: type + line + hash prefix, never the value.
+export function scanForSecrets(text: string):
+  { ok: boolean; findings: { type: string; line: number; hash: string }[] } {
+  const body = String(text || "").slice(0, 1_048_576);
+  const findings: { type: string; line: number; hash: string }[] = [];
+  const add = (type: string, value: string, index: number) => {
+    findings.push({ type,
+      line: body.slice(0, index).split("\n").length,
+      hash: createHash("sha256").update(value).digest("hex").slice(0, 12) });
+  };
+  for (const [pattern, type] of SECRET_PATTERNS) {
+    const match = pattern.exec(body);
+    if (match) add(type, match[0], match.index);
+  }
+  // Generic high-entropy assignments: api_key = "...", TOKEN: '...'
+  const assignment = /\b(?:api[_-]?key|secret|token|password|passwd|private[_-]?key|access[_-]?key|client[_-]?secret)\b\s*[:=]\s*["']?([A-Za-z0-9+/=_-]{16,})["']?/gi;
+  for (const match of body.matchAll(assignment)) {
+    const value = match[1];
+    if (PLACEHOLDER.test(value)) continue;
+    if (shannonEntropy(value) >= 3.5 && /[A-Za-z]/.test(value) && /[0-9]/.test(value)) {
+      add("high-entropy secret assignment", value, match.index ?? 0);
+      break;
+    }
+  }
+  return { ok: findings.length === 0, findings };
+}
+const SECRET_FILE_PATH = /(?:^|\/)(?:\.env(?:\.[^/]*)?|\.git(?:\/.*|$)|\.aws(?:\/.*|$)|\.ssh(?:\/.*|$)|\.npmrc|\.pypirc|\.netrc|\.dockercfg|id_rsa|id_ed25519|credentials(?:\.json)?|service[-_]?account[^/]*\.json|terraform\.tfstate(?:\.backup)?|kubeconfig|\.kube(?:\/.*|$)|wp-config\.php|config\.php|database\.ya?ml|settings\.py|secrets?\.(?:json|ya?ml|toml|env)|[^/]+\.(?:pem|key|p12|pfx|keystore|sql|bak|backup|dump))(?:\/.*)?$/i;
+export function inspectReverseShell(text: string): { score: number; reasons: string[] } {
+  const body = String(text || "").slice(0, 262_144);
+  const lower = body.toLowerCase();
+  const reasons: string[] = [];
+  let score = 0;
+  const hit = (pattern: RegExp, points: number, reason: string) => {
+    if (pattern.test(lower)) { score += points; reasons.push(reason); }
+  };
+  hit(/\b(?:bash|sh|zsh)\s+-i\b[^\n]{0,80}(?:\/dev\/(?:tcp|udp)\/|>&|2>&1)/, 90, "interactive shell to network socket");
+  hit(/\/dev\/(?:tcp|udp)\/[^\s/]+\/\d+/, 80, "shell network-device redirection");
+  hit(/\b(?:nc|netcat|ncat)\b[^\n]{0,100}\s-(?:e|c)\s+(?:\/bin\/)?(?:sh|bash|cmd)/, 90, "netcat shell execution");
+  hit(/\b(?:mkfifo|mknod)\b[^\n]{0,120}\b(?:nc|netcat|ncat)\b/, 85, "named-pipe reverse shell");
+  hit(/\bsocat\b[^\n]{0,120}\bexec:/, 85, "socat shell execution");
+  hit(/\b(?:python3?|perl|ruby|php)\b[^\n]{0,160}(?:socket|fsockopen|tcpsocket)[^\n]{0,160}(?:connect|dup2|exec|system|shell)/, 85, "script reverse-shell pattern");
+  hit(/\bpowershell\b[^\n]{0,180}(?:tcpclient|downloadstring|invoke-expression|\biex\b|net\.sockets)/, 85, "PowerShell remote-shell pattern");
+  hit(/\b(?:curl|wget)\b[^\n|]{0,160}\|\s*(?:sudo\s+)?(?:bash|sh|zsh|powershell)\b/, 80, "download piped into shell");
+  hit(/\b(?:base64\s+(?:-d|--decode)|frombase64string)\b[^\n|]{0,120}\|\s*(?:bash|sh|powershell)\b/, 80, "encoded payload piped into shell");
+  hit(/\bcertutil\b[^\n]{0,120}-urlcache|\bmshta\b[^\n]{0,120}https?:|\brundll32\b[^\n]{0,120}javascript:/, 75, "Windows living-off-the-land download/execute");
+  hit(/\bopenssl\s+s_client\b[^\n|]{0,120}\|\s*(?:bash|sh)\b/, 80, "TLS client piped into shell");
+  hit(/\b(?:reverse\s+shell|bind\s+shell|shellcode|meterpreter)\b/, 45, "reverse-shell terminology");
+  return { score: Math.min(score, 100), reasons };
+}
+export class SecretShellGuard {
+  private options: SecretShellOptions;
+  private alert: Alert;
+  private counts = { allowed: 0, denied: 0, responseBlocked: 0 };
+  constructor(options: SecretShellOptions = {},
+    alert: Alert = (m) => console.warn("[secret-shell]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts }; }
+  private allowedPath(path: string, prefixes?: string[]): boolean {
+    return (prefixes ?? []).some((prefix) =>
+      path.startsWith(normalizePath(prefix)));
+  }
+  decide(input: { ip?: string; path?: string; bodyText?: string }):
+    { allow: boolean; status?: number; score: number; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowPaths)) {
+      this.counts.allowed++;
+      return { allow: true, score: 0, reasons: [] };
+    }
+    const reasons: string[] = [];
+    let score = 0;
+    let decodedPath = path;
+    try { decodedPath = decodeURIComponent(path); } catch { /* keep */ }
+    if (SECRET_FILE_PATH.test(decodedPath)) {
+      score = Math.max(score, 90);
+      reasons.push("secret-file path requested");
+    }
+    const shell = inspectReverseShell(input.bodyText ?? "");
+    if (shell.score) { score = Math.max(score, shell.score); reasons.push(...shell.reasons); }
+    // Secrets in a request body are usually exfiltration or a planted
+    // credential — except ordinary auth fields, which Credential Guard owns.
+    const secrets = scanForSecrets(input.bodyText ?? "");
+    const strong = secrets.findings.filter((f) =>
+      f.type !== "high-entropy secret assignment" && f.type !== "JWT");
+    if (strong.length) {
+      score = Math.max(score, 80);
+      reasons.push("secret material in request body: " +
+        [...new Set(strong.map((f) => f.type))].join(", "));
+    }
+    const blockScore = this.options.blockScore ?? 55;
+    if (score < blockScore) {
+      this.counts.allowed++;
+      return { allow: true, score, reasons };
+    }
+    this.counts.denied++;
+    this.alert(`SECRET/SHELL GUARD blocked ${path} from ${input.ip ?? "?"} ` +
+      `(score ${score}): ${reasons.join("; ")}`);
+    return { allow: this.options.mode === "monitor", status: 403, score, reasons };
+  }
+  decideResponse(input: { path?: string; bodyText: string }):
+    { block: boolean; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowResponsePaths)) {
+      return { block: false, reasons: [] };
+    }
+    const secrets = scanForSecrets(input.bodyText);
+    const shell = inspectReverseShell(input.bodyText);
+    const reasons = [
+      ...secrets.findings.map((f) => f.type + " in response"),
+      ...(shell.score >= 75 ? shell.reasons : []),
+    ];
+    if (!reasons.length) return { block: false, reasons };
+    this.counts.responseBlocked++;
+    const hash = createHash("sha256").update(input.bodyText).digest("hex").slice(0, 12);
+    this.alert(`SECRET/SHELL GUARD response ${this.options.mode === "monitor" ? "(monitor) would block" : "blocked"} ` +
+      `${path}: ${[...new Set(reasons)].join("; ")} (body sha256:${hash})`);
+    return { block: this.options.mode !== "monitor", reasons };
+  }
+}
+
 export const HARDENING_ROADMAP = [
   "CDN/host volumetric DDoS absorption in front of this proxy (no single server absorbs a flood).",
   "Passkeys/WebAuthn + mTLS client certificates for admin (stronger than TOTP + VPN address).",
@@ -2622,6 +2790,8 @@ export const HARDENING_ROADMAP = [
   "Antivirus scan + image re-encode/metadata strip in the app for uploads; serve uploads from a separate domain.",
   "Egress allowlist on the app server so a compromised app cannot call out anywhere (SSRF defence in depth).",
   "Shared state (e.g. Redis) before running more than one proxy instance, so bans/scores agree.",
+  "Run a secret scanner (e.g. TruffleHog/gitleaks) in CI + pre-commit on your own repos, rotate any secret ever committed, and enable GitHub secret scanning/push protection.",
+  "Egress firewall on the app server: deny outbound connections except named services, so a reverse shell has nowhere to connect.",
 ];
 
 
@@ -3438,7 +3608,7 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
     "gpsDevice", "offline", "blockFile", "logFile", "firewall", "captcha",
     "allowWebSockets", "maxUploadBytes", "honeytokens", "allowedMethods", "aaa", "imageGuard",
     "vpn", "dropbox", "aiDefence", "killSwitch", "legacyGuard", "ddosGuard",
-    "sentinel", "cloneGuard"]);
+    "sentinel", "cloneGuard", "secretShellGuard"]);
   for (const key of Object.keys(config ?? {})) {
     if (!known.has(key) && !key.startsWith("_")) warnings.push("unknown config key: " + key);
   }
@@ -3524,6 +3694,12 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
   if (config?.cloneGuard?.mode === "monitor") {
     warnings.push("cloneGuard is in monitor mode — rebuild/clone attempts are logged, not blocked");
   }
+  if (config?.secretShellGuard?.mode === "off") {
+    errors.push("secretShellGuard cannot be switched off — use monitor mode to watch first");
+  }
+  if (config?.secretShellGuard?.mode === "monitor") {
+    warnings.push("secretShellGuard is in monitor mode — secret/reverse-shell hits are logged, not blocked");
+  }
   for (const token of config?.honeytokens ?? []) {
     if (String(token).length < 12) errors.push("honeytokens must be at least 12 characters");
   }
@@ -3592,6 +3768,7 @@ export function startBot(config: any) {
   const ddosGuard = new DdosGuard(config.ddosGuard ?? {}, (m) => d.cmd.record(m));
   const sentinelGuard = new SentinelGuard(config.sentinel ?? {}, (m) => d.cmd.record(m));
   const cloneGuard = new CloneGuard(config.cloneGuard ?? {}, (m) => d.cmd.record(m));
+  const secretShellGuard = new SecretShellGuard(config.secretShellGuard ?? {}, (m) => d.cmd.record(m));
   const handle = (req: any, res: any) => {
     req.ip = String(req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
     const l1 = firewall.layer1({ ip: req.ip, method: req.method, url: req.url,
@@ -3645,6 +3822,12 @@ export function startBot(config: any) {
           "x-content-type-options": "nosniff", "cache-control": "no-store" });
         return res.end(challenge);
       }
+    }
+    const secretPath = secretShellGuard.decide({ ip: req.ip, path: earlyPath });
+    if (!secretPath.allow) {
+      d.cmd.shield.agent.addScore(req.ip, 60, secretPath.reasons.join("; "));
+      res.statusCode = secretPath.status ?? 403;
+      return res.end("Blocked by secret/shell guard");
     }
     const legacy = legacyGuard.decide({ ip: req.ip, method: req.method,
       path: earlyPath, headers: req.headers });
@@ -3845,6 +4028,14 @@ export function startBot(config: any) {
           res.statusCode = clone.status ?? 403;
           return res.end("Blocked by clone guard");
         }
+        const secretShell = secretShellGuard.decide({ ip: req.ip, path,
+          bodyText: inspectionBody.toString("utf8") });
+        if (!secretShell.allow) {
+          d.cmd.shield.agent.addScore(req.ip, Math.min(secretShell.score, 80),
+            secretShell.reasons.join("; ") || "secret/shell guard");
+          res.statusCode = secretShell.status ?? 403;
+          return res.end("Blocked by secret/shell guard");
+        }
         if (!ai.allow) {
           if (ai.retryAfterSeconds) res.setHeader("Retry-After", String(ai.retryAfterSeconds));
           d.cmd.shield.agent.addScore(req.ip, Math.min(ai.score, 60),
@@ -4017,7 +4208,11 @@ export function startBot(config: any) {
               ? sentinelGuard.decideResponse({ path, status,
                   bodyText: decodedHeld.body.toString("utf8") })
               : { block: false, score: 0, reasons: [] as string[] };
-            if (verdict.block) {
+            const secretVerdict = decodedHeld.ok && decodedHeld.body
+              ? secretShellGuard.decideResponse({ path,
+                  bodyText: decodedHeld.body.toString("utf8") })
+              : { block: false, reasons: [] as string[] };
+            if (verdict.block || secretVerdict.block) {
               r.destroy();
               if (!res.headersSent) {
                 res.writeHead(502, { "content-type": "text/plain",
@@ -4045,7 +4240,9 @@ export function startBot(config: any) {
           }
           const verdict = sentinelGuard.decideResponse({ path, status,
             bodyText: decodedHeld.body.toString("utf8") });
-          if (verdict.block) {
+          const secretVerdict = secretShellGuard.decideResponse({ path,
+            bodyText: decodedHeld.body.toString("utf8") });
+          if (verdict.block || secretVerdict.block) {
             res.writeHead(502, { "content-type": "text/plain",
               "cache-control": "no-store" });
             res.end("Bad gateway");
@@ -4130,7 +4327,7 @@ export function startBot(config: any) {
   });
   server.listen(config.port, () => console.log("Defence bot listening on port " + config.port));
   return { server, saveBlocks, firewall, aaaGuard, vpnGuard, dropboxGuard, aiGuard,
-    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard,
+    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard,
     imageGuard: firewall.imageGuard, ...d };
 }
 
