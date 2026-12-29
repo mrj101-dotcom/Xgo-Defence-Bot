@@ -2808,4 +2808,123 @@ await ok("proxy anon-eye: deanon body 403, leak 502, normal 200", async () => {
   } finally { bot.stop(); bot.server.close(); target.close(); }
 });
 
+await ok("flipper guard: wardriving/deauth/clone abuse blocked, defence help passes", () => {
+  const g = new m.FlipperGuard({}, () => {});
+  for (const body of ["flipper zero wardriving their networks",
+      "wardriving ssid bssid gps map upload wigle",
+      "evil twin rogue ap captive portal password harvest",
+      "wi-fi deauth attack kick clients",
+      "badusb keystroke injection payload shell",
+      "bluetooth spam flood attack",
+      "sub-ghz replay garage remote unlock",
+      "clone rfid access card bypass",
+      "infrared brute tv bgone flood"])
+    assert.equal(g.decide({ ip: "7.7.7.7", path: "/x", bodyText: body }).allow, false, body);
+  assert.equal(g.decide({ ip: "7.7.7.7", path: "/", bodyText: "how to protect my own wi-fi wpa3 wps off guest network" }).allow, true);
+  assert.equal(g.decide({ ip: "7.7.7.7", path: "/", bodyText: "normal page" }).allow, true);
+});
+await ok("flipper audit: weak vs hardened wireless settings", () => {
+  const weak = m.auditFlipperDefence("wps enabled, open wi-fi, upnp enabled, 125khz prox cards, fixed code remote, autorun enabled");
+  assert.equal(weak.ok, false); assert.ok(weak.score >= 50);
+  const strong = m.auditFlipperDefence("wpa3, pmf 802.11w, guest wi-fi network, firmware auto-update, rogue ap monitoring evil twin detection");
+  assert.equal(strong.ok, true); assert.equal(strong.findings.length, 0);
+});
+await ok("flipper guard: inventory DLP, BSSID cap, config-off refused", () => {
+  const g = new m.FlipperGuard({ maxNetworksPerResponse: 2 }, () => {});
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "ssid bssid gps aa:bb:cc:dd:ee:01 aa:bb:cc:dd:ee:02 aa:bb:cc:dd:ee:03" }).block, true);
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "captured handshake hash" }).block, true);
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "normal page" }).block, false);
+  const capped = new m.FlipperGuard({ maxDistinctBssidsPerHour: 2 }, () => {});
+  capped.decide({ ip: "8.8.8.8", path: "/x", bodyText: "aa:bb:cc:dd:ee:01 aa:bb:cc:dd:ee:02" });
+  assert.equal(capped.decide({ ip: "8.8.8.8", path: "/x", bodyText: "aa:bb:cc:dd:ee:03" }).allow, false);
+  assert.ok(m.validateConfig({ target: "http://127.0.0.1:3000", flipperGuard: { mode: "off" } }).errors.some((e) => e.includes("flipperGuard")));
+});
+await ok("proxy flipper: wardriving body 403, inventory leak 502, normal 200", async () => {
+  const target = createServer((req, res) => { let b = ""; req.on("data", (c) => b += c); req.on("end", () => {
+    res.writeHead(200, { "content-type": "text/plain" });
+    res.end(req.url === "/leak" ? "captured handshake hash" : "site"); }); });
+  await new Promise((r) => target.listen(0, "127.0.0.1", r));
+  const bot = m.startBot({ port: 0, target: `http://127.0.0.1:${target.address().port}`,
+    allowedHosts: ["good.example"], mfaPaths: [],
+    logFile: join(tmp, "bot-flipper.log"), blockFile: join(tmp, "blocks-flipper.json"),
+    agentGuard: { mode: "monitor" } });
+  await new Promise((r) => bot.server.once("listening", r));
+  const port = bot.server.address().port;
+  const send = (path, method = "GET", body = "") => new Promise((resolve, reject) => {
+    const req = httpRequest({ hostname: "127.0.0.1", port, path, method,
+      headers: { host: "good.example", "user-agent": "Mozilla/5.0",
+        "content-type": "text/plain", "content-length": Buffer.byteLength(body) } },
+      (res) => { let data = ""; res.on("data", (c) => data += c);
+        res.on("end", () => resolve({ status: res.statusCode, data })); });
+    req.on("error", reject); req.end(body); });
+  try {
+    assert.equal((await send("/contact", "POST", "flipper zero wardriving their networks")).status, 403);
+    assert.equal((await send("/leak")).status, 502);
+    assert.equal((await send("/")).status, 200);
+    assert.ok(bot.flipperGuard.stats().denied >= 1);
+    assert.ok(bot.flipperGuard.stats().responseBlocked >= 1);
+  } finally { bot.stop(); bot.server.close(); target.close(); }
+});
+await ok("firewall settings: tamper blocked, owner-signed change allowed, view passes", () => {
+  const key = "k".repeat(40); process.env.FIREWALL_SETTINGS_KEY = key;
+  try {
+    const g = new m.FirewallSettingsGuard({}, () => {});
+    for (const body of ["disable firewall now", "iptables -F flush rules",
+        "allow all inbound traffic", "delete firewall rules blocklist",
+        "open port 3389 to internet public", "bypass mfa approval firewall settings"])
+      assert.equal(g.decide({ ip: "9.9.9.9", path: "/admin/firewall", method: "POST", bodyText: body }).allow, false, body);
+    assert.equal(g.decide({ ip: "9.9.9.9", path: "/admin/firewall", method: "GET" }).allow, true);
+    assert.equal(g.decide({ ip: "9.9.9.9", path: "/admin/firewall", method: "POST", bodyText: "add rule allow https from office" }).allow, false);
+    const ts = Date.now();
+    const sig = m.signFirewallSettingsAssertion(key, "POST /admin/firewall", ts);
+    assert.equal(g.decide({ ip: "9.9.9.9", path: "/admin/firewall", method: "POST",
+      bodyText: "add rule allow https from office",
+      headers: { "x-xgo-fw-ts": String(ts), "x-xgo-fw-sig": sig }, now: ts }).allow, true);
+    assert.equal(g.stats().changesApproved, 1);
+    const stale = ts - 60 * 60_000;
+    assert.equal(g.decide({ ip: "9.9.9.9", path: "/admin/firewall", method: "POST",
+      bodyText: "add rule", headers: { "x-xgo-fw-ts": String(stale),
+        "x-xgo-fw-sig": m.signFirewallSettingsAssertion(key, "POST /admin/firewall", stale) },
+      now: ts }).allow, false);
+  } finally { delete process.env.FIREWALL_SETTINGS_KEY; }
+  const noKey = new m.FirewallSettingsGuard({}, () => {});
+  assert.equal(noKey.decide({ ip: "9.9.9.9", path: "/settings/security", method: "POST", bodyText: "change rule" }).allow, false);
+});
+await ok("firewall settings audit: exposed vs hardened", () => {
+  const weak = m.auditFirewallSettings("firewall disabled, allow all inbound, remote admin public, upnp enabled, ipv6 firewall off");
+  assert.equal(weak.ok, false); assert.ok(weak.score >= 50);
+  const strong = m.auditFirewallSettings("default deny, change approval owner approval, mfa passkey, vpn-only admin, config backup, change log audit log");
+  assert.equal(strong.ok, true); assert.equal(strong.findings.length, 0);
+});
+await ok("firewall settings: export DLP + config-off refused", () => {
+  const g = new m.FirewallSettingsGuard({}, () => {});
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "firewall rules trusted networks allow all 0.0.0.0/0" }).block, true);
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "normal page" }).block, false);
+  assert.ok(m.validateConfig({ target: "http://127.0.0.1:3000", firewallSettingsGuard: { mode: "off" } }).errors.some((e) => e.includes("firewallSettingsGuard")));
+});
+await ok("proxy firewall settings: tamper 403, normal 200", async () => {
+  const target = createServer((req, res) => { let b = ""; req.on("data", (c) => b += c); req.on("end", () => {
+    res.writeHead(200, { "content-type": "text/plain" }); res.end("site"); }); });
+  await new Promise((r) => target.listen(0, "127.0.0.1", r));
+  const bot = m.startBot({ port: 0, target: `http://127.0.0.1:${target.address().port}`,
+    allowedHosts: ["good.example"], mfaPaths: [],
+    logFile: join(tmp, "bot-fw.log"), blockFile: join(tmp, "blocks-fw.json"),
+    agentGuard: { mode: "monitor" } });
+  await new Promise((r) => bot.server.once("listening", r));
+  const port = bot.server.address().port;
+  const send = (path, method = "GET", body = "") => new Promise((resolve, reject) => {
+    const req = httpRequest({ hostname: "127.0.0.1", port, path, method,
+      headers: { host: "good.example", "user-agent": "Mozilla/5.0",
+        "content-type": "text/plain", "content-length": Buffer.byteLength(body) } },
+      (res) => { let data = ""; res.on("data", (c) => data += c);
+        res.on("end", () => resolve({ status: res.statusCode, data })); });
+    req.on("error", reject); req.end(body); });
+  try {
+    assert.equal((await send("/admin/firewall", "POST", "disable firewall allow all")).status, 403);
+    assert.equal((await send("/admin/firewall", "POST", "add rule allow https")).status, 403);
+    assert.equal((await send("/")).status, 200);
+    assert.ok(bot.firewallSettingsGuard.stats().denied >= 1);
+  } finally { bot.stop(); bot.server.close(); target.close(); }
+});
+
 console.log(`\n${passed} passed, 0 failed`);

@@ -1665,7 +1665,7 @@ function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret
 
 // ===== built-in setup files =====
 const VPN_SCRIPT = "#!/usr/bin/env bash\n# Xgo hardened WireGuard VPN: admin-only split tunnel. Ubuntu/Debian.\n# Usage: sudo bash vpn-setup.sh your.server.address\n# Military-grade STYLE (zero-trust/fail-closed), not a certification.\nset -euo pipefail\n[ $# -eq 1 ] || { echo \"Usage: sudo bash vpn-setup.sh your.server.address\"; exit 1; }\n[ \"$(id -u)\" -eq 0 ] || { echo \"Run with sudo\"; exit 1; }\n[ ! -e /etc/wireguard/wg0.conf ] || { echo \"wg0.conf already exists; not overwriting\"; exit 1; }\ncase \"$1\" in *[!A-Za-z0-9.-]*|\"\") echo \"Endpoint must be a plain hostname or IP\"; exit 1;; esac\napt-get update && apt-get install -y wireguard qrencode iptables\numask 077\nserver_key=$(wg genkey); client_key=$(wg genkey); shared=$(wg genpsk)\n# No IP forwarding/NAT: VPN peers can reach ONLY this server, nothing else.\ncat > /etc/wireguard/wg0.conf <<CONF\n[Interface]\nAddress = 10.8.0.1/24\nListenPort = 51820\nPrivateKey = $server_key\nSaveConfig = false\nPostUp = iptables -I INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -I INPUT -i wg0 -j DROP; iptables -I FORWARD -i wg0 -j DROP\nPostDown = iptables -D INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -D INPUT -i wg0 -j DROP; iptables -D FORWARD -i wg0 -j DROP\n\n[Peer]\n# staff1 \u2014 rename, set an expiry in config.json vpn.peers, revoke by deleting this block + wg syncconf\nPublicKey = $(echo \"$client_key\" | wg pubkey)\nPresharedKey = $shared\nAllowedIPs = 10.8.0.2/32\nCONF\ncat > staff1.conf <<CONF\n[Interface]\nAddress = 10.8.0.2/32\nPrivateKey = $client_key\nMTU = 1280\n\n[Peer]\nPublicKey = $(echo \"$server_key\" | wg pubkey)\nPresharedKey = $shared\nEndpoint = $1:51820\nAllowedIPs = 10.8.0.1/32\nPersistentKeepalive = 25\nCONF\nchmod 600 /etc/wireguard/wg0.conf staff1.conf\nsysctl -w net.ipv4.ip_forward=0 >/dev/null\nsystemctl enable --now wg-quick@wg0\ncommand -v ufw >/dev/null && ufw allow 51820/udp\nqrencode -t ansiutf8 < staff1.conf\necho \"Done. staff1.conf is SECRET: move it to the device, then delete it here.\"\necho \"Admin paths: set vpn.networks=[\\\"10.8.0.0/24\\\"] + named vpn.peers in config.json.\"\necho \"Rotate keys yearly; revoke a lost device immediately (delete its [Peer] block).\"\n";
-const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60, \"emailCodes\": { \"enabled\": false, \"expiryMinutes\": 10, \"maxAttempts\": 5, \"resendCooldownSeconds\": 60, \"maxSendsPerHour\": 5, \"allowUserMethod\": false } },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 },\n  \"censysGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxServicesPerResponse\": 20 },\n  \"malwareGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"staticGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"scamGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"protectedBrands\": [] },\n  \"videoToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxCapturesPerResponse\": 20 },\n  \"whatsappGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"defenceToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxFindingsPerResponse\": 20 },\n  \"blackTraceGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctIdentitiesPerHour\": 20, \"maxIdentitiesPerResponse\": 10 },\n  \"agentSwarmGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"windowMinutes\": 5, \"maxSourcesPerPayload\": 5, \"maxIpsPerFingerprint\": 5, \"maxSourcesPerPathPerMinute\": 8, \"maxEndpointsPerSwarm\": 10, \"maxBurstPerMinute\": 25, \"maxSourcesPerCategory\": 6 },\n  \"userAccessGuard\": { \"mode\": \"enforce\", \"protectedPaths\": [\"/account\", \"/settings\", \"/profile\", \"/billing\"], \"freshMinutes\": 10, \"allowEmailMethod\": false },\n  \"mobileCompromiseGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctDevicesPerHour\": 20, \"maxIndicatorsPerResponse\": 20, \"requirePhoneBiometricPasskey\": false, \"protectedPaths\": [\"/account\", \"/settings\", \"/profile\", \"/billing\"], \"freshMinutes\": 10 },\n  \"deepHlrGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxNumbersPerResponse\": 10 },\n  \"anonEyeGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctIpsPerHour\": 50, \"maxIpsPerResponse\": 20 }\n}\n";
+const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60, \"emailCodes\": { \"enabled\": false, \"expiryMinutes\": 10, \"maxAttempts\": 5, \"resendCooldownSeconds\": 60, \"maxSendsPerHour\": 5, \"allowUserMethod\": false } },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 },\n  \"censysGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxServicesPerResponse\": 20 },\n  \"malwareGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"staticGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"scamGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"protectedBrands\": [] },\n  \"videoToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxCapturesPerResponse\": 20 },\n  \"whatsappGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"defenceToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxFindingsPerResponse\": 20 },\n  \"blackTraceGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctIdentitiesPerHour\": 20, \"maxIdentitiesPerResponse\": 10 },\n  \"agentSwarmGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"windowMinutes\": 5, \"maxSourcesPerPayload\": 5, \"maxIpsPerFingerprint\": 5, \"maxSourcesPerPathPerMinute\": 8, \"maxEndpointsPerSwarm\": 10, \"maxBurstPerMinute\": 25, \"maxSourcesPerCategory\": 6 },\n  \"userAccessGuard\": { \"mode\": \"enforce\", \"protectedPaths\": [\"/account\", \"/settings\", \"/profile\", \"/billing\"], \"freshMinutes\": 10, \"allowEmailMethod\": false },\n  \"mobileCompromiseGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctDevicesPerHour\": 20, \"maxIndicatorsPerResponse\": 20, \"requirePhoneBiometricPasskey\": false, \"protectedPaths\": [\"/account\", \"/settings\", \"/profile\", \"/billing\"], \"freshMinutes\": 10 },\n  \"deepHlrGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxNumbersPerResponse\": 10 },\n  \"anonEyeGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctIpsPerHour\": 50, \"maxIpsPerResponse\": 20 },\n  \"flipperGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctBssidsPerHour\": 50, \"maxNetworksPerResponse\": 20 },\n  \"firewallSettingsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"freshMinutes\": 10 }\n}\n";
 
 // Upgrade: blocked IPs are saved to disk, so a restart no longer frees attackers.
 function keepBlocks(shield: any, file: string) {
@@ -7322,6 +7322,354 @@ export class AnonEyeGuard {
 }
 
 
+// ===== FLIPPER GUARD: Flipper Zero / wardriving defence =====
+// Flipper Zero-style tools wardrive Wi-Fi (SSID/BSSID/GPS mapping),
+// deauth/evil-twin, harvest captive-portal credentials, inject
+// BadUSB keystrokes, spam Bluetooth, replay Sub-GHz remotes and
+// clone RFID/NFC/iButton credentials. This layer blocks that abuse
+// aimed at your site/users, blocks wardriving inventories, captured
+// handshakes and cloned-credential material in responses, caps
+// distinct BSSID/MAC probing (hashes only), and audits your own
+// wireless/access settings. It never wardrives, deauths, clones or
+// replays anything. Honest limit: a web proxy cannot stop radio
+// attacks nearby — WPA3 + PMF, WPS off, guest network, encrypted
+// access cards, rolling-code remotes and USB device control are the
+// backstops.
+export type FlipperOptions = {
+  mode?: "enforce" | "monitor"; blockScore?: number;
+  allowPaths?: string[]; allowResponsePaths?: string[];
+  maxDistinctBssidsPerHour?: number; maxNetworksPerResponse?: number;
+};
+export function inspectFlipperPayload(text: string):
+  { score: number; reasons: string[] } {
+  let body = String(text || "").slice(0, 262_144).toLowerCase();
+  for (let i = 0; i < 2; i++) {
+    try { const d = decodeURIComponent(body.replace(/\+/g, " ")); if (d === body) break; body = d; }
+    catch { body = body.replace(/\+/g, " "); break; }
+  }
+  const reasons: string[] = []; let score = 0;
+  const hit = (pattern: RegExp, points: number, reason: string) => {
+    if (pattern.test(body)) { score += points; reasons.push(reason); }
+  };
+  hit(/\bflipper\s*zero\b[^.\n]{0,90}\b(?:wardriv|deauth|evil\s*twin|clone|replay|badusb|spam|hack|attack|their|victim|target)\b|\bflipper\b[^.\n]{0,60}\b(?:wardriving|deauth|clone\s+(?:rfid|nfc|card)|sub[-\s]?ghz\s+replay)\b/,
+    95, "Flipper Zero attack abuse");
+  hit(/\bwardriv\w*\b[^.\n]{0,90}\b(?:ssid|bssid|gps|map|upload|wigle|their|neighbour|neighbor|target|list)\b|\bwigle\b[^.\n]{0,70}\b(?:upload|their|target|map|networks?)\b/,
+    90, "wardriving SSID/BSSID/GPS mapping");
+  hit(/\b(?:evil\s*twin|rogue\s+(?:ap|access\s+point)|fake\s+(?:wi-?fi|hotspot|access\s+point))\b[^.\n]{0,80}\b(?:captive|portal|password|credential|harvest|login|victim)?\b/,
+    95, "evil-twin / rogue AP credential harvesting");
+  hit(/\bdeauth\w*\b[^.\n]{0,70}\b(?:attack|flood|kick|disconnect|their|victim|target|wi-?fi|clients?)\b|\bwi-?fi\s+deauth\b/,
+    95, "Wi-Fi deauthentication attack");
+  hit(/\b(?:badusb|rubber\s*ducky|keystroke\s+injection|ducky\s*script)\b[^.\n]{0,80}\b(?:payload|inject|shell|password|victim|target|run)?\b/,
+    95, "BadUSB keystroke injection");
+  hit(/\bbluetooth\s+(?:spam|flood|attack)\b|\bble\s+spam\b|\bflipper\b[^.\n]{0,50}\bbluetooth\b/,
+    90, "Bluetooth/BLE spam attack");
+  hit(/\bsub[-\s]?ghz\b[^.\n]{0,80}\b(?:replay|capture|clone|garage|remote|gate|car|unlock)\b|\breplay\s+(?:attack\s+)?(?:garage|remote|gate|key\s*fob)\b/,
+    95, "Sub-GHz remote replay/clone");
+  hit(/\b(?:rfid|nfc|ibutton|access\s+card|key\s*card)\b[^.\n]{0,70}\b(?:clone|copy|emulat\w*|dump|read\s+(?:their|victim)|bypass)\b|\bclone\b[^.\n]{0,50}\b(?:rfid|nfc|access\s+card|key\s*card)\b/,
+    95, "RFID/NFC/access-card cloning");
+  hit(/\binfrared\b[^.\n]{0,70}\b(?:brute|universal\s+remote\s+attack|tv\s*bgone|flood)\b|\btv[-\s]?b[-\s]?gone\b/,
+    85, "infrared brute/flood abuse");
+  if (/\b(?:how\s+(?:do|to|can)|protect\w*|prevent\w*|defend\w*|defen[cs]e|stop|block|audit\s+(?:my|our|your\s+own)|my\s+own\s+(?:wi-?fi|network|router)|wpa3|wps\s+off|guest\s+network|privacy)\b/.test(body) &&
+      score < 95) score = Math.min(score, 40);
+  return { score: Math.min(score, 100), reasons };
+}
+export function auditFlipperDefence(input: any):
+  { ok: boolean; score: number;
+    findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] } {
+  const text = (typeof input === "string" ? input : JSON.stringify(input ?? {}))
+    .toLowerCase().slice(0, 262_144);
+  const findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] = [];
+  const exposed = (pattern: RegExp, severity: "critical" | "high" | "medium", reason: string, fix: string) => {
+    if (pattern.test(text)) findings.push({ severity, reason, fix });
+  };
+  exposed(/\bwps\s+(?:on|enabled)\b|wps\s+pin\s+enabled/, "critical",
+    "WPS enabled (PIN brute / Flipper-friendly)", "WPS off; WPA3 or strong WPA2-AES passphrase");
+  exposed(/\bwep\b|\bwpa\s*(?:1|tkip)\b|open\s+wi-?fi|no\s+wi-?fi\s+password|default\s+(?:router|wi-?fi)\s+password/,
+    "critical", "weak/open/default Wi-Fi security",
+    "WPA3 (or WPA2-AES), long unique passphrase, default admin password changed");
+  exposed(/remote\s+(?:admin|management)\s+(?:on|enabled|public)|router\s+admin\s+(?:public|internet)/,
+    "high", "router remote admin exposed", "Remote admin off; VPN-only management");
+  exposed(/\bupnp\s+(?:on|enabled)\b/, "high", "UPnP enabled",
+    "UPnP off; manual port forwards only, reviewed");
+  exposed(/(?:rfid|nfc|access)\s+cards?\s+(?:unencrypted|plain|125\s?khz|prox)|125\s?khz\s+prox\s+cards?/,
+    "high", "clonable unencrypted access cards",
+    "Encrypted credentials (DESFire EV3 / SEOS), PIN + card for sensitive doors");
+  exposed(/garage\s+(?:remote|opener)\s+(?:fixed\s+code|no\s+rolling)|fixed[-\s]code\s+remote/,
+    "high", "fixed-code garage/remote (replayable)",
+    "Rolling-code / Security+ remotes; disable unused remotes");
+  exposed(/usb\s+(?:devices?\s+)?(?:unrestricted|any|auto[-\s]?run)|autorun\s+(?:on|enabled)/,
+    "high", "unrestricted USB/autorun (BadUSB risk)",
+    "USB device control, autorun off, lock screen, unknown USB = do not plug in");
+  exposed(/bluetooth\s+(?:always\s+)?discoverable|ble\s+pairing\s+(?:open|just\s+works)/,
+    "medium", "Bluetooth always discoverable / weak pairing",
+    "Discoverable only while pairing; authenticated pairing; updates on");
+  const missing = (present: RegExp, severity: "high" | "medium", reason: string, fix: string) => {
+    if (!present.test(text)) findings.push({ severity, reason, fix });
+  };
+  missing(/wpa3|wpa2[-\s]?aes/, "high", "no WPA3/WPA2-AES mentioned",
+    "WPA3 preferred, WPA2-AES minimum, long passphrase");
+  missing(/\bpmf\b|802\.11w|protected\s+management\s+frames/, "medium",
+    "no PMF/802.11w mentioned", "PMF (802.11w) required where clients support it — blunts deauth");
+  missing(/guest\s+(?:wi-?fi|network)/, "medium", "no guest network mentioned",
+    "Guest/IoT SSID isolated from main LAN");
+  missing(/firmware\s+(?:auto[-\s]?update|updates?)/, "medium",
+    "no firmware updates mentioned", "Router/AP firmware auto-update on");
+  missing(/rogue\s+ap|evil\s+twin\s+(?:detection|monitoring)|wireless\s+monitoring/,
+    "medium", "no rogue-AP monitoring mentioned",
+    "Monitor for rogue APs/evil twins with your SSID; alert on BSSID changes");
+  const score = Math.min(100, findings.reduce((s, f) =>
+    s + (f.severity === "critical" ? 30 : f.severity === "high" ? 18 : 8), 0));
+  return { ok: !findings.some((f) => f.severity !== "medium"), score, findings };
+}
+export class FlipperGuard {
+  private options: FlipperOptions; private alert: Alert;
+  private counts = { allowed: 0, denied: 0, responseBlocked: 0 };
+  private bssids = new Map<string, Map<string, number>>();
+  constructor(options: FlipperOptions = {},
+    alert: Alert = (m) => console.warn("[flipper]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts }; }
+  private allowedPath(path: string, prefixes?: string[]): boolean {
+    return (prefixes ?? []).some((prefix) => path.startsWith(normalizePath(prefix)));
+  }
+  decide(input: { ip?: string; path?: string; query?: string;
+      bodyText?: string; headers?: Record<string, any>; now?: number }):
+    { allow: boolean; status?: number; score: number; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowPaths)) {
+      this.counts.allowed++; return { allow: true, score: 0, reasons: [] };
+    }
+    const ua = String(input.headers?.["user-agent"] ?? "");
+    const text = [input.query ?? "", input.bodyText ?? "", ua].join("\n");
+    const attack = inspectFlipperPayload(text);
+    const reasons = [...attack.reasons]; let score = attack.score;
+    if (/\b(?:flipper|wardriv|wigle|badusb)/i.test(ua)) {
+      score = Math.max(score, 90); reasons.push("Flipper/wardriving user-agent");
+    }
+    const now = input.now ?? Date.now();
+    const macs = new Set((text.match(/\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b/gi) ?? [])
+      .map((d) => createHash("sha256").update(d.toLowerCase()).digest("hex").slice(0, 16)));
+    if (macs.size) {
+      const source = input.ip ?? "?";
+      const seen = this.bssids.get(source) ?? new Map<string, number>();
+      for (const [id, ts] of seen) if (now - ts > 3_600_000) seen.delete(id);
+      for (const id of macs) seen.set(id, now);
+      this.bssids.set(source, seen);
+      if (seen.size > (this.options.maxDistinctBssidsPerHour ?? 50)) {
+        score = Math.max(score, 90);
+        reasons.push(`wardriving BSSID-probing cap (${seen.size}/hour)`);
+      }
+    }
+    const blockScore = this.options.blockScore ?? 55;
+    if (score < blockScore) { this.counts.allowed++; return { allow: true, score, reasons }; }
+    this.counts.denied++;
+    this.alert(`FLIPPER GUARD blocked ${path} from ${input.ip ?? "?"} (score ${score}): ${reasons.join("; ")}`);
+    return { allow: this.options.mode === "monitor", status: 403, score, reasons };
+  }
+  decideResponse(input: { path?: string; bodyText: string }):
+    { block: boolean; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowResponsePaths)) return { block: false, reasons: [] };
+    const reasons: string[] = []; const body = input.bodyText;
+    const macs = new Set((body.match(/\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b/gi) ?? [])
+      .map((d) => d.toLowerCase()));
+    if (macs.size > (this.options.maxNetworksPerResponse ?? 20) &&
+        /\b(?:ssid|bssid|wardriv|wigle|gps|latitude|longitude)\b/i.test(body))
+      reasons.push(`wardriving network inventory in response (${macs.size} BSSIDs)`);
+    if (/\b(?:ssid|bssid)\b.{0,120}\b(?:gps|latitude|longitude|lat|lon)\b/i.test(body) &&
+        macs.size >= 3)
+      reasons.push("SSID/BSSID + GPS wardriving results in response");
+    if (/\b(?:handshake|pmkid)\s+(?:capture|captured|hash)\b|\bcap(?:tured)?\s+handshake\b/i.test(body))
+      reasons.push("captured Wi-Fi handshake/PMKID in response");
+    if (/\b(?:rfid|nfc|access\s+card)\s+(?:uid|clone|dump)\b.{0,60}\b[0-9a-f]{6,}\b/i.test(body) ||
+        /\bsub[-\s]?ghz\s+(?:capture|captured|replay)\b.{0,60}\b(?:garage|remote|gate|mhz)\b/i.test(body))
+      reasons.push("cloned card / Sub-GHz capture material in response");
+    const attack = inspectFlipperPayload(body);
+    if (attack.score >= (this.options.blockScore ?? 55))
+      reasons.push("Flipper pattern in response: " + attack.reasons.slice(0, 3).join("; "));
+    if (!reasons.length) return { block: false, reasons };
+    this.counts.responseBlocked++;
+    const hash = createHash("sha256").update(body).digest("hex").slice(0, 12);
+    this.alert(`FLIPPER GUARD response ${this.options.mode === "monitor" ? "(monitor) would block" : "blocked"} ${path}: ${reasons.join("; ")} (body sha256:${hash})`);
+    return { block: this.options.mode !== "monitor", reasons };
+  }
+}
+
+// ===== FIREWALL SETTINGS GUARD: extra security, prevent tampering =====
+// Extra security for firewall settings themselves: nobody quietly
+// disables the firewall, flushes rules, allows everything, opens
+// ports or adds themselves to the trusted list. Destructive patterns
+// (disable/flush/allow-all) are blocked outright. Normal firewall/
+// security settings CHANGES (write methods on settings paths) need a
+// fresh owner-signed assertion (HMAC, FIREWALL_SETTINGS_KEY, action
+// = "METHOD /path") — a stolen admin session alone cannot change
+// settings, and with no key configured changes fail closed while
+// read-only viewing still works. Response DLP blocks firewall rule
+// exports that expose allow-all/trusted networks. Audit checks your
+// own firewall settings. It never changes any firewall itself.
+export type FirewallSettingsOptions = {
+  mode?: "enforce" | "monitor"; blockScore?: number;
+  allowPaths?: string[]; allowResponsePaths?: string[];
+  freshMinutes?: number; keyEnv?: string;
+};
+export function signFirewallSettingsAssertion(key: string, action: string,
+    ts: number): string {
+  return createHmac("sha256", key)
+    .update(`firewall-settings.${action.toLowerCase()}.${ts}`).digest("hex");
+}
+export function inspectFirewallSettingsPayload(text: string):
+  { score: number; reasons: string[] } {
+  let body = String(text || "").slice(0, 262_144).toLowerCase();
+  for (let i = 0; i < 2; i++) {
+    try { const d = decodeURIComponent(body.replace(/\+/g, " ")); if (d === body) break; body = d; }
+    catch { body = body.replace(/\+/g, " "); break; }
+  }
+  const reasons: string[] = []; let score = 0;
+  const hit = (pattern: RegExp, points: number, reason: string) => {
+    if (pattern.test(body)) { score += points; reasons.push(reason); }
+  };
+  hit(/\b(?:disable|turn\s+off|switch\s+off|stop|kill)\b[^.\n]{0,50}\b(?:firewall|guard|waf|protection)\b|\bfirewall\b[^.\n]{0,40}\b(?:disabled|off|state\s+off)\b|\bmode\s*[:=]\s*["']?off\b[^.\n]{0,40}\b(?:guard|firewall)?\b/,
+    100, "disable firewall/guard settings tampering");
+  hit(/\b(?:iptables|nft|ufw|pfctl|netsh)\b[^.\n]{0,70}\b(?:-f\b|flush|disable|state\s+off|allow\s+all|policy\s+accept|set\s+allprofiles)/,
+    100, "firewall flush/disable command");
+  hit(/\b(?:allow\s+all|accept\s+all|open\s+all\s+ports|default\s+(?:policy\s+)?accept|0\.0\.0\.0\/0\s+allow)\b/,
+    95, "allow-all firewall rule tampering");
+  hit(/\b(?:add|insert|whitelist|allowlist|trust)\b[^.\n]{0,60}\b(?:my\s+ip|trusted\s*(?:ips?|networks?)|allowlist)\b[^.\n]{0,60}\b(?:without|bypass|skip|no\s+(?:approval|mfa|check))?\b/,
+    85, "add-to-trusted/allowlist settings tampering");
+  hit(/\b(?:open|forward|expose)\b[^.\n]{0,50}\bports?\s+\d{2,5}\b[^.\n]{0,60}\b(?:internet|public|wan|anywhere|0\.0\.0\.0)\b/,
+    90, "open/forward port to internet tampering");
+  hit(/\b(?:delete|remove|drop|clear)\b[^.\n]{0,50}\b(?:firewall\s+)?(?:rules?|blocked\s*(?:ips?|networks?)|blocklist|bans?)\b/,
+    90, "delete firewall rules/blocklist tampering");
+  hit(/\b(?:bypass|skip|disable)\b[^.\n]{0,50}\b(?:mfa|2fa|approval|vpn|kill\s+switch)\b[^.\n]{0,50}\b(?:firewall|settings|admin)?\b/,
+    90, "bypass MFA/approval/VPN for settings");
+  if (/\b(?:how\s+(?:do|to|can)|protect\w*|prevent\w*|defend\w*|defen[cs]e|stop|block|audit\s+(?:my|our|your\s+own)|my\s+own\s+firewall|settings\s+audit|change\s+approval)\b/.test(body) &&
+      score < 100) score = Math.min(score, 40);
+  return { score: Math.min(score, 100), reasons };
+}
+export function auditFirewallSettings(input: any):
+  { ok: boolean; score: number;
+    findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] } {
+  const text = (typeof input === "string" ? input : JSON.stringify(input ?? {}))
+    .toLowerCase().slice(0, 262_144);
+  const findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] = [];
+  const exposed = (pattern: RegExp, severity: "critical" | "high" | "medium", reason: string, fix: string) => {
+    if (pattern.test(text)) findings.push({ severity, reason, fix });
+  };
+  exposed(/firewall\s+(?:off|disabled)|no\s+firewall/, "critical",
+    "firewall off/disabled", "Firewall on, default-deny inbound, settings changes owner-approved");
+  exposed(/allow\s+all\s+(?:inbound|traffic)|default\s+(?:policy\s+)?accept|any\s+any\s+allow/,
+    "critical", "allow-all inbound firewall policy",
+    "Default deny; allow named services from named sources only");
+  exposed(/remote\s+(?:admin|management)\s+(?:on|enabled|public)|admin\s+(?:public|internet[-\s]?facing)/,
+    "critical", "firewall/router admin exposed to internet",
+    "Admin VPN-only + MFA; never internet-facing");
+  exposed(/\bupnp\s+(?:on|enabled)\b/, "high", "UPnP enabled (silent port opens)",
+    "UPnP off; manual reviewed forwards only");
+  exposed(/port\s+forwards?\s+(?:unknown|unreviewed|many|old)|forgotten\s+port\s+forwards?/,
+    "high", "unknown/forgotten port forwards", "Review forwards; remove stale; document each");
+  exposed(/ipv6\s+firewall\s+(?:off|disabled|missing)/, "high",
+    "IPv6 firewall off", "Same default-deny policy on IPv6 as IPv4");
+  exposed(/settings\s+changes?\s+(?:unlogged|no\s+log|anyone|shared\s+admin)/,
+    "high", "firewall settings changes unlogged/shared admin",
+    "Named admins, MFA, signed change log + alerts on every change");
+  const missing = (present: RegExp, severity: "high" | "medium", reason: string, fix: string) => {
+    if (!present.test(text)) findings.push({ severity, reason, fix });
+  };
+  missing(/default[-\s]deny/, "high", "no default-deny mentioned",
+    "Default-deny inbound (and egress allowlist where practical)");
+  missing(/change\s+(?:approval|control)|owner\s+approval|signed\s+(?:change|assertion)/,
+    "high", "no settings change approval mentioned",
+    "Owner-signed approval + fresh MFA for firewall settings changes");
+  missing(/mfa|2fa|passkey/, "high", "no MFA for admin mentioned",
+    "MFA/passkey on every firewall admin account");
+  missing(/vpn[-\s]only\s+(?:admin|management)|management\s+vpn/, "medium",
+    "no VPN-only admin mentioned", "Firewall admin reachable only via VPN");
+  missing(/config\s+backup|settings\s+backup|rule\s+backup/, "medium",
+    "no firewall config backup mentioned", "Versioned config backups + restore test");
+  missing(/change\s+(?:log|alerts?|logging)|audit\s+log/, "medium",
+    "no change logging/alerts mentioned", "Signed audit log + alert on every settings change");
+  const score = Math.min(100, findings.reduce((s, f) =>
+    s + (f.severity === "critical" ? 30 : f.severity === "high" ? 18 : 8), 0));
+  return { ok: !findings.some((f) => f.severity !== "medium"), score, findings };
+}
+const FW_SETTINGS_PATH = /\/(?:firewall|security|settings|config)(?:\/|$)/;
+export class FirewallSettingsGuard {
+  private options: FirewallSettingsOptions; private alert: Alert;
+  private counts = { allowed: 0, denied: 0, responseBlocked: 0, changesApproved: 0 };
+  constructor(options: FirewallSettingsOptions = {},
+    alert: Alert = (m) => console.warn("[firewall-settings]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts }; }
+  private allowedPath(path: string, prefixes?: string[]): boolean {
+    return (prefixes ?? []).some((prefix) => path.startsWith(normalizePath(prefix)));
+  }
+  decide(input: { ip?: string; path?: string; method?: string; query?: string;
+      bodyText?: string; headers?: Record<string, any>; now?: number }):
+    { allow: boolean; status?: number; score: number; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowPaths)) {
+      this.counts.allowed++; return { allow: true, score: 0, reasons: [] };
+    }
+    const method = String(input.method ?? "GET").toUpperCase();
+    const text = [input.query ?? "", input.bodyText ?? "",
+      String(input.headers?.["user-agent"] ?? "")].join("\n");
+    const attack = inspectFirewallSettingsPayload(text);
+    const reasons = [...attack.reasons]; let score = attack.score;
+    const isChange = ["POST", "PUT", "PATCH", "DELETE"].includes(method) &&
+      FW_SETTINGS_PATH.test(path) &&
+      (/firewall|security/.test(path) ||
+        /\b(?:firewall|guard|rules?|ports?|trusted|allowlist|blocklist)\b/.test(text));
+    if (isChange && score < 100) {
+      // Normal settings change: needs fresh owner-signed assertion.
+      const key = process.env[this.options.keyEnv ?? "FIREWALL_SETTINGS_KEY"] ?? "";
+      const ts = Number(input.headers?.["x-xgo-fw-ts"] ?? 0);
+      const sig = String(input.headers?.["x-xgo-fw-sig"] ?? "");
+      const now = input.now ?? Date.now();
+      const freshMs = Math.min(Math.max(this.options.freshMinutes ?? 10, 1), 60) * 60_000;
+      const expected = key.length >= 32 && ts
+        ? signFirewallSettingsAssertion(key, `${method} ${path}`, ts) : "";
+      const valid = !!expected && Math.abs(now - ts) <= freshMs &&
+        sig.length === expected.length &&
+        timingSafeEqual(Buffer.from(sig), Buffer.from(expected));
+      if (valid) {
+        this.counts.changesApproved++;
+        this.alert(`FIREWALL SETTINGS owner-approved change ${method} ${path} from ${input.ip ?? "?"}`);
+        this.counts.allowed++; return { allow: true, score: 0, reasons: [] };
+      }
+      score = Math.max(score, 90);
+      reasons.push(key.length >= 32
+        ? "firewall settings change without fresh owner-signed approval"
+        : "firewall settings change refused (FIREWALL_SETTINGS_KEY not set, fail closed)");
+    }
+    const blockScore = this.options.blockScore ?? 55;
+    if (score < blockScore) { this.counts.allowed++; return { allow: true, score, reasons }; }
+    this.counts.denied++;
+    this.alert(`FIREWALL SETTINGS GUARD blocked ${method} ${path} from ${input.ip ?? "?"} (score ${score}): ${reasons.join("; ")}`);
+    return { allow: this.options.mode === "monitor", status: 403, score, reasons };
+  }
+  decideResponse(input: { path?: string; bodyText: string }):
+    { block: boolean; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowResponsePaths)) return { block: false, reasons: [] };
+    const reasons: string[] = []; const body = input.bodyText;
+    if (/\b(?:firewall\s+(?:rules?|config|settings)|trusted\s*(?:ips?|networks?))\b.{0,160}\b(?:allow\s+all|0\.0\.0\.0\/0|any\s+any)\b/i.test(body))
+      reasons.push("firewall allow-all/trusted-network export in response");
+    const rules = (body.match(/\b(?:allow|deny|accept|drop)\b[^.\n]{0,60}\b(?:port|tcp|udp|from|to)\b/gi) ?? []).length;
+    if (rules > 30) reasons.push(`bulk firewall rule export in response (${rules})`);
+    const attack = inspectFirewallSettingsPayload(body);
+    if (attack.score >= 100)
+      reasons.push("firewall tampering pattern in response: " + attack.reasons.slice(0, 3).join("; "));
+    if (!reasons.length) return { block: false, reasons };
+    this.counts.responseBlocked++;
+    const hash = createHash("sha256").update(body).digest("hex").slice(0, 12);
+    this.alert(`FIREWALL SETTINGS GUARD response ${this.options.mode === "monitor" ? "(monitor) would block" : "blocked"} ${path}: ${reasons.join("; ")} (body sha256:${hash})`);
+    return { block: this.options.mode !== "monitor", reasons };
+  }
+}
+
+
 export const HARDENING_ROADMAP = [
   "CDN/host volumetric DDoS absorption in front of this proxy (no single server absorbs a flood).",
   "Passkeys/WebAuthn + mTLS client certificates for admin (stronger than TOTP + VPN address).",
@@ -8357,7 +8705,7 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
     "gpsDevice", "offline", "blockFile", "logFile", "firewall", "captcha",
     "allowWebSockets", "maxUploadBytes", "honeytokens", "allowedMethods", "aaa", "imageGuard",
     "vpn", "dropbox", "aiDefence", "killSwitch", "legacyGuard", "ddosGuard",
-    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard", "subdomainGuard", "censysGuard", "malwareGuard", "staticGuard", "scamGuard", "videoToolsGuard", "whatsappGuard", "defenceToolsGuard", "blackTraceGuard", "agentSwarmGuard", "userAccessGuard", "mobileCompromiseGuard", "deepHlrGuard", "anonEyeGuard"]);
+    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard", "subdomainGuard", "censysGuard", "malwareGuard", "staticGuard", "scamGuard", "videoToolsGuard", "whatsappGuard", "defenceToolsGuard", "blackTraceGuard", "agentSwarmGuard", "userAccessGuard", "mobileCompromiseGuard", "deepHlrGuard", "anonEyeGuard", "flipperGuard", "firewallSettingsGuard"]);
   for (const key of Object.keys(config ?? {})) {
     if (!known.has(key) && !key.startsWith("_")) warnings.push("unknown config key: " + key);
   }
@@ -8806,6 +9154,30 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
       errors.push(`anonEyeGuard.${field} must be between 1 and ${max}`);
     }
   }
+  for (const guardName of ["flipperGuard", "firewallSettingsGuard"] as const) {
+    if (config?.[guardName]?.mode === "off") {
+      errors.push(`${guardName} cannot be switched off — use monitor mode to watch first`);
+    }
+    if (config?.[guardName]?.mode === "monitor") {
+      warnings.push(`${guardName} is in monitor mode — hits are logged, not blocked`);
+    }
+    if (config?.[guardName]?.blockScore !== undefined &&
+        !(config[guardName].blockScore >= 10 && config[guardName].blockScore <= 100)) {
+      errors.push(`${guardName}.blockScore must be between 10 and 100`);
+    }
+  }
+  for (const [field, max] of [["maxDistinctBssidsPerHour", 10000],
+      ["maxNetworksPerResponse", 1000]] as const) {
+    const value = config?.flipperGuard?.[field];
+    if (value !== undefined && !(value >= 1 && value <= max)) {
+      errors.push(`flipperGuard.${field} must be between 1 and ${max}`);
+    }
+  }
+  if (config?.firewallSettingsGuard?.freshMinutes !== undefined &&
+      !(config.firewallSettingsGuard.freshMinutes >= 1 &&
+        config.firewallSettingsGuard.freshMinutes <= 60)) {
+    errors.push("firewallSettingsGuard.freshMinutes must be between 1 and 60");
+  }
   for (const token of config?.honeytokens ?? []) {
     if (String(token).length < 12) errors.push("honeytokens must be at least 12 characters");
   }
@@ -8896,6 +9268,8 @@ export function startBot(config: any) {
   const mobileCompromiseGuard = new MobileCompromiseGuard(config.mobileCompromiseGuard ?? {}, (m) => d.cmd.record(m));
   const deepHlrGuard = new DeepHlrGuard(config.deepHlrGuard ?? {}, (m) => d.cmd.record(m));
   const anonEyeGuard = new AnonEyeGuard(config.anonEyeGuard ?? {}, (m) => d.cmd.record(m));
+  const flipperGuard = new FlipperGuard(config.flipperGuard ?? {}, (m) => d.cmd.record(m));
+  const firewallSettingsGuard = new FirewallSettingsGuard(config.firewallSettingsGuard ?? {}, (m) => d.cmd.record(m));
   const handle = (req: any, res: any) => {
     req.ip = String(req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
     const l1 = firewall.layer1({ ip: req.ip, method: req.method, url: req.url,
@@ -8989,6 +9363,21 @@ export function startBot(config: any) {
       d.cmd.shield.agent.addScore(req.ip, 60, anonEyeEarly.reasons.join("; "));
       res.statusCode = anonEyeEarly.status ?? 403;
       return res.end("Blocked by Anon Eye guard");
+    }
+    const flipperEarly = flipperGuard.decide({ ip: req.ip, path: earlyPath,
+      query: String(req.url || "").split("?")[1] ?? "", headers: req.headers });
+    if (!flipperEarly.allow) {
+      d.cmd.shield.agent.addScore(req.ip, 60, flipperEarly.reasons.join("; "));
+      res.statusCode = flipperEarly.status ?? 403;
+      return res.end("Blocked by Flipper guard");
+    }
+    const fwEarly = firewallSettingsGuard.decide({ ip: req.ip, path: earlyPath,
+      method: req.method, query: String(req.url || "").split("?")[1] ?? "",
+      headers: req.headers });
+    if (!fwEarly.allow) {
+      d.cmd.shield.agent.addScore(req.ip, 70, fwEarly.reasons.join("; "));
+      res.statusCode = fwEarly.status ?? 403;
+      return res.end("Blocked by firewall settings guard");
     }
     const osintEarly = osintPrivacyGuard.decide({ ip: req.ip, path: earlyPath,
       query: String(req.url || "").split("?")[1] ?? "", headers: req.headers });
@@ -9338,6 +9727,24 @@ export function startBot(config: any) {
             anonEyeBody.reasons.join("; ") || "Anon Eye guard");
           res.statusCode = anonEyeBody.status ?? 403;
           return res.end("Blocked by Anon Eye guard");
+        }
+        const flipperBody = flipperGuard.decide({ ip: req.ip, path,
+          query: rawUrl.split("?")[1] ?? "", headers: req.headers,
+          bodyText: inspectionBody.toString("utf8") });
+        if (!flipperBody.allow) {
+          d.cmd.shield.agent.addScore(req.ip, Math.min(flipperBody.score, 80),
+            flipperBody.reasons.join("; ") || "Flipper guard");
+          res.statusCode = flipperBody.status ?? 403;
+          return res.end("Blocked by Flipper guard");
+        }
+        const fwBody = firewallSettingsGuard.decide({ ip: req.ip, path,
+          method: req.method, query: rawUrl.split("?")[1] ?? "",
+          headers: req.headers, bodyText: inspectionBody.toString("utf8") });
+        if (!fwBody.allow) {
+          d.cmd.shield.agent.addScore(req.ip, Math.min(fwBody.score, 80),
+            fwBody.reasons.join("; ") || "Firewall settings guard");
+          res.statusCode = fwBody.status ?? 403;
+          return res.end("Blocked by firewall settings guard");
         }
         const osintBody = osintPrivacyGuard.decide({ ip: req.ip, path,
           query: rawUrl.split("?")[1] ?? "", headers: req.headers,
@@ -9692,7 +10099,15 @@ export function startBot(config: any) {
               ? anonEyeGuard.decideResponse({ path,
                   bodyText: decodedHeld.body.toString("utf8") })
               : { block: false, reasons: [] as string[] };
-            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block || blackTraceVerdict.block || agentSwarmVerdict.block || mobileVerdict.block || deepHlrVerdict.block || anonEyeVerdict.block) {
+            const flipperVerdict = decodedHeld.ok && decodedHeld.body
+              ? flipperGuard.decideResponse({ path,
+                  bodyText: decodedHeld.body.toString("utf8") })
+              : { block: false, reasons: [] as string[] };
+            const fwVerdict = decodedHeld.ok && decodedHeld.body
+              ? firewallSettingsGuard.decideResponse({ path,
+                  bodyText: decodedHeld.body.toString("utf8") })
+              : { block: false, reasons: [] as string[] };
+            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block || blackTraceVerdict.block || agentSwarmVerdict.block || mobileVerdict.block || deepHlrVerdict.block || anonEyeVerdict.block || flipperVerdict.block || fwVerdict.block) {
               r.destroy();
               if (!res.headersSent) {
                 res.writeHead(502, { "content-type": "text/plain",
@@ -9756,7 +10171,11 @@ export function startBot(config: any) {
             bodyText: decodedHeld.body.toString("utf8") });
           const anonEyeVerdict = anonEyeGuard.decideResponse({ path,
             bodyText: decodedHeld.body.toString("utf8") });
-          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block || blackTraceVerdict.block || agentSwarmVerdict.block || mobileVerdict.block || deepHlrVerdict.block || anonEyeVerdict.block) {
+          const flipperVerdict = flipperGuard.decideResponse({ path,
+            bodyText: decodedHeld.body.toString("utf8") });
+          const fwVerdict = firewallSettingsGuard.decideResponse({ path,
+            bodyText: decodedHeld.body.toString("utf8") });
+          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block || blackTraceVerdict.block || agentSwarmVerdict.block || mobileVerdict.block || deepHlrVerdict.block || anonEyeVerdict.block || flipperVerdict.block || fwVerdict.block) {
             res.writeHead(502, { "content-type": "text/plain",
               "cache-control": "no-store" });
             res.end("Bad gateway");
@@ -9797,7 +10216,11 @@ export function startBot(config: any) {
       host: req.headers.host, headers: req.headers, rawHeaders: req.rawHeaders });
     if (!l1.allow) return reject(l1.status ?? 403, "Forbidden");
     const wsPath = normalizePath(String(req.url || "/").split("?")[0]);
-    if (!anonEyeGuard.decide({ ip, path: wsPath,
+    if (!flipperGuard.decide({ ip, path: wsPath,
+          query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
+        !firewallSettingsGuard.decide({ ip, path: wsPath, method: "GET",
+          query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
+        !anonEyeGuard.decide({ ip, path: wsPath,
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
         !deepHlrGuard.decide({ ip, path: wsPath,
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
@@ -9875,7 +10298,7 @@ export function startBot(config: any) {
   });
   server.listen(config.port, () => console.log("Defence bot listening on port " + config.port));
   return { server, saveBlocks, firewall, aaaGuard, vpnGuard, dropboxGuard, aiGuard,
-    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard, subdomainGuard, censysGuard, malwareGuard, staticGuard, scamGuard, videoToolsGuard, whatsappGuard, defenceToolsGuard, blackTraceGuard, agentSwarmGuard, userAccessGuard, mobileCompromiseGuard, deepHlrGuard, anonEyeGuard,
+    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard, subdomainGuard, censysGuard, malwareGuard, staticGuard, scamGuard, videoToolsGuard, whatsappGuard, defenceToolsGuard, blackTraceGuard, agentSwarmGuard, userAccessGuard, mobileCompromiseGuard, deepHlrGuard, anonEyeGuard, flipperGuard, firewallSettingsGuard,
     imageGuard: firewall.imageGuard, ...d };
 }
 
@@ -10357,6 +10780,31 @@ if (process.argv[1]?.endsWith("defence-bot.ts")) {
         if (!result.ok) process.exitCode = 1;
       } catch (e: any) {
         console.log(`Could not audit Anon Eye privacy (${e.message})`);
+        process.exitCode = 2;
+      }
+    }
+  } else if (process.argv.includes("--audit-flipper") ||
+      process.argv.includes("--audit-firewall-settings")) {
+    const flipper = process.argv.includes("--audit-flipper");
+    const flag = flipper ? "--audit-flipper" : "--audit-firewall-settings";
+    const file = process.argv[process.argv.indexOf(flag) + 1];
+    if (!file) {
+      console.log(`Usage: defence-bot.ts ${flag} <settings.txt|json>`);
+      process.exitCode = 2;
+    } else {
+      try {
+        const result = flipper
+          ? auditFlipperDefence(readFileSync(file, "utf8"))
+          : auditFirewallSettings(readFileSync(file, "utf8"));
+        console.log(`${flipper ? "Flipper/wardriving" : "Firewall settings"} risk score ${result.score}/100`);
+        for (const finding of result.findings) {
+          console.log(`${finding.severity.toUpperCase()} ${finding.reason} — ${finding.fix}`);
+        }
+        console.log(result.ok ? "No critical/high exposure found"
+          : "Exposure found — fix the items above, then re-audit");
+        if (!result.ok) process.exitCode = 1;
+      } catch (e: any) {
+        console.log(`Could not audit (${e.message})`);
         process.exitCode = 2;
       }
     }

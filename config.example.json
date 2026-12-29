@@ -306,5 +306,20 @@
     "allowResponsePaths": [],
     "maxDistinctIpsPerHour": 50,
     "maxIpsPerResponse": 20
+  },
+  "flipperGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "maxDistinctBssidsPerHour": 50,
+    "maxNetworksPerResponse": 20
+  },
+  "firewallSettingsGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "freshMinutes": 10
   }
 }

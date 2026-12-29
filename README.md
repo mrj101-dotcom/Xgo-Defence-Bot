@@ -570,6 +570,36 @@ keys, webhooks or admin users):
   deanonymises or tracks anyone. `anonEyeGuard.allowPaths` is for own
   consented anonymity-check endpoints; monitor mode logs first; it
   cannot be switched off.
+- **Flipper Guard (Flipper Zero / wardriving defence)** — blocks
+  wardriving SSID/BSSID/GPS mapping and WiGLE-style uploads, deauth
+  floods, evil-twin/rogue-AP captive-portal harvesting, Bluetooth
+  spam, BadUSB keystroke injection, Sub-GHz remote replay,
+  RFID/NFC/iButton cloning and infrared brute aimed at your
+  site/users. Response DLP blocks wardriving inventories,
+  captured handshakes/PMKID and cloned-card/Sub-GHz material;
+  distinct-BSSID probing is capped per source (hashes only).
+  `auditFlipperDefence()` / `--audit-flipper <file>` audits WPS,
+  WPA3, PMF, guest network, rogue-AP monitoring, encrypted access
+  cards, rolling-code remotes and USB control. It never wardrives,
+  deauths or clones anything; `flipperGuard.allowPaths` is for own
+  authorised wireless-audit endpoints, monitor mode logs first, and
+  it cannot be switched off.
+- **Firewall Settings Guard (extra security — prevent tampering)** —
+  disable/flush/allow-all/open-all-ports patterns and
+  iptables/nft/ufw/pfctl/netsh tampering are blocked outright.
+  Normal firewall/security settings changes (write methods on
+  settings paths) require a fresh owner-signed assertion
+  (`signFirewallSettingsAssertion`, HMAC key in
+  `FIREWALL_SETTINGS_KEY`, action `METHOD /path`, default 10-minute
+  freshness) — a stolen admin session alone cannot change settings,
+  and with no key configured changes fail closed while read-only
+  viewing works. Add-to-trusted, delete-rules/blocklist,
+  open-port-to-internet and bypass-MFA/VPN tampering are blocked;
+  rule/trusted-network exports in responses are blocked; approved
+  changes are logged. `auditFirewallSettings()` /
+  `--audit-firewall-settings <file>` audits default-deny, admin
+  exposure, UPnP, port forwards, IPv6 firewall, MFA, VPN-only admin,
+  backups and change logging. It never changes any firewall itself.
 - **User Access Agent Guard (extra security for agents in user areas)**
   — agent-like requests (agent/bot/tool user-agents, agent/MCP identity
   headers, headless/automation signals) to `/account`, `/settings`,
