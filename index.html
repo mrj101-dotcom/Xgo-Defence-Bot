@@ -105,7 +105,7 @@ svg{width:100%;height:auto}figcaption{color:#a9c6e8;font-size:13px;text-align:ce
 <li><b>Secret exposure</b> — private keys, AWS/GitHub/GitLab/Slack/Stripe/Google/AI/package tokens, password URLs, JWTs and high-entropy assignments detected in bodies and responses. Findings are redacted: type + hash only, the value is never logged.</li>
 <li><b>Secret-file hunting blocked</b> — .env, .git, .aws/credentials, .ssh, id_rsa, .pem/.key, database dumps, terraform state, kubeconfig.</li>
 <li><b>Reverse shells blocked</b> — bash to /dev/tcp, netcat -e, named-pipe shells, socat EXEC, script socket shells, PowerShell TCPClient, curl piped to bash, encoded payloads piped to a shell.</li>
-<li><b>Own-code scan</b> — scanForSecrets() checks code/config/logs you own before you publish, with placeholders ignored.</li></ul>
+<li><b>Own-code scan (Gitleaks-style)</b> — scanForSecrets() checks code/config/logs you own before you publish: provider rules + keyword/entropy, narrow allowlist regex/path/stopwords, fingerprint baselines for known false positives. A ready .gitleaks.toml ships in the package for pre-commit/CI with --redact, plus a --scan-secrets CLI.</li></ul>
 <p>Honest limits: pattern/entropy based, novel encodings may slip past. Rotate any secret ever committed, run TruffleHog/gitleaks in CI on your own repos, and use an egress firewall so a shell has nowhere to connect.</p></div></section>
 <section class="page" id="layers"><div class="card"><h2>🧱 Six-layer firewall — all must pass</h2>
 <p><strong>L1 Edge:</strong> blocked networks, method/Host allowlists, smuggling checks, duplicate headers, size + concurrency caps, WebSocket upgrades refused by default.<br>

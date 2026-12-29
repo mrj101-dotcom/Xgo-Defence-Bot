@@ -129,6 +129,10 @@
     "mode": "enforce",
     "blockScore": 55,
     "allowPaths": [],
-    "allowResponsePaths": []
+    "allowResponsePaths": [],
+    "allowlistRegexes": [],
+    "allowlistPaths": [],
+    "stopwords": ["example", "placeholder", "changeme"],
+    "baselineFingerprints": []
   }
 }

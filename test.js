@@ -1017,4 +1017,49 @@ await ok("proxy secret/shell: .env + shell payload blocked, normal passes", asyn
   } finally { bot.stop(); bot.server.close(); target.close(); }
 });
 
+
+// Gitleaks-style secret defence
+await ok("gitleaks scan: allowlist regex/path/stopwords narrow only", () => {
+  const fake = "ghp_" + "A1b2C3d4".repeat(5);
+  assert.equal(m.scanForSecrets("t " + fake).ok, false);
+  assert.equal(m.scanForSecrets("t " + fake,
+    { allowlistRegexes: ["^ghp_A1b2"] }).ok, true);
+  assert.equal(m.scanForSecrets("t " + fake,
+    { path: "fixtures/x.txt", allowlistPaths: ["^fixtures/"] }).ok, true);
+  assert.equal(m.scanForSecrets('api_key = "exampleX9K2mQ7pL4vN8"',
+    { stopwords: ["example"] }).ok, true);
+  assert.equal(m.scanForSecrets("t " + fake,
+    { allowlistRegexes: ["nomatch"] }).ok, false);
+});
+await ok("gitleaks fingerprint baseline suppresses known, not new", () => {
+  const fake = "AKIA" + "1234567890ABCDEF";
+  const first = m.scanForSecrets("k " + fake, { path: "app.js" });
+  assert.equal(first.ok, false);
+  const fp = first.findings[0].fingerprint;
+  assert.ok(fp.length >= 12 && !JSON.stringify(first).includes(fake));
+  assert.equal(m.scanForSecrets("k " + fake,
+    { path: "app.js", baselineFingerprints: [fp] }).ok, true);
+  const other = "AKIA" + "FEDCBA0987654321";
+  assert.equal(m.scanForSecrets("k " + other,
+    { path: "app.js", baselineFingerprints: [fp] }).ok, false);
+});
+await ok("gitleaks config audit: default rules, narrow allowlist, redact", () => {
+  const good = readFileSync(".gitleaks.toml", "utf8");
+  assert.equal(m.auditGitleaksConfig(good).ok, true);
+  const bad = '[allowlist]\nregexes = [".*"]\npaths = [".*"]\nstopwords = ["key"]';
+  const audit = m.auditGitleaksConfig(bad);
+  assert.equal(audit.ok, false); assert.ok(audit.issues.length >= 3);
+  assert.ok(m.validateConfig({ target: "http://127.0.0.1:3000",
+    secretShellGuard: { allowlistRegexes: [".*"] } }).errors.length >= 1);
+});
+await ok("gitleaks generic entropy + multiple findings redacted", () => {
+  const a = "ghp_" + "Z9y8X7w6".repeat(5);
+  const b = "sk_live_" + "A1b2C3d4E5f6G7h8";
+  const scan = m.scanForSecrets(`a ${a}\nb ${b}\napi_key = "x9K2mQ7pL4vN8sR1tY6w"`);
+  assert.ok(scan.findings.length >= 3);
+  assert.ok(scan.findings.every((f) => f.fingerprint && f.line >= 1));
+  assert.ok(!JSON.stringify(scan).includes(a));
+  assert.equal(m.scanForSecrets('api_key = "aaaaaaaaaaaaaaaaaaaa"').ok, true);
+});
+
 console.log(`\n${passed} passed, 0 failed`);

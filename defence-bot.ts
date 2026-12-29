@@ -2633,6 +2633,19 @@ export type SecretShellOptions = {
   blockScore?: number;
   allowPaths?: string[];          // own security-tool endpoints, exact prefixes
   allowResponsePaths?: string[];  // genuine secret-export endpoints
+  // Gitleaks-style tuning for your own code: narrow allowlists only.
+  allowlistRegexes?: string[];    // regexes matching known fake/example values
+  allowlistPaths?: string[];      // regexes matching paths to skip when scanning
+  stopwords?: string[];           // words marking a value as fake/example
+  baselineFingerprints?: string[];// known findings to suppress by fingerprint
+};
+export type SecretScanOptions = {
+  path?: string;
+  allowlistRegexes?: string[];
+  allowlistPaths?: string[];
+  stopwords?: string[];
+  baselineFingerprints?: string[];
+  entropyThreshold?: number;
 };
 const SECRET_PATTERNS: [RegExp, string][] = [
   [/-----BEGIN (?:RSA |EC |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY-----/, "private key"],
@@ -2659,32 +2672,85 @@ function shannonEntropy(value: string): number {
   return entropy;
 }
 const PLACEHOLDER = /^(?:example|sample|placeholder|changeme|change-me|your[-_]|xxx+|test|demo|redacted|none|null|undefined|\$\{|<)/i;
-// Scan text you own (code, config, logs, a response) for exposed secrets.
-// Returns redacted findings only: type + line + hash prefix, never the value.
-export function scanForSecrets(text: string):
-  { ok: boolean; findings: { type: string; line: number; hash: string }[] } {
+// Scan text you own (code, config, logs, a response) for exposed secrets,
+// Gitleaks-style: provider rules + keyword/entropy generic rule, narrow
+// allowlists (regex/path/stopwords), and fingerprint baselines so known
+// false positives stay suppressed without hiding new secrets. Returns
+// redacted findings only: type + line + hash + fingerprint, never the value.
+export function scanForSecrets(text: string, options: SecretScanOptions = {}):
+  { ok: boolean; findings: { type: string; line: number; hash: string;
+    fingerprint: string }[] } {
   const body = String(text || "").slice(0, 1_048_576);
-  const findings: { type: string; line: number; hash: string }[] = [];
+  const findings: { type: string; line: number; hash: string;
+    fingerprint: string }[] = [];
+  const compile = (patterns?: string[]) => (patterns ?? []).flatMap((pattern) => {
+    try { return [new RegExp(pattern, "i")]; } catch { return []; }
+  });
+  const allowRegexes = compile(options.allowlistRegexes);
+  const allowPaths = compile(options.allowlistPaths);
+  if (options.path && allowPaths.some((re) => re.test(options.path!))) {
+    return { ok: true, findings };
+  }
+  const stopwords = (options.stopwords ?? []).map((w) => w.toLowerCase());
+  const baseline = new Set(options.baselineFingerprints ?? []);
   const add = (type: string, value: string, index: number) => {
-    findings.push({ type,
-      line: body.slice(0, index).split("\n").length,
-      hash: createHash("sha256").update(value).digest("hex").slice(0, 12) });
+    const line = body.slice(0, index).split("\n").length;
+    const hash = createHash("sha256").update(value).digest("hex").slice(0, 12);
+    // Gitleaks-style fingerprint: file:rule:line, hashed so no value leaks.
+    const fingerprint = createHash("sha256")
+      .update(`${options.path ?? ""}:${type}:${line}:${hash}`)
+      .digest("hex").slice(0, 16);
+    if (baseline.has(fingerprint)) return;
+    if (allowRegexes.some((re) => re.test(value))) return;
+    if (stopwords.some((w) => value.toLowerCase().includes(w))) return;
+    findings.push({ type, line, hash, fingerprint });
   };
   for (const [pattern, type] of SECRET_PATTERNS) {
-    const match = pattern.exec(body);
-    if (match) add(type, match[0], match.index);
+    const global = new RegExp(pattern.source, pattern.flags.includes("g")
+      ? pattern.flags : pattern.flags + "g");
+    for (const match of body.matchAll(global)) {
+      add(type, match[0], match.index ?? 0);
+      if (findings.length >= 50) break;
+    }
   }
-  // Generic high-entropy assignments: api_key = "...", TOKEN: '...'
-  const assignment = /\b(?:api[_-]?key|secret|token|password|passwd|private[_-]?key|access[_-]?key|client[_-]?secret)\b\s*[:=]\s*["']?([A-Za-z0-9+/=_-]{16,})["']?/gi;
+  // Generic keyword + entropy rule (Gitleaks "generic-api-key" style).
+  const assignment = /\b(?:api[_-]?key|secret|token|password|passwd|private[_-]?key|access[_-]?key|client[_-]?secret|auth)\b\s*[:=]\s*["']?([A-Za-z0-9+/=_-]{16,})["']?/gi;
   for (const match of body.matchAll(assignment)) {
     const value = match[1];
     if (PLACEHOLDER.test(value)) continue;
-    if (shannonEntropy(value) >= 3.5 && /[A-Za-z]/.test(value) && /[0-9]/.test(value)) {
+    if (shannonEntropy(value) >= (options.entropyThreshold ?? 3.5) &&
+        /[A-Za-z]/.test(value) && /[0-9]/.test(value)) {
       add("high-entropy secret assignment", value, match.index ?? 0);
-      break;
     }
   }
   return { ok: findings.length === 0, findings };
+}
+// Audit a .gitleaks.toml you are about to use on your own repo: default rules
+// extended, allowlists kept narrow, redaction on. A broad allowlist is how
+// a scanner becomes decoration. Returns issues only; nothing is executed.
+export function auditGitleaksConfig(text: string):
+  { ok: boolean; score: number; issues: string[] } {
+  const body = String(text || "").slice(0, 262_144);
+  const lower = body.toLowerCase();
+  const issues: string[] = [];
+  let score = 0;
+  const hit = (condition: boolean, points: number, issue: string) => {
+    if (condition) { score += points; issues.push(issue); }
+  };
+  hit(!/\[extend\][^\[]*usedefault\s*=\s*true/.test(lower), 30,
+    "extend.useDefault is not true — built-in provider rules may be missing");
+  hit(/regexes\s*=\s*\[[^\]]*(?:"\.\*"|'\.\*'|"\.\+"|"\[\^"\]\*")/.test(lower), 60,
+    "allowlist regex matches everything — scanner would find nothing");
+  hit(/paths\s*=\s*\[[^\]]*(?:"\.\*"|'\.\*')/.test(lower), 50,
+    "allowlist path matches every file");
+  hit(/stopwords\s*=\s*\[[^\]]*"(?:a|e|key|token|secret|password)"/.test(lower), 40,
+    "stopword is so common it will hide real secrets");
+  hit(!/redact/.test(lower), 15,
+    "no redaction mentioned — keep --redact on so reports never print secrets");
+  hit(/\[\[rules\]\][^\[]*regex\s*=\s*"\.\*"/.test(lower), 40,
+    "custom rule regex matches everything (noise / denial of the scan)");
+  score = Math.min(score, 100);
+  return { ok: score < 50, score, issues };
 }
 const SECRET_FILE_PATH = /(?:^|\/)(?:\.env(?:\.[^/]*)?|\.git(?:\/.*|$)|\.aws(?:\/.*|$)|\.ssh(?:\/.*|$)|\.npmrc|\.pypirc|\.netrc|\.dockercfg|id_rsa|id_ed25519|credentials(?:\.json)?|service[-_]?account[^/]*\.json|terraform\.tfstate(?:\.backup)?|kubeconfig|\.kube(?:\/.*|$)|wp-config\.php|config\.php|database\.ya?ml|settings\.py|secrets?\.(?:json|ya?ml|toml|env)|[^/]+\.(?:pem|key|p12|pfx|keystore|sql|bak|backup|dump))(?:\/.*)?$/i;
 export function inspectReverseShell(text: string): { score: number; reasons: string[] } {
@@ -2741,7 +2807,7 @@ export class SecretShellGuard {
     if (shell.score) { score = Math.max(score, shell.score); reasons.push(...shell.reasons); }
     // Secrets in a request body are usually exfiltration or a planted
     // credential — except ordinary auth fields, which Credential Guard owns.
-    const secrets = scanForSecrets(input.bodyText ?? "");
+    const secrets = scanForSecrets(input.bodyText ?? "", this.options);
     const strong = secrets.findings.filter((f) =>
       f.type !== "high-entropy secret assignment" && f.type !== "JWT");
     if (strong.length) {
@@ -2765,7 +2831,7 @@ export class SecretShellGuard {
     if (this.allowedPath(path, this.options.allowResponsePaths)) {
       return { block: false, reasons: [] };
     }
-    const secrets = scanForSecrets(input.bodyText);
+    const secrets = scanForSecrets(input.bodyText, { ...this.options, path });
     const shell = inspectReverseShell(input.bodyText);
     const reasons = [
       ...secrets.findings.map((f) => f.type + " in response"),
@@ -3697,6 +3763,13 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
   if (config?.secretShellGuard?.mode === "off") {
     errors.push("secretShellGuard cannot be switched off — use monitor mode to watch first");
   }
+  for (const pattern of config?.secretShellGuard?.allowlistRegexes ?? []) {
+    if (/^\.\*\$?$|^\.\+\$?$/.test(String(pattern))) {
+      errors.push("secretShellGuard.allowlistRegexes must be narrow — a match-all allowlist hides every secret");
+    }
+    try { new RegExp(String(pattern)); }
+    catch { errors.push("secretShellGuard.allowlistRegexes has an invalid regex: " + pattern); }
+  }
   if (config?.secretShellGuard?.mode === "monitor") {
     warnings.push("secretShellGuard is in monitor mode — secret/reverse-shell hits are logged, not blocked");
   }
@@ -4337,6 +4410,32 @@ if (process.argv[1]?.endsWith("defence-bot.ts")) {
       try { writeFileSync(name, text, { flag: "wx" }); console.log("Created " + name); }
       catch { console.log(name + " already exists or cannot be written; left alone"); }
     }
+  } else if (process.argv.includes("--scan-secrets")) {
+    // Gitleaks-style scan of your OWN files before commit/publish.
+    // Redacted findings only; exit code 1 when anything is found.
+    const files = process.argv.slice(process.argv.indexOf("--scan-secrets") + 1)
+      .filter((arg) => !arg.startsWith("--"));
+    if (!files.length) {
+      console.log("Usage: defence-bot.ts --scan-secrets <file...>");
+      process.exitCode = 2;
+    }
+    let found = 0;
+    for (const file of files) {
+      try {
+        const result = scanForSecrets(readFileSync(file, "utf8"), { path: file });
+        for (const finding of result.findings) {
+          found++;
+          console.log(`${file}:${finding.line} ${finding.type} ` +
+            `hash:${finding.hash} fingerprint:${finding.fingerprint}`);
+        }
+      } catch (e: any) {
+        console.log(`${file}: could not read (${e.message})`);
+        process.exitCode = 2;
+      }
+    }
+    console.log(found ? `${found} possible secret(s) found — rotate, remove, then baseline only false positives`
+      : "No secrets found");
+    if (found) process.exitCode = 1;
   } else if (process.argv.includes("--mfa-setup")) {
     const secret = [...randomBytes(32)].map((b) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"[b & 31]).join("");
     console.log("MFA_SECRET=" + secret + "\nAdd it to your authenticator app as a time-based key.");

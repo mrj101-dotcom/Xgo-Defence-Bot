@@ -145,6 +145,17 @@ keys, webhooks or admin users):
   `-e`, named-pipe shells, socat EXEC, script socket shells, PowerShell
   TCPClient/IEX, `curl | bash`, encoded payloads piped to a shell, certutil/
   mshta/rundll32 download-execute) are blocked before they reach your app.
+  **Gitleaks-style tuning** — `scanForSecrets()` also takes narrow
+  allowlists (`allowlistRegexes`, `allowlistPaths`, `stopwords`) and
+  fingerprint baselines (`baselineFingerprints`, Gitleaks-style
+  file:rule:line hashed) so known false positives stay suppressed without
+  hiding new secrets; a match-all allowlist is refused in config validation.
+  A ready `.gitleaks.toml` ships in this package (`extend.useDefault = true`,
+  narrow placeholder allowlist) — run `gitleaks detect --config
+  .gitleaks.toml --redact` on your own repo, ideally pre-commit + CI.
+  `auditGitleaksConfig()` checks a config before you trust it, and
+  `node --experimental-strip-types defence-bot.ts --scan-secrets <file...>`
+  scans your own files with redacted findings (exit 1 if found).
   It never scans other people's systems or verifies stolen credentials.
   `secretShellGuard.allowPaths` is for your own security-tool endpoints;
   monitor mode logs first; it cannot be switched off.
@@ -207,7 +218,7 @@ node --experimental-strip-types defence-bot.ts --mfa-setup  # prints your MFA se
 2. Set secrets as environment variables — never in code or Git:
    `LOG_KEY` and `MFA_SECRET`, each 32+ characters. Optional: `KILL_SWITCH_KEY` (owner kill switch), `VPN_DEVICE_KEY` (device assertions), `DROPBOX_APP_SECRET` (Dropbox webhooks), `AAA_KEY` (role assertions).
 3. `npm start` — then test on staging before real traffic.
-4. `npm test` — 76 test groups, including live proxy + MFA + Agent Guard +
+4. `npm test` — 80 test groups, including live proxy + MFA + Agent Guard +
    Credential Guard + cross-site/cookie tests.
 
 Optional config: `vpn` (`networks`, named `peers` with expiry/scope, `requireForPersistence`, `requireDeviceAssertion`), `dropbox` (`webhookPaths`, `blockSensitivePublicLinks`), `aiDefence` (`maxRequestsPerMinute`, `maxPromptChars`, `aiPaths`), `killSwitch` (`path`, `autoEngageOnSwarm`, `autoReleaseMinutes`), `legacyGuard` (`allowPathPrefixes`), `ddosGuard` (flood limits), `sentinel` (`inspectAllWrites`, `maxDecodedBytes`, `maxCompressionRatio`, `maxResponseInspectBytes`, `allowResponsePaths`, `blockStackTraces`), `cloneGuard` (`blockScore`, `allowPaths`), `secretShellGuard` (`blockScore`, `allowPaths`, `allowResponsePaths`), `adminNetwork` (admin only from your VPN range, CIDR
@@ -294,7 +305,7 @@ signed log, then switch to `"enforce"` and allowlist your own IP first.
 - Secret + Shell Guard is pattern/entropy based: it cannot find a secret
   that looks like ordinary text, and a novel reverse-shell encoding may slip
   past. Rotate any secret that was ever committed or served, run a scanner
-  (TruffleHog/gitleaks) in CI + pre-commit on your own repos, enable GitHub
+  (TruffleHog/Gitleaks, shipped `.gitleaks.toml`) in CI + pre-commit on your own repos, enable GitHub
   secret scanning/push protection, and put an egress firewall on the app
   server so a shell has nowhere to connect. Legitimate security-tool
   endpoints may need `secretShellGuard.allowPaths`/monitor mode.
