@@ -1634,4 +1634,84 @@ await ok("proxy subdomain: enumeration query + inventory leak blocked, normal pa
   } finally { bot.stop(); bot.server.close(); target.close(); }
 });
 
+
+// Censys Guard (attack-surface discovery defence)
+await ok("censys guard: search/scan/hunting/query-syntax blocked, normal passes", () => {
+  const g = new m.CensysGuard({}, () => {});
+  assert.equal(g.decide({ path: "/api/x", bodyText: "censys search hosts services.port: 3389" }).allow, false);
+  assert.equal(g.decide({ path: "/api/x", bodyText: "shodan search product:mongodb country:AU" }).allow, false);
+  assert.equal(g.decide({ path: "/api/x", bodyText: "masscan 0.0.0.0/0 -p3389 --rate 100000" }).allow, false);
+  assert.equal(g.decide({ path: "/search", query: "q=find exposed rdp servers" }).allow, false);
+  assert.equal(g.decide({ path: "/api/x", bodyText: "services.service_name: HTTP and services.port: 8080" }).allow, false);
+  assert.equal(g.decide({ path: "/item", query: "id=1", headers: { "user-agent": "censys-scanner" } }).allow, false);
+  assert.equal(g.decide({ path: "/about", bodyText: "Our shop is open Monday to Friday" }).allow, true);
+  assert.equal(g.decide({ path: "/api/comment", bodyText: "How do we reduce our attack surface and protect exposed services?" }).allow, true);
+  const own = new m.CensysGuard({ allowPaths: ["/internal/asm"] }, () => {});
+  assert.equal(own.decide({ path: "/internal/asm/run", bodyText: "censys search hosts" }).allow, true);
+});
+await ok("censys guard: distinct-target probing capped, hashes only", () => {
+  const g = new m.CensysGuard({ maxDistinctTargetsPerHour: 3 }, () => {});
+  for (let i = 1; i <= 3; i++) {
+    assert.equal(g.decide({ ip: "203.0.113.30", path: "/check",
+      query: "target=198.51.100." + i }).allow, true);
+  }
+  const fourth = g.decide({ ip: "203.0.113.30", path: "/check",
+    query: "target=198.51.100.4" });
+  assert.equal(fourth.allow, false);
+  assert.ok(fourth.reasons.join(" ").includes("target probing"));
+  assert.ok(!fourth.reasons.join(" ").includes("198.51.100.4"));
+  assert.equal(g.stats().probingBlocked, 1);
+});
+await ok("attack surface audit: exposed rdp/db/admin flagged, hardened passes", () => {
+  const weak = m.auditAttackSurface("rdp internet exposed, mysql database public exposed, admin panel public, shadow it unknown server, default password on camera");
+  assert.equal(weak.ok, false);
+  assert.ok(weak.findings.some((f) => f.severity === "critical"));
+  assert.ok(weak.findings.length >= 8);
+  const strong = m.auditAttackSurface("attack surface management inventory with owners, firewall deny by default only 443 open, patching vulnerability management, mfa vpn for admin, certificate monitoring, decommissioning cleanup");
+  assert.equal(strong.ok, true);
+  assert.equal(strong.findings.length, 0);
+});
+await ok("censys guard: host-port/banner/inventory responses blocked, config-off refused", () => {
+  const g = new m.CensysGuard({}, () => {});
+  assert.equal(g.decideResponse({ path: "/export", bodyText: "198.51.100.1:3389, 198.51.100.2:3306" }).block, true);
+  const inventory = Array.from({ length: 21 }, (_, i) => "198.51.101." + i).join(", ");
+  assert.equal(g.decideResponse({ path: "/export", bodyText: inventory }).block, true);
+  assert.equal(g.decideResponse({ path: "/about", bodyText: "Welcome to our shop" }).block, false);
+  assert.equal(m.validateConfig({ target: "http://127.0.0.1:3000",
+    censysGuard: { mode: "off" } }).errors.length >= 1, true);
+});
+await ok("proxy censys: hunting query + inventory leak blocked, normal passes", async () => {
+  const inventory = Array.from({ length: 21 }, (_, i) => "198.51.102." + i).join(", ");
+  const target = createServer((req, res) => { req.resume(); req.on("end", () => {
+    if (req.url === "/export") { res.writeHead(200, { "content-type": "text/plain" });
+      return res.end(inventory); }
+    res.writeHead(200, { "content-type": "text/plain" }); res.end("site"); }); });
+  await new Promise((r) => target.listen(0, "127.0.0.1", r));
+  const bot = m.startBot({ port: 0, target: `http://127.0.0.1:${target.address().port}`,
+    allowedHosts: ["good.example"], logFile: join(tmp, "bot-censys.log"),
+    blockFile: join(tmp, "blocks-censys.json"), agentGuard: { mode: "monitor" } });
+  await new Promise((r) => bot.server.once("listening", r));
+  const port = bot.server.address().port;
+  const send = (path, method = "GET", body = Buffer.alloc(0)) =>
+    new Promise((resolve, reject) => {
+      const req = httpRequest({ hostname: "127.0.0.1", port, path, method,
+        headers: { host: "good.example", "user-agent": "Mozilla/5.0",
+          "content-type": "application/json", "content-length": body.length } },
+        (res) => { let data = ""; res.on("data", (c) => data += c);
+          res.on("end", () => resolve({ status: res.statusCode, data })); });
+      req.on("error", reject); req.end(body); });
+  try {
+    assert.equal((await send("/search?q=" +
+      encodeURIComponent("find exposed rdp servers"))).status, 403);
+    assert.equal((await send("/api/x", "POST",
+      Buffer.from(JSON.stringify({ q: "censys search hosts services.port: 3389" })))).status, 403);
+    const leak = await send("/export");
+    assert.equal(leak.status, 502);
+    assert.ok(!leak.data.includes("198.51.102.0"));
+    assert.equal((await send("/search?q=hello")).status, 200);
+    assert.ok(bot.censysGuard.stats().denied >= 2);
+    assert.ok(bot.censysGuard.stats().responseBlocked >= 1);
+  } finally { bot.stop(); bot.server.close(); target.close(); }
+});
+
 console.log(`\n${passed} passed, 0 failed`);

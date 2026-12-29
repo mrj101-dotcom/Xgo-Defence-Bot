@@ -307,6 +307,29 @@ keys, webhooks or admin users):
   defence. `subdomainGuard.allowPaths` is for your own authorised
   recon/audit endpoints; monitor mode logs first; it cannot be switched
   off.
+- **Censys Guard (attack-surface discovery defence)** — Censys/Shodan/
+  ZoomEye continuously scan the internet and index every exposed service:
+  open ports, banners, certificates, databases, RDP, ICS, forgotten
+  servers. Attackers query the index for the soft target without touching
+  you first. This layer blocks attack-surface search/API commands
+  (Censys, Shodan, ZoomEye, BinaryEdge…), internet-wide scanners
+  (masscan/zmap/zgrab), exposed-service hunting, port-scan requests,
+  certificate/host enumeration, Censys/Shodan query syntax
+  (`services.port:`…) and bulk banner grabbing — in path, query, headers
+  and body, including WebSocket upgrades; defence discussion passes.
+  **Target-probing cap:** many distinct target IPs from one source in an
+  hour (default 50, hashes only) is blocked. Responses leaking
+  host:port/banner inventories or index exports are blocked (hash-only
+  logging). `auditAttackSurface()` / `--audit-attack-surface <file>`
+  audits your own estate: internet-exposed RDP/Telnet/FTP/SMB/VNC,
+  databases, ICS/cameras, admin interfaces, EOL/unpatched software,
+  shadow IT, default credentials, cert problems, and missing ASM
+  inventory / deny-by-default firewall / patching / MFA-VPN / cert
+  monitoring / decommissioning, with a fix for each. It never scans or
+  queries anyone else. Honest limit: the index already holds whatever you
+  expose — close/protect exposed services so the scan finds nothing soft.
+  `censysGuard.allowPaths` is for your own authorised ASM endpoints;
+  monitor mode logs first; it cannot be switched off.
 - **2FA security (for the user)** — two parts. (1) Owner/admin: the TOTP
   authenticator gate now does **step-up** — sensitive/persistence changes
   (API keys, webhooks, roles, backups…) need a *fresh* 2FA pass within

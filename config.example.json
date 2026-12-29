@@ -181,5 +181,13 @@
     "allowResponsePaths": [],
     "maxDistinctHostsPerHour": 30,
     "maxSubdomainsPerResponse": 20
+  },
+  "censysGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "maxDistinctTargetsPerHour": 50,
+    "maxServicesPerResponse": 20
   }
 }

@@ -146,6 +146,13 @@ svg{width:100%;height:auto}figcaption{color:#a9c6e8;font-size:13px;text-align:ce
 <li><b>Leak DLP</b> — subdomain inventories, zone dumps, internal hostnames and takeover fingerprints in responses are blocked; only a hash is logged.</li>
 <li><b>Hygiene audit</b> — dangling DNS, exposed dev/staging/admin, wildcard DNS, open zone transfer, forgotten subdomains and missing inventory/CT monitoring/CAA+DNSSEC flagged with fixes.</li></ul>
 <p>Honest limits: passive sources already know your public subdomains. Hygiene wins: no dangling records, dev/staging behind VPN+MFA, AXFR restricted, CAA + DNSSEC, CT monitoring.</p></div></section>
+<section class="page" id="censys"><div class="card"><h2>🔭 Censys Guard — attack-surface defence</h2>
+<p>Censys and Shodan scan the whole internet and index every exposed service — open ports, databases, RDP, cameras, forgotten servers. Attackers query the index for the soft target. This layer defends your <b>own</b> estate; it never scans anyone else. Military-grade <em>style</em> only; not a certification.</p><ul>
+<li><b>Search blocking</b> — Censys/Shodan/ZoomEye commands and query syntax, masscan/zmap scanners, exposed-service hunting, port-scan requests and bulk banner grabbing blocked in query, body and headers.</li>
+<li><b>Target-probing cap</b> — many distinct target IPs from one source in an hour is blocked; targets stored only as hashes.</li>
+<li><b>Leak DLP</b> — host:port/banner inventories and index exports in responses are blocked; only a hash is logged.</li>
+<li><b>Exposure audit</b> — internet-exposed RDP/databases/ICS/admin, EOL software, shadow IT, default passwords and missing firewall/ASM/patching flagged with fixes.</li></ul>
+<p>Honest limits: the index already holds whatever you expose. Close it down: deny-by-default firewall, only intended ports public, remote/admin/database/ICS behind VPN+MFA.</p></div></section>
 <section class="page" id="twofactor"><div class="card"><h2>🔑 2FA Security — for the user</h2>
 <p>Two-factor authentication so a stolen password or session cookie is not enough. Military-grade <em>style</em> only; not a certification.</p><ul>
 <li><b>Owner/admin step-up</b> — authenticator (TOTP) gate on admin areas; sensitive changes (API keys, webhooks, roles, backups) need a <b>fresh</b> code within 10 minutes, not just an old session cookie. Codes work once; guessing is capped per-IP and globally.</li>
@@ -203,7 +210,7 @@ node --experimental-strip-types defence-bot.ts --mfa-setup</pre>
 <p>Permission rules: ask first before coding, pull request only, at least one approval from moelzy, moelzy merges himself. All Rights Reserved — Copyright © Joel Garland / Xgo.</p></div></section>
 </main>
 <nav aria-label="Pages"><div class="cat">START · DEFEND · SET UP · SAFETY</div><div class="wheel" id="wheel">
-<button class="on" data-p="guide">🛡️ Guide</button><button data-p="agent">🤖 Agent</button><button data-p="accounts">🔐 Accounts</button><button data-p="image">🖼️ Image</button><button data-p="vpn">🔒 VPN</button><button data-p="cloud">☁️ Dropbox</button><button data-p="ai">🧠 AI + Kill Switch</button><button data-p="legacy">🧱 Legacy/DDoS</button><button data-p="sentinel">🛰️ Sentinel</button><button data-p="secretshell">🐷 Secret/Shell</button><button data-p="adpath">🩸 AD Paths</button><button data-p="exploit">💥 Exploit</button><button data-p="sql">💉 SQL</button><button data-p="osint">📍 OSINT Privacy</button><button data-p="subdomain">🌐 Subdomains</button><button data-p="twofactor">🔑 2FA</button><button data-p="layers">🧱 Layers</button>
+<button class="on" data-p="guide">🛡️ Guide</button><button data-p="agent">🤖 Agent</button><button data-p="accounts">🔐 Accounts</button><button data-p="image">🖼️ Image</button><button data-p="vpn">🔒 VPN</button><button data-p="cloud">☁️ Dropbox</button><button data-p="ai">🧠 AI + Kill Switch</button><button data-p="legacy">🧱 Legacy/DDoS</button><button data-p="sentinel">🛰️ Sentinel</button><button data-p="secretshell">🐷 Secret/Shell</button><button data-p="adpath">🩸 AD Paths</button><button data-p="exploit">💥 Exploit</button><button data-p="sql">💉 SQL</button><button data-p="osint">📍 OSINT Privacy</button><button data-p="subdomain">🌐 Subdomains</button><button data-p="censys">🔭 Censys</button><button data-p="twofactor">🔑 2FA</button><button data-p="layers">🧱 Layers</button>
 <button data-p="setup">⚙️ Setup</button><button data-p="safety">⚠️ Safety</button><button data-p="limits">📏 Limits</button>
 </div></nav>
 <script>

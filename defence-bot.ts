@@ -1470,7 +1470,7 @@ function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret
 
 // ===== built-in setup files =====
 const VPN_SCRIPT = "#!/usr/bin/env bash\n# Xgo hardened WireGuard VPN: admin-only split tunnel. Ubuntu/Debian.\n# Usage: sudo bash vpn-setup.sh your.server.address\n# Military-grade STYLE (zero-trust/fail-closed), not a certification.\nset -euo pipefail\n[ $# -eq 1 ] || { echo \"Usage: sudo bash vpn-setup.sh your.server.address\"; exit 1; }\n[ \"$(id -u)\" -eq 0 ] || { echo \"Run with sudo\"; exit 1; }\n[ ! -e /etc/wireguard/wg0.conf ] || { echo \"wg0.conf already exists; not overwriting\"; exit 1; }\ncase \"$1\" in *[!A-Za-z0-9.-]*|\"\") echo \"Endpoint must be a plain hostname or IP\"; exit 1;; esac\napt-get update && apt-get install -y wireguard qrencode iptables\numask 077\nserver_key=$(wg genkey); client_key=$(wg genkey); shared=$(wg genpsk)\n# No IP forwarding/NAT: VPN peers can reach ONLY this server, nothing else.\ncat > /etc/wireguard/wg0.conf <<CONF\n[Interface]\nAddress = 10.8.0.1/24\nListenPort = 51820\nPrivateKey = $server_key\nSaveConfig = false\nPostUp = iptables -I INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -I INPUT -i wg0 -j DROP; iptables -I FORWARD -i wg0 -j DROP\nPostDown = iptables -D INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -D INPUT -i wg0 -j DROP; iptables -D FORWARD -i wg0 -j DROP\n\n[Peer]\n# staff1 \u2014 rename, set an expiry in config.json vpn.peers, revoke by deleting this block + wg syncconf\nPublicKey = $(echo \"$client_key\" | wg pubkey)\nPresharedKey = $shared\nAllowedIPs = 10.8.0.2/32\nCONF\ncat > staff1.conf <<CONF\n[Interface]\nAddress = 10.8.0.2/32\nPrivateKey = $client_key\nMTU = 1280\n\n[Peer]\nPublicKey = $(echo \"$server_key\" | wg pubkey)\nPresharedKey = $shared\nEndpoint = $1:51820\nAllowedIPs = 10.8.0.1/32\nPersistentKeepalive = 25\nCONF\nchmod 600 /etc/wireguard/wg0.conf staff1.conf\nsysctl -w net.ipv4.ip_forward=0 >/dev/null\nsystemctl enable --now wg-quick@wg0\ncommand -v ufw >/dev/null && ufw allow 51820/udp\nqrencode -t ansiutf8 < staff1.conf\necho \"Done. staff1.conf is SECRET: move it to the device, then delete it here.\"\necho \"Admin paths: set vpn.networks=[\\\"10.8.0.0/24\\\"] + named vpn.peers in config.json.\"\necho \"Rotate keys yearly; revoke a lost device immediately (delete its [Peer] block).\"\n";
-const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60 },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 }\n}\n";
+const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60 },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 },\n  \"censysGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxServicesPerResponse\": 20 }\n}\n";
 
 // Upgrade: blocked IPs are saved to disk, so a restart no longer frees attackers.
 function keepBlocks(shield: any, file: string) {
@@ -4442,6 +4442,235 @@ export class SubdomainGuard {
 }
 
 
+// ===== CENSYS GUARD: attack-surface discovery defence =====
+// Censys (and Shodan, ZoomEye, BinaryEdge, GreyNoise) continuously scans
+// the whole internet and indexes every exposed service: open ports,
+// banners, certificates, databases, RDP, ICS, forgotten servers. Attackers
+// query that index to find the soft target without touching you first.
+// This layer defends your OWN site/estate: attack-surface search/scraping
+// commands and API abuse, exposed-service hunting, internet-wide scan
+// requests and certificate/host enumeration are blocked in path, query,
+// headers and body; probing many distinct target IPs from one source is
+// capped; responses leaking exposed-service inventories (host:port/banner
+// lists) are blocked; and an audit checks your own external exposure. It
+// never scans, queries Censys/Shodan about, or probes anyone else. Honest
+// limit: the index already holds whatever you expose — the real defence
+// is closing/protecting exposed services so the scan finds nothing soft.
+// Military-grade *style* only — not a certification.
+export type CensysOptions = {
+  mode?: "enforce" | "monitor";
+  blockScore?: number;
+  allowPaths?: string[];          // own authorised ASM/audit endpoints
+  allowResponsePaths?: string[];  // genuine consented exposure exports
+  maxDistinctTargetsPerHour?: number; // target-IP probing cap per source
+  maxServicesPerResponse?: number;    // inventory-leak threshold
+};
+export function inspectCensysPayload(text: string):
+  { score: number; reasons: string[] } {
+  let body = String(text || "").slice(0, 262_144).toLowerCase();
+  for (let i = 0; i < 2; i++) {
+    try { const d = decodeURIComponent(body.replace(/\+/g, " ")); if (d === body) break; body = d; }
+    catch { body = body.replace(/\+/g, " "); break; }
+  }
+  const reasons: string[] = [];
+  let score = 0;
+  const hit = (pattern: RegExp, points: number, reason: string) => {
+    if (pattern.test(body)) { score += points; reasons.push(reason); }
+  };
+  // Attack-surface search tooling / API abuse.
+  hit(/\b(?:censys|shodan|zoomeye|binaryedge|greynoise|fofa|quake|onyphe|netlas|criminalip)\b[^.\n]{0,160}(?:--?[a-z]|\b(?:search|query|scan|api|bulk|dump|export|enumerate|hosts?|certificates?|services?)\b)/,
+    90, "attack-surface search tool/API command");
+  hit(/\b(?:censys|shodan|zoomeye|binaryedge)\b/, 45,
+    "attack-surface search terminology");
+  hit(/\b(?:masscan|zmap|zgrab|rustscan|naabu)\b[^.\n]{0,160}(?:--?[a-z]|\b(?:scan|port|rate|internet|range|0\.0\.0\.0\/0)\b)/,
+    90, "internet-wide scanning tool command");
+  // Exposed-service hunting.
+  hit(/\b(?:find|search|list|hunt|look\s+for)\b[^.\n]{0,70}\b(?:exposed|open|unprotected|public)\b[^.\n]{0,50}\b(?:rdp|ssh|telnet|ftp|smb|database|mysql|postgres|mongodb|redis|elasticsearch|ics|scada|webcam|camera|vnc|docker|kubernetes|jenkins|admin\s+panel)\b/,
+    85, "exposed-service hunting");
+  hit(/\b(?:attack\s+surface|external\s+exposure|internet-facing|internet\s+facing)\b[^.\n]{0,70}\b(?:enumerate|scan|map|discover|find|dump|all)\b/,
+    75, "attack-surface enumeration request");
+  hit(/\b(?:port\s+scan|scan\s+(?:all\s+)?ports|open\s+ports?\s+(?:on|for|of))\b[^.\n]{0,60}\b(?:\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}|host|server|target|domain)\b/,
+    80, "port-scanning request");
+  // Certificate / host enumeration via search indexes.
+  hit(/\b(?:search|enumerate|dump|list)\b[^.\n]{0,60}\b(?:certificates?|certs?|hosts?|services?)\b[^.\n]{0,60}\b(?:censys|shodan|ct\s+log|certificate\s+transparency|index)\b/,
+    80, "certificate/host enumeration via search index");
+  hit(/\b(?:services\.port|services\.service_name|parsed\.names|autonomous_system|location\.country)\s*[:=]/,
+    85, "Censys/Shodan search-query syntax");
+  // Banner grabbing / fingerprinting at scale.
+  hit(/\b(?:banner\s+grab\w*|grab\s+banners?|fingerprint\w*)\b[^.\n]{0,70}\b(?:all|every|bulk|range|internet|hosts?|servers?|ips?)\b/,
+    80, "bulk banner grabbing/fingerprinting");
+  if (/\b(?:how\s+(?:do|to|can)|protect\w*|prevent\w*|defend\w*|defen[cs]e|stop|block|audit\s+(?:my|our|your\s+own)|reduce\s+(?:my|our|your)\s+attack\s+surface)\b/.test(body) &&
+      !/--?[a-z]\b/.test(body) && score < 90) {
+    score = Math.min(score, 40);
+  }
+  return { score: Math.min(score, 100), reasons };
+}
+// Audit external attack-surface exposure OF YOUR OWN estate that you hand
+// in (settings/inventory summary text — never credentials). Flags what
+// Censys/Shodan indexes and attackers query, with a fix for each.
+export function auditAttackSurface(input: any):
+  { ok: boolean; score: number;
+    findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] } {
+  const text = (typeof input === "string" ? input : JSON.stringify(input ?? {}))
+    .toLowerCase().slice(0, 262_144);
+  const findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] = [];
+  const exposed = (pattern: RegExp, severity: "critical" | "high" | "medium",
+    reason: string, fix: string) => {
+    if (pattern.test(text)) findings.push({ severity, reason, fix });
+  };
+  exposed(/\b(?:rdp|3389|telnet|23|ftp|21|smb|445|vnc|5900)\b[^.\n]{0,60}\b(?:internet|public|exposed|open\s+to\s+(?:the\s+)?(?:internet|world|anyone)|0\.0\.0\.0)/,
+    "critical", "remote-access service internet-exposed (RDP/Telnet/FTP/SMB/VNC)",
+    "VPN + MFA only; never expose remote access to the internet");
+  exposed(/\b(?:mysql|postgres|mongodb|redis|elasticsearch|mssql|oracle|3306|5432|27017|6379|9200|1433)\b[^.\n]{0,60}\b(?:internet|public|exposed|open\s+to\s+(?:the\s+)?(?:internet|world|anyone))/,
+    "critical", "database internet-exposed",
+    "Database on private network only; app server is the only client");
+  exposed(/\b(?:ics|scada|plc|modbus|bacnet|webcam|ip\s+camera|cctv)\b[^.\n]{0,60}\b(?:internet|public|exposed|online)/,
+    "critical", "ICS/camera device internet-exposed",
+    "Isolate OT/cameras from the internet; VPN-only viewing");
+  exposed(/admin\s+(?:panel|interface|console|portal)\s+(?:public|internet|exposed|open)|management\s+(?:interface|port)\s+(?:public|internet|exposed)/,
+    "high", "admin/management interface internet-exposed",
+    "Admin behind VPN + MFA + IP allowlist");
+  exposed(/end.of.life|eol\s+(?:software|server|os)|unsupported\s+(?:version|os|software)|unpatched\s+(?:critical|server|service)/,
+    "high", "end-of-life/unpatched internet-facing software",
+    "Patch or retire; EOL software off the internet");
+  exposed(/shadow\s+it|unknown\s+(?:server|host|service|asset)|forgotten\s+(?:server|host|service)|unmonitored\s+(?:host|server|service)/,
+    "high", "shadow-IT/unknown internet-facing assets",
+    "External asset inventory with owners; decommission orphans");
+  exposed(/default\s+(?:password|credential)s?\s+(?:on|in\s+use)|factory\s+(?:password|credential)/,
+    "critical", "default/factory credentials on exposed service",
+    "Change every default; unique passwords + MFA");
+  exposed(/expired\s+certificate|self.signed\s+certificate\s+(?:public|production)|certificate\s+expir\w*\s+(?:soon|unmonitored)/,
+    "medium", "expired/self-signed/unmonitored public certificate",
+    "Automated cert renewal + expiry monitoring");
+  const missing = (present: RegExp, severity: "high" | "medium",
+    reason: string, fix: string) => {
+    if (!present.test(text)) findings.push({ severity, reason, fix });
+  };
+  missing(/attack\s+surface\s+(?:management|monitoring|inventory)|external\s+(?:asset\s+)?inventory|asm\b/,
+    "high", "no attack-surface management/inventory mentioned",
+    "Continuous external inventory (your own ASM) with owners");
+  missing(/firewall|allowlist|deny\s+by\s+default|only\s+(?:443|https)\s+(?:open|exposed)/,
+    "high", "no deny-by-default firewall/allowlist mentioned",
+    "Only intended ports open; everything else denied by default");
+  missing(/patch|vulnerability\s+(?:scan|management)|supported\s+version/,
+    "medium", "no patching/vulnerability management mentioned",
+    "Patch internet-facing services first, in days for criticals");
+  missing(/mfa|multi.factor|passkey|vpn/,
+    "medium", "no MFA/VPN for remote/admin access mentioned",
+    "VPN + MFA/passkeys for every remote/admin path");
+  missing(/certificate\s+(?:monitoring|transparency|expiry)|ct\s+monitor/,
+    "medium", "no certificate monitoring mentioned",
+    "Monitor certs + CT logs for assets/certs you did not create");
+  missing(/decommission|sunset|remove\s+(?:old|unused)|cleanup/,
+    "medium", "no decommissioning/cleanup process mentioned",
+    "Decommissioning checklist: DNS, certs, cloud, firewall rules");
+  const score = Math.min(100, findings.reduce((sum, f) =>
+    sum + (f.severity === "critical" ? 30 : f.severity === "high" ? 18 : 8), 0));
+  return { ok: !findings.some((f) => f.severity !== "medium"), score, findings };
+}
+const CENSYS_LEAK = [
+  [/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d{1,5}\b[^.\n]{0,200}\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d{1,5}\b/,
+    "exposed host:port inventory in response"],
+  [/\b(?:banner|service_name|product|version)\b\s*[:=][^.\n]{0,160}\b(?:banner|service_name|product|version)\b\s*[:=]/i,
+    "service banner inventory in response"],
+  [/\bautonomous_system\b[^.\n]{0,120}\bservices\b[^.\n]{0,120}\bport\b/i,
+    "attack-surface index export in response"],
+] as [RegExp, string][];
+export function extractTargetIps(text: string): string[] {
+  const found = new Set<string>();
+  for (const match of String(text || "").slice(0, 262_144)
+      .matchAll(/\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b/g)) {
+    if (match.slice(1).every((octet) => Number(octet) <= 255)) {
+      found.add(createHash("sha256").update(match[0]).digest("hex").slice(0, 12));
+    }
+  }
+  return [...found];
+}
+export class CensysGuard {
+  private options: CensysOptions;
+  private alert: Alert;
+  private counts = { allowed: 0, denied: 0, responseBlocked: 0, probingBlocked: 0 };
+  private seen = new Map<string, { targets: Set<string>; resetAt: number }>();
+  constructor(options: CensysOptions = {},
+    alert: Alert = (m) => console.warn("[censys]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts }; }
+  private allowedPath(path: string, prefixes?: string[]): boolean {
+    return (prefixes ?? []).some((prefix) =>
+      path.startsWith(normalizePath(prefix)));
+  }
+  decide(input: { ip?: string; path?: string; query?: string;
+      bodyText?: string; headers?: Record<string, any> }):
+    { allow: boolean; status?: number; score: number; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowPaths)) {
+      this.counts.allowed++;
+      return { allow: true, score: 0, reasons: [] };
+    }
+    const text = [input.query ?? "", input.bodyText ?? ""].join("\n");
+    const attack = inspectCensysPayload(text);
+    const reasons = [...attack.reasons];
+    let score = attack.score;
+    const ua = String(input.headers?.["user-agent"] ?? "").toLowerCase();
+    if (/\b(?:censys|shodan|zoomeye|binaryedge|masscan|zmap|zgrab)\b/.test(ua)) {
+      score = Math.max(score, 90);
+      reasons.push("attack-surface scanner user-agent");
+    }
+    // Target-probing cap: many distinct target IPs from one source in an
+    // hour is scanning/enumeration, whatever the payload says. Targets are
+    // stored only as short hashes.
+    const ip = input.ip ?? "?";
+    const targets = extractTargetIps(text);
+    if (targets.length) {
+      const now = Date.now();
+      let entry = this.seen.get(ip);
+      if (!entry || entry.resetAt <= now) {
+        entry = { targets: new Set<string>(), resetAt: now + 3_600_000 };
+        this.seen.set(ip, entry);
+      }
+      for (const target of targets) entry.targets.add(target);
+      if (this.seen.size > 10_000) this.seen.clear();
+      const cap = this.options.maxDistinctTargetsPerHour ?? 50;
+      if (entry.targets.size > cap) {
+        this.counts.probingBlocked++;
+        score = Math.max(score, 90);
+        reasons.push(`target probing (${entry.targets.size} distinct IPs/hour)`);
+      }
+    }
+    const blockScore = this.options.blockScore ?? 55;
+    if (score < blockScore) {
+      this.counts.allowed++;
+      return { allow: true, score, reasons };
+    }
+    this.counts.denied++;
+    this.alert(`CENSYS GUARD blocked ${path} from ${ip} ` +
+      `(score ${score}): ${reasons.join("; ")}`);
+    return { allow: this.options.mode === "monitor", status: 403, score, reasons };
+  }
+  decideResponse(input: { path?: string; bodyText: string }):
+    { block: boolean; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowResponsePaths)) {
+      return { block: false, reasons: [] };
+    }
+    const reasons = CENSYS_LEAK.filter(([pattern]) => pattern.test(input.bodyText))
+      .map(([, reason]) => reason);
+    const distinct = extractTargetIps(input.bodyText).length;
+    const cap = this.options.maxServicesPerResponse ?? 20;
+    if (distinct > cap) {
+      reasons.push(`exposed-host inventory in response (${distinct} distinct IPs)`);
+    }
+    if (!reasons.length) return { block: false, reasons };
+    this.counts.responseBlocked++;
+    const hash = createHash("sha256").update(input.bodyText).digest("hex").slice(0, 12);
+    this.alert(`CENSYS GUARD response ${this.options.mode === "monitor" ? "(monitor) would block" : "blocked"} ` +
+      `${path}: ${reasons.join("; ")} (body sha256:${hash})`);
+    return { block: this.options.mode !== "monitor", reasons };
+  }
+}
+
+
 export const HARDENING_ROADMAP = [
   "CDN/host volumetric DDoS absorption in front of this proxy (no single server absorbs a flood).",
   "Passkeys/WebAuthn + mTLS client certificates for admin (stronger than TOTP + VPN address).",
@@ -4459,6 +4688,7 @@ export const HARDENING_ROADMAP = [
   "Exploit-exposure management: patch criticals in days, EDR everywhere, disable SMBv1, RDP/database/management ports never internet-facing, retire end-of-life software.",
   "Phone privacy: discoverability-by-number off, carrier PIN + port/SIM freeze, passkeys over SMS 2FA, data-broker opt-outs, masked numbers, rate-limited generic lookup responses.",
   "Subdomain hygiene: inventory with owners, no dangling DNS/CNAMEs, dev/staging/admin VPN+MFA only, no wildcard serving content, AXFR restricted, CAA + DNSSEC, CT-log monitoring.",
+  "Attack surface: deny-by-default firewall, only intended ports public, remote/admin/database/ICS never internet-exposed, ASM inventory with owners, cert/CT monitoring.",
 ];
 
 
@@ -5275,7 +5505,7 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
     "gpsDevice", "offline", "blockFile", "logFile", "firewall", "captcha",
     "allowWebSockets", "maxUploadBytes", "honeytokens", "allowedMethods", "aaa", "imageGuard",
     "vpn", "dropbox", "aiDefence", "killSwitch", "legacyGuard", "ddosGuard",
-    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard", "subdomainGuard"]);
+    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard", "subdomainGuard", "censysGuard"]);
   for (const key of Object.keys(config ?? {})) {
     if (!known.has(key) && !key.startsWith("_")) warnings.push("unknown config key: " + key);
   }
@@ -5455,6 +5685,23 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
       errors.push(`subdomainGuard.${field} must be between 1 and ${max}`);
     }
   }
+  if (config?.censysGuard?.mode === "off") {
+    errors.push("censysGuard cannot be switched off — use monitor mode to watch first");
+  }
+  if (config?.censysGuard?.mode === "monitor") {
+    warnings.push("censysGuard is in monitor mode — attack-surface hits are logged, not blocked");
+  }
+  if (config?.censysGuard?.blockScore !== undefined &&
+      !(config.censysGuard.blockScore >= 10 && config.censysGuard.blockScore <= 100)) {
+    errors.push("censysGuard.blockScore must be between 10 and 100");
+  }
+  for (const [field, max] of [["maxDistinctTargetsPerHour", 1000],
+      ["maxServicesPerResponse", 1000]] as const) {
+    const value = config?.censysGuard?.[field];
+    if (value !== undefined && !(value >= 1 && value <= max)) {
+      errors.push(`censysGuard.${field} must be between 1 and ${max}`);
+    }
+  }
   for (const token of config?.honeytokens ?? []) {
     if (String(token).length < 12) errors.push("honeytokens must be at least 12 characters");
   }
@@ -5531,6 +5778,7 @@ export function startBot(config: any) {
   const sqlGuard = new SqlGuard(config.sqlGuard ?? {}, (m) => d.cmd.record(m));
   const osintPrivacyGuard = new OsintPrivacyGuard(config.osintPrivacyGuard ?? {}, (m) => d.cmd.record(m));
   const subdomainGuard = new SubdomainGuard(config.subdomainGuard ?? {}, (m) => d.cmd.record(m));
+  const censysGuard = new CensysGuard(config.censysGuard ?? {}, (m) => d.cmd.record(m));
   const handle = (req: any, res: any) => {
     req.ip = String(req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
     const l1 = firewall.layer1({ ip: req.ip, method: req.method, url: req.url,
@@ -5624,6 +5872,13 @@ export function startBot(config: any) {
       d.cmd.shield.agent.addScore(req.ip, 60, subdomainEarly.reasons.join("; "));
       res.statusCode = subdomainEarly.status ?? 403;
       return res.end("Blocked by subdomain guard");
+    }
+    const censysEarly = censysGuard.decide({ ip: req.ip, path: earlyPath,
+      query: String(req.url || "").split("?")[1] ?? "", headers: req.headers });
+    if (!censysEarly.allow) {
+      d.cmd.shield.agent.addScore(req.ip, 60, censysEarly.reasons.join("; "));
+      res.statusCode = censysEarly.status ?? 403;
+      return res.end("Blocked by Censys guard");
     }
     const twoFactor = twoFactorGuard.decide({ ip: req.ip, path: earlyPath,
       headers: req.headers });
@@ -5882,6 +6137,15 @@ export function startBot(config: any) {
           res.statusCode = subdomainBody.status ?? 403;
           return res.end("Blocked by subdomain guard");
         }
+        const censysBody = censysGuard.decide({ ip: req.ip, path,
+          query: rawUrl.split("?")[1] ?? "", headers: req.headers,
+          bodyText: inspectionBody.toString("utf8") });
+        if (!censysBody.allow) {
+          d.cmd.shield.agent.addScore(req.ip, Math.min(censysBody.score, 80),
+            censysBody.reasons.join("; ") || "Censys guard");
+          res.statusCode = censysBody.status ?? 403;
+          return res.end("Blocked by Censys guard");
+        }
         if (!ai.allow) {
           if (ai.retryAfterSeconds) res.setHeader("Retry-After", String(ai.retryAfterSeconds));
           d.cmd.shield.agent.addScore(req.ip, Math.min(ai.score, 60),
@@ -6078,7 +6342,11 @@ export function startBot(config: any) {
               ? subdomainGuard.decideResponse({ path,
                   bodyText: decodedHeld.body.toString("utf8") })
               : { block: false, reasons: [] as string[] };
-            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block) {
+            const censysVerdict = decodedHeld.ok && decodedHeld.body
+              ? censysGuard.decideResponse({ path,
+                  bodyText: decodedHeld.body.toString("utf8") })
+              : { block: false, reasons: [] as string[] };
+            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block) {
               r.destroy();
               if (!res.headersSent) {
                 res.writeHead(502, { "content-type": "text/plain",
@@ -6118,7 +6386,9 @@ export function startBot(config: any) {
             bodyText: decodedHeld.body.toString("utf8") });
           const subdomainVerdict = subdomainGuard.decideResponse({ path,
             bodyText: decodedHeld.body.toString("utf8") });
-          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block) {
+          const censysVerdict = censysGuard.decideResponse({ path,
+            bodyText: decodedHeld.body.toString("utf8") });
+          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block) {
             res.writeHead(502, { "content-type": "text/plain",
               "cache-control": "no-store" });
             res.end("Bad gateway");
@@ -6159,7 +6429,9 @@ export function startBot(config: any) {
       host: req.headers.host, headers: req.headers, rawHeaders: req.rawHeaders });
     if (!l1.allow) return reject(l1.status ?? 403, "Forbidden");
     const wsPath = normalizePath(String(req.url || "/").split("?")[0]);
-    if (!subdomainGuard.decide({ ip, path: wsPath,
+    if (!censysGuard.decide({ ip, path: wsPath,
+          query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
+        !subdomainGuard.decide({ ip, path: wsPath,
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
         !osintPrivacyGuard.decide({ ip, path: wsPath,
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
@@ -6211,7 +6483,7 @@ export function startBot(config: any) {
   });
   server.listen(config.port, () => console.log("Defence bot listening on port " + config.port));
   return { server, saveBlocks, firewall, aaaGuard, vpnGuard, dropboxGuard, aiGuard,
-    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard, subdomainGuard,
+    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard, subdomainGuard, censysGuard,
     imageGuard: firewall.imageGuard, ...d };
 }
 
@@ -6371,6 +6643,26 @@ if (process.argv[1]?.endsWith("defence-bot.ts")) {
         if (!result.ok) process.exitCode = 1;
       } catch (e: any) {
         console.log(`Could not audit subdomains (${e.message})`);
+        process.exitCode = 2;
+      }
+    }
+  } else if (process.argv.includes("--audit-attack-surface")) {
+    const file = process.argv[process.argv.indexOf("--audit-attack-surface") + 1];
+    if (!file) {
+      console.log("Usage: defence-bot.ts --audit-attack-surface <settings.txt|json>");
+      process.exitCode = 2;
+    } else {
+      try {
+        const result = auditAttackSurface(readFileSync(file, "utf8"));
+        console.log(`Attack-surface risk score ${result.score}/100`);
+        for (const finding of result.findings) {
+          console.log(`${finding.severity.toUpperCase()} ${finding.reason} — ${finding.fix}`);
+        }
+        console.log(result.ok ? "No critical/high attack-surface exposure found"
+          : "Attack-surface exposure found — fix the items above, then re-audit");
+        if (!result.ok) process.exitCode = 1;
+      } catch (e: any) {
+        console.log(`Could not audit attack surface (${e.message})`);
         process.exitCode = 2;
       }
     }
