@@ -2778,7 +2778,7 @@ await ok("preview: compact bottom icons slide left and loop from the right", () 
   // Professional front: badge, gradient title, tagline, stats, working CTAs.
   for (const marker of ["Xgo Australia · Defensive Security", 'class="tagline"',
       "checking every request before it ever reaches you", 'class="hero-stats"',
-      "<b>37</b> defence pages", "<b>200</b> tests passing",
+      "<b>38</b> defence pages", "<b>205</b> tests passing",
       'data-goto="guide"', 'data-goto="setup"', "button[data-goto]"])
     assert.ok(html.includes(marker), marker);
 });
@@ -3135,6 +3135,90 @@ await ok("proxy military: forged order body 403, classified leak 502, normal 200
     assert.equal((await send("/")).status, 200);
     assert.ok(bot.militaryGuard.stats().denied >= 1);
     assert.ok(bot.militaryGuard.stats().responseBlocked >= 1);
+  } finally { bot.stop(); bot.server.close(); target.close(); }
+});
+
+
+await ok("eagle osint guard: dossier/breach/people-search blocked, own-exposure help passes", () => {
+  const g = new m.EagleOsintGuard({}, () => {});
+  for (const body of ["e4gl3os1nt run scan username target",
+      "build dossier on username their accounts",
+      "aggregate social profiles breach leaks dark web person target",
+      "search stealer logs leaked passwords their username",
+      "find home address family from email person",
+      "map friends followers social graph of target account",
+      "reverse image search identify who is their name",
+      "check username exists across all sites registered",
+      "termux osint eagle install run track person",
+      "doxxing publish their address phone location"])
+    assert.equal(g.decide({ ip: "10.0.2.1", path: "/x", method: "POST", bodyText: body }).allow, false, body);
+  assert.equal(g.decide({ ip: "10.0.2.1", path: "/",
+    bodyText: "how to protect my own email breach alerts data broker opt-outs private profiles unique usernames" }).allow, true);
+  assert.equal(g.decide({ ip: "10.0.2.1", path: "/",
+    bodyText: "check my own email exposure breach alerts" }).allow, true);
+  assert.equal(g.decide({ ip: "10.0.2.1", path: "/", bodyText: "normal visitor page" }).allow, true);
+});
+await ok("eagle osint guard: tool user-agent + identity-seed cap (hashes only)", () => {
+  const g = new m.EagleOsintGuard({}, () => {});
+  assert.equal(g.decide({ ip: "10.0.2.2", path: "/x",
+    headers: { "user-agent": "E4GL3OS1NT/1.0" } }).allow, false);
+  const capped = new m.EagleOsintGuard({ maxDistinctSeedsPerHour: 2 }, () => {});
+  assert.equal(capped.decide({ ip: "10.0.2.3", path: "/x",
+    bodyText: "osint lookup @alice @bob" }).allow, true);
+  assert.equal(capped.decide({ ip: "10.0.2.3", path: "/x",
+    bodyText: "osint lookup @carol" }).allow, false);
+  // No OSINT context: a normal form with emails is not capped.
+  const form = new m.EagleOsintGuard({ maxDistinctSeedsPerHour: 1 }, () => {});
+  assert.equal(form.decide({ ip: "10.0.2.4", path: "/contact",
+    bodyText: "hello from a@example.com and b@example.com thanks" }).allow, true);
+});
+await ok("eagle osint audit: exposed vs hardened own-privacy settings", () => {
+  const weak = m.auditEagleOsintDefence("personal email public listed, same username everywhere, public profiles friends list public, no breach alerts passwords reused, photo exif gps location tags on, data broker listings active, old accounts still open, family workplace public on profile");
+  assert.equal(weak.ok, false); assert.ok(weak.score >= 50);
+  const strong = m.auditEagleOsintDefence("unique usernames, email aliases, private profiles, passkeys 2fa, breach alerts, data broker opt-outs, strip exif metadata, delete old accounts, search my own name username email self-audit");
+  assert.equal(strong.ok, true); assert.equal(strong.findings.length, 0);
+});
+await ok("eagle osint guard: dossier DLP + config-off refused + preview page", () => {
+  const g = new m.EagleOsintGuard({ maxIdentitiesPerResponse: 2 }, () => {});
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "identity dossier export linked accounts full report" }).block, true);
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "stealer logs dump records passwords" }).block, true);
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "dossier profile a@example.com b@example.com c@example.com" }).block, true);
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "normal page" }).block, false);
+  assert.ok(m.validateConfig({ target: "http://127.0.0.1:3000", eagleOsintGuard: { mode: "off" } }).errors.some((e) => e.includes("eagleOsintGuard")));
+  assert.ok(m.validateConfig({ target: "http://127.0.0.1:3000", eagleOsintGuard: { maxDistinctSeedsPerHour: 99999 } }).errors.some((e) => e.includes("eagleOsintGuard.maxDistinctSeedsPerHour")));
+  const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
+  for (const marker of ['id="eagleosint"', 'data-p="eagleosint"', "#cyber-eagleosint",
+      "Eagle OSINT Guard — one-seed dossier defence", "--audit-eagle-osint",
+      "<b>38</b> defence pages", "<b>205</b> tests passing"])
+    assert.ok(html.includes(marker), marker);
+  const btns = [...html.matchAll(/data-p="([^"]+)"/g)].map((x) => x[1]);
+  assert.equal(btns.length, 38);
+  for (const b of btns) assert.ok(html.includes(`id="${b}"`), b);
+});
+await ok("proxy eagle osint: tool command body 403, dossier leak 502, normal 200", async () => {
+  const target = createServer((req, res) => { let b = ""; req.on("data", (c) => b += c); req.on("end", () => {
+    res.writeHead(200, { "content-type": "text/plain" });
+    res.end(req.url === "/leak" ? "identity dossier export linked accounts full report" : "site"); }); });
+  await new Promise((r) => target.listen(0, "127.0.0.1", r));
+  const bot = m.startBot({ port: 0, target: `http://127.0.0.1:${target.address().port}`,
+    allowedHosts: ["good.example"], mfaPaths: [],
+    logFile: join(tmp, "bot-eagle.log"), blockFile: join(tmp, "blocks-eagle.json"),
+    agentGuard: { mode: "monitor" } });
+  await new Promise((r) => bot.server.once("listening", r));
+  const port = bot.server.address().port;
+  const send = (path, method = "GET", body = "") => new Promise((resolve, reject) => {
+    const req = httpRequest({ hostname: "127.0.0.1", port, path, method,
+      headers: { host: "good.example", "user-agent": "Mozilla/5.0",
+        "content-type": "text/plain", "content-length": Buffer.byteLength(body) } },
+      (res) => { let data = ""; res.on("data", (c) => data += c);
+        res.on("end", () => resolve({ status: res.statusCode, data })); });
+    req.on("error", reject); req.end(body); });
+  try {
+    assert.equal((await send("/contact", "POST", "e4gl3os1nt run scan username target dossier")).status, 403);
+    assert.equal((await send("/leak")).status, 502);
+    assert.equal((await send("/")).status, 200);
+    assert.ok(bot.eagleOsintGuard.stats().denied >= 1);
+    assert.ok(bot.eagleOsintGuard.stats().responseBlocked >= 1);
   } finally { bot.stop(); bot.server.close(); target.close(); }
 });
 

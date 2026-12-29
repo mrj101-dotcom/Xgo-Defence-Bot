@@ -340,5 +340,13 @@
     "freshMinutes": 10,
     "breakGlassMinutes": 15,
     "maxClassifiedPerResponse": 20
+  },
+  "eagleOsintGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "maxDistinctSeedsPerHour": 20,
+    "maxIdentitiesPerResponse": 10
   }
 }

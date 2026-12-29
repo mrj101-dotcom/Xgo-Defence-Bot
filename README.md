@@ -658,6 +658,37 @@ keys, webhooks or admin users):
   access reviews) with fixes. It cannot be switched off; monitor
   mode logs first; `militaryGuard.allowPaths` is for own authorised
   training endpoints.
+- **Eagle OSINT Guard (one-seed dossier / people-search defence)** —
+  E4GL3OS1NT-style Termux OSINT kits take one seed (username, email,
+  phone, IP or photo) and fan out across social profiles,
+  breach/leak databases, people-search sites and reverse image/face
+  search to build a dossier on a person. This layer blocks requests
+  asking your app/proxy to run or relay that: Eagle OSINT tool
+  commands/user-agents, one-seed dossier/profile building,
+  multi-source identity aggregation, breach/stealer-log/combo-list
+  lookups or trading about someone else, people-search pivots (home
+  address/family/workplace/school from one seed), social-graph
+  mapping, face/reverse-image identification, username/email
+  existence sweeps, Termux OSINT kits aimed at a person, and
+  doxxing. It caps distinct identity seeds probed per source per
+  hour (`eagleOsintGuard.maxDistinctSeedsPerHour`, hashes only —
+  seeds are never stored or logged) and blocks identity-dossier /
+  OSINT-report exports, breach/stealer-log records and bulk
+  personal-identity bundles in responses (hash-only logging).
+  Checking your **own** exposure (own email breach check, privacy
+  audit, data-broker opt-outs) passes. `auditEagleOsintDefence()` /
+  `--audit-eagle-osint <file>` audits your own exposure (publicly
+  listed personal email/phone/address, same username everywhere,
+  public profiles/friends list, no breach alerts/reused passwords,
+  photo EXIF/GPS, data-broker listings, old accounts,
+  family/workplace exposure, unique usernames, email aliases,
+  private profiles, passkeys/2FA, breach alerts, broker opt-outs,
+  EXIF stripping, old-account cleanup, self-audit) with fixes. It
+  never runs, installs or improves any OSINT tool and never looks
+  anyone up; original layer, no code/artwork copied from the
+  screenshot tool. It cannot be switched off; monitor mode logs
+  first; `eagleOsintGuard.allowPaths` is for own authorised
+  privacy-training endpoints.
 - **User Access Agent Guard (extra security for agents in user areas)**
   — agent-like requests (agent/bot/tool user-agents, agent/MCP identity
   headers, headless/automation signals) to `/account`, `/settings`,

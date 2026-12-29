@@ -1665,7 +1665,7 @@ function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret
 
 // ===== built-in setup files =====
 const VPN_SCRIPT = "#!/usr/bin/env bash\n# Xgo hardened WireGuard VPN: admin-only split tunnel. Ubuntu/Debian.\n# Usage: sudo bash vpn-setup.sh your.server.address\n# Military-grade STYLE (zero-trust/fail-closed), not a certification.\nset -euo pipefail\n[ $# -eq 1 ] || { echo \"Usage: sudo bash vpn-setup.sh your.server.address\"; exit 1; }\n[ \"$(id -u)\" -eq 0 ] || { echo \"Run with sudo\"; exit 1; }\n[ ! -e /etc/wireguard/wg0.conf ] || { echo \"wg0.conf already exists; not overwriting\"; exit 1; }\ncase \"$1\" in *[!A-Za-z0-9.-]*|\"\") echo \"Endpoint must be a plain hostname or IP\"; exit 1;; esac\napt-get update && apt-get install -y wireguard qrencode iptables\numask 077\nserver_key=$(wg genkey); client_key=$(wg genkey); shared=$(wg genpsk)\n# No IP forwarding/NAT: VPN peers can reach ONLY this server, nothing else.\ncat > /etc/wireguard/wg0.conf <<CONF\n[Interface]\nAddress = 10.8.0.1/24\nListenPort = 51820\nPrivateKey = $server_key\nSaveConfig = false\nPostUp = iptables -I INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -I INPUT -i wg0 -j DROP; iptables -I FORWARD -i wg0 -j DROP\nPostDown = iptables -D INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -D INPUT -i wg0 -j DROP; iptables -D FORWARD -i wg0 -j DROP\n\n[Peer]\n# staff1 \u2014 rename, set an expiry in config.json vpn.peers, revoke by deleting this block + wg syncconf\nPublicKey = $(echo \"$client_key\" | wg pubkey)\nPresharedKey = $shared\nAllowedIPs = 10.8.0.2/32\nCONF\ncat > staff1.conf <<CONF\n[Interface]\nAddress = 10.8.0.2/32\nPrivateKey = $client_key\nMTU = 1280\n\n[Peer]\nPublicKey = $(echo \"$server_key\" | wg pubkey)\nPresharedKey = $shared\nEndpoint = $1:51820\nAllowedIPs = 10.8.0.1/32\nPersistentKeepalive = 25\nCONF\nchmod 600 /etc/wireguard/wg0.conf staff1.conf\nsysctl -w net.ipv4.ip_forward=0 >/dev/null\nsystemctl enable --now wg-quick@wg0\ncommand -v ufw >/dev/null && ufw allow 51820/udp\nqrencode -t ansiutf8 < staff1.conf\necho \"Done. staff1.conf is SECRET: move it to the device, then delete it here.\"\necho \"Admin paths: set vpn.networks=[\\\"10.8.0.0/24\\\"] + named vpn.peers in config.json.\"\necho \"Rotate keys yearly; revoke a lost device immediately (delete its [Peer] block).\"\n";
-const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60, \"emailCodes\": { \"enabled\": false, \"expiryMinutes\": 10, \"maxAttempts\": 5, \"resendCooldownSeconds\": 60, \"maxSendsPerHour\": 5, \"allowUserMethod\": false } },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 },\n  \"censysGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxServicesPerResponse\": 20 },\n  \"malwareGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"staticGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"scamGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"protectedBrands\": [] },\n  \"videoToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxCapturesPerResponse\": 20 },\n  \"whatsappGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"defenceToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxFindingsPerResponse\": 20 },\n  \"blackTraceGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctIdentitiesPerHour\": 20, \"maxIdentitiesPerResponse\": 10 },\n  \"agentSwarmGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"windowMinutes\": 5, \"maxSourcesPerPayload\": 5, \"maxIpsPerFingerprint\": 5, \"maxSourcesPerPathPerMinute\": 8, \"maxEndpointsPerSwarm\": 10, \"maxBurstPerMinute\": 25, \"maxSourcesPerCategory\": 6 },\n  \"userAccessGuard\": { \"mode\": \"enforce\", \"protectedPaths\": [\"/account\", \"/settings\", \"/profile\", \"/billing\"], \"freshMinutes\": 10, \"allowEmailMethod\": false },\n  \"mobileCompromiseGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctDevicesPerHour\": 20, \"maxIndicatorsPerResponse\": 20, \"requirePhoneBiometricPasskey\": false, \"protectedPaths\": [\"/account\", \"/settings\", \"/profile\", \"/billing\"], \"freshMinutes\": 10 },\n  \"deepHlrGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxNumbersPerResponse\": 10 },\n  \"anonEyeGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctIpsPerHour\": 50, \"maxIpsPerResponse\": 20 },\n  \"flipperGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctBssidsPerHour\": 50, \"maxNetworksPerResponse\": 20 },\n  \"firewallSettingsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"freshMinutes\": 10 },\n  \"artexGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxFindingsPerResponse\": 20 },\n  \"militaryGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"criticalPaths\": [], \"compartments\": [], \"freshMinutes\": 10, \"breakGlassMinutes\": 15, \"maxClassifiedPerResponse\": 20 }\n}\n";
+const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60, \"emailCodes\": { \"enabled\": false, \"expiryMinutes\": 10, \"maxAttempts\": 5, \"resendCooldownSeconds\": 60, \"maxSendsPerHour\": 5, \"allowUserMethod\": false } },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 },\n  \"censysGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxServicesPerResponse\": 20 },\n  \"malwareGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"staticGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"scamGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"protectedBrands\": [] },\n  \"videoToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxCapturesPerResponse\": 20 },\n  \"whatsappGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"defenceToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxFindingsPerResponse\": 20 },\n  \"blackTraceGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctIdentitiesPerHour\": 20, \"maxIdentitiesPerResponse\": 10 },\n  \"agentSwarmGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"windowMinutes\": 5, \"maxSourcesPerPayload\": 5, \"maxIpsPerFingerprint\": 5, \"maxSourcesPerPathPerMinute\": 8, \"maxEndpointsPerSwarm\": 10, \"maxBurstPerMinute\": 25, \"maxSourcesPerCategory\": 6 },\n  \"userAccessGuard\": { \"mode\": \"enforce\", \"protectedPaths\": [\"/account\", \"/settings\", \"/profile\", \"/billing\"], \"freshMinutes\": 10, \"allowEmailMethod\": false },\n  \"mobileCompromiseGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctDevicesPerHour\": 20, \"maxIndicatorsPerResponse\": 20, \"requirePhoneBiometricPasskey\": false, \"protectedPaths\": [\"/account\", \"/settings\", \"/profile\", \"/billing\"], \"freshMinutes\": 10 },\n  \"deepHlrGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxNumbersPerResponse\": 10 },\n  \"anonEyeGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctIpsPerHour\": 50, \"maxIpsPerResponse\": 20 },\n  \"flipperGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctBssidsPerHour\": 50, \"maxNetworksPerResponse\": 20 },\n  \"firewallSettingsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"freshMinutes\": 10 },\n  \"artexGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxFindingsPerResponse\": 20 },\n  \"militaryGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"criticalPaths\": [], \"compartments\": [], \"freshMinutes\": 10, \"breakGlassMinutes\": 15, \"maxClassifiedPerResponse\": 20 },\n  \"eagleOsintGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctSeedsPerHour\": 20, \"maxIdentitiesPerResponse\": 10 }\n}\n";
 
 // Upgrade: blocked IPs are saved to disk, so a restart no longer frees attackers.
 function keepBlocks(shield: any, file: string) {
@@ -8144,6 +8144,214 @@ export class MilitaryCommandGuard {
   }
 }
 
+// ===== EAGLE OSINT GUARD: one-seed dossier / people-search defence =====
+// E4GL3OS1NT-style Termux OSINT kits take ONE seed — a username,
+// email, phone number, IP or photo — and fan out across social
+// profiles, breach/leak databases, people-search sites, reverse
+// image/face search and public records to build a dossier on a
+// person: linked accounts, family, workplace, home area, leaked
+// passwords. This layer defends your OWN site and users against
+// that: it blocks requests asking your app/proxy to run or relay
+// Eagle-style OSINT (tool commands/user-agents, one-seed dossier
+// building, multi-source identity aggregation, breach/stealer-log
+// lookups about someone else, social-graph mapping, face/reverse-
+// image identification, username/email existence sweeps), caps how
+// many distinct identity seeds one source can probe per hour
+// (hashes only, never the seeds themselves), and blocks dossier /
+// breach-record / personal-data-bundle exports in responses
+// (hash-only logging). It never runs, installs or improves any
+// OSINT tool, never looks anyone up, and copies no code or artwork
+// from the tool in the screenshot (GPL-3.0, its own project — this
+// is an original defensive layer). Checking YOUR OWN exposure
+// (own email breach check, privacy audit, data-broker opt-outs)
+// is defence and passes. Honest limit: pattern/correlation
+// defence-in-depth — private profiles, unique usernames, email
+// aliases, passkeys, breach alerts and broker opt-outs are the
+// backstops, because OSINT mostly feeds on what is already public.
+export type EagleOsintOptions = {
+  mode?: "enforce" | "monitor"; blockScore?: number;
+  allowPaths?: string[]; allowResponsePaths?: string[];
+  maxDistinctSeedsPerHour?: number; maxIdentitiesPerResponse?: number;
+};
+export function inspectEagleOsintPayload(text: string):
+  { score: number; reasons: string[] } {
+  let body = String(text || "").slice(0, 262_144).toLowerCase();
+  for (let i = 0; i < 2; i++) {
+    try { const d = decodeURIComponent(body.replace(/\+/g, " ")); if (d === body) break; body = d; }
+    catch { body = body.replace(/\+/g, " "); break; }
+  }
+  const reasons: string[] = []; let score = 0;
+  const hit = (pattern: RegExp, points: number, reason: string) => {
+    if (pattern.test(body)) { score += points; reasons.push(reason); }
+  };
+  hit(/\b(?:e4gl3os1nt|eagle[-\s]?osint|eagleosint)\b[^.\n]{0,120}\b(?:run|scan|search|lookup|track|trace|find|check|termux|python|install|clone|username|email|phone|target|victim|dossier|profile)\b/,
+    95, "Eagle OSINT (E4GL3OS1NT-style) tool command");
+  hit(/\b(?:e4gl3os1nt|eagle[-\s]?osint|eagleosint)\b/, 45,
+    "Eagle OSINT tool terminology");
+  hit(/\b(?:build|compile|generate|create|make|run)\b[^.\n]{0,60}\b(?:dossier|full\s+profile|identity\s+(?:report|profile)|background\s+(?:report|check))\b[^.\n]{0,80}\b(?:on|from|for|about)\b[^.\n]{0,50}\b(?:username|email|phone|person|target|victim|their|him|her|them)\b|\bdossier\b[^.\n]{0,60}\b(?:username|email|phone|target|victim|their)\b/,
+    95, "one-seed identity dossier building");
+  hit(/\b(?:aggregate|correlate|stitch|combine|collect|gather|scrape)\b[^.\n]{0,90}\b(?:social\s+(?:profiles?|accounts?|media)|breach(?:es)?|leaks?|dark\s*web|public\s+records?|people[-\s]?search)\b[^.\n]{0,70}\b(?:person|target|victim|their|username|email|phone)\b/,
+    90, "multi-source identity aggregation about a person");
+  hit(/\b(?:search|check|lookup|find|query|dump|buy|sell|trade)\b[^.\n]{0,70}\b(?:stealer\s+logs?|combo\s*lists?|breach\s+(?:database|dump|data)|leaked\s+(?:passwords?|credentials?|database)|dark\s*web\s+(?:leaks?|data|records?))\b[^.\n]{0,70}\b(?:their|victim|target|person|username|passwords?|credentials?)\b|\b(?:stealer\s+logs?|combo\s*lists?)\b[^.\n]{0,50}\b(?:for\s+sale|download|dump|fresh)\b/,
+    95, "breach / stealer-log / combo-list lookup or trade");
+  hit(/\b(?:find|get|lookup|trace|track|reveal)\b[^.\n]{0,60}\b(?:home\s+address|family|relatives|workplace|school|real\s+name|location|where\s+(?:he|she|they)\s+live\w*)\b[^.\n]{0,70}\b(?:from|of|for)\b[^.\n]{0,50}\b(?:username|email|phone|person|target|their|photo|ip)\b/,
+    95, "people-search: address/family/workplace from one seed");
+  hit(/\b(?:map|graph|list|find)\b[^.\n]{0,60}\b(?:friends|followers|family|connections|social\s+graph|contacts)\b[^.\n]{0,60}\b(?:of|for)\b[^.\n]{0,50}\b(?:target|victim|their|person|username|account)\b/,
+    90, "social-graph mapping of a person");
+  hit(/\b(?:reverse\s+image|face\s+(?:search|recognition|match\w*)|photo\s+search)\b[^.\n]{0,80}\b(?:identify|who\s+is|find\s+(?:their|the\s+person|identity|name|accounts?)|their\s+(?:name|identity|profiles?))\b/,
+    90, "reverse-image / face-search identification");
+  hit(/\b(?:check|test|scan)\b[^.\n]{0,60}\b(?:username|email|handle)\b[^.\n]{0,70}\b(?:exists?\s+(?:on|across)|across\s+(?:all\s+)?sites?|registered\s+on|which\s+sites?|every\s+(?:site|platform))\b|\bwhich\s+(?:sites?|platforms?|accounts?)\b[^.\n]{0,60}\b(?:email|username|phone)\b[^.\n]{0,40}\b(?:registered|exists?|used)\b/,
+    90, "username/email existence sweep across sites");
+  hit(/\btermux\b[^.\n]{0,80}\b(?:osint|eagle|dox\w*|people[-\s]?search|track\w*\s+(?:person|phone|username))\b[^.\n]{0,60}\b(?:install|run|clone|setup|tool|script)?\b/,
+    85, "Termux OSINT kit aimed at a person");
+  hit(/\b(?:dox{1,2}ing|dox\s+(?:drop|pack|bin)|publish\s+(?:their|his|her)\s+(?:address|phone|location|family))\b/,
+    95, "doxxing pattern");
+  // Checking your OWN exposure / privacy defence passes.
+  if (/\b(?:how\s+(?:do|to|can)|protect\w*|prevent\w*|defend\w*|defen[cs]e|stop|block|audit\s+(?:my|our|your\s+own)|my\s+own\s+(?:email|username|accounts?|privacy|exposure)|check\s+my\s+(?:own\s+)?(?:email|exposure)|breach\s+alerts?|data[-\s]?broker\s+opt[-\s]?outs?|private\s+profiles?|unique\s+usernames?|email\s+aliases)\b/.test(body) &&
+      !/\b(?:victim|their\s+(?:address|family|accounts?|identity)|target\s+person|dox|stealer|combo\s*list|dossier\s+on)\b/.test(body))
+    score = Math.min(score, 40);
+  return { score: Math.min(score, 100), reasons };
+}
+export function auditEagleOsintDefence(input: any):
+  { ok: boolean; score: number;
+    findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] } {
+  const text = (typeof input === "string" ? input : JSON.stringify(input ?? {}))
+    .toLowerCase().slice(0, 262_144);
+  const findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] = [];
+  const exposed = (pattern: RegExp, severity: "critical" | "high" | "medium", reason: string, fix: string) => {
+    if (pattern.test(text)) findings.push({ severity, reason, fix });
+  };
+  exposed(/personal\s+(?:email|phone|mobile|address)\s+(?:public|published|listed|on\s+(?:profile|website))|home\s+address\s+(?:public|published|listed)/,
+    "critical", "personal email/phone/home address publicly listed (OSINT seed)",
+    "Remove personal contact details; masked/relay number + email aliases only");
+  exposed(/same\s+username\s+(?:everywhere|on\s+all|across)|one\s+username\s+(?:for\s+)?(?:everything|all\s+accounts?)/,
+    "high", "same username everywhere (one seed links every account)",
+    "Unique usernames per site; never reuse your main handle on sensitive accounts");
+  exposed(/profiles?\s+(?:are\s+)?public|public\s+(?:social\s+)?profiles?|friends\s+list\s+public|followers\s+public/,
+    "high", "public profiles / friends list (social-graph mapping is easy)",
+    "Private profiles, friends list hidden, followers/following restricted");
+  exposed(/no\s+(?:breach\s+alerts?|leak\s+alerts?)|breach\s+alerts?\s+(?:off|disabled)|passwords?\s+reused|reuse\s+(?:the\s+same\s+)?password/,
+    "high", "no breach alerts / reused passwords (leak becomes takeover)",
+    "Breach alerts on, unique password per account, passkeys/2FA, rotate on any leak");
+  exposed(/photo\s+exif|exif\s+gps|gps\s+(?:in|on)\s+photos?|location\s+tags?\s+on|geotag\w*\s+(?:home|posts?)/,
+    "high", "photo EXIF/GPS or location tags reveal home area",
+    "Strip EXIF/GPS before posting, location tags off, no home/workplace geotags");
+  exposed(/data[-\s]?broker\s+(?:listings?|profiles?)\s+(?:active|live|listed)|people[-\s]?search\s+(?:listing|profile)\s+(?:active|live)/,
+    "medium", "data-broker / people-search listings active",
+    "Opt out of data brokers + people-search sites; recheck quarterly, they re-list");
+  exposed(/old\s+accounts?\s+(?:still\s+)?(?:open|active|forgotten)|forgotten\s+accounts?/,
+    "medium", "old/forgotten accounts still open (extra dossier surface)",
+    "Delete old accounts; each one is another profile, email and password to leak");
+  exposed(/(?:family|workplace|school|employer)\s+(?:public|listed|on\s+profile|named)/,
+    "medium", "family/workplace/school publicly named (people-search pivots)",
+    "Keep family, employer and school off public profiles; separate work/personal identities");
+  const missing = (present: RegExp, severity: "high" | "medium", reason: string, fix: string) => {
+    if (!present.test(text)) findings.push({ severity, reason, fix });
+  };
+  missing(/unique\s+usernames?/, "high", "no unique-username practice mentioned",
+    "Different username per site so one seed cannot link your accounts");
+  missing(/email\s+aliases|masked\s+email|relay\s+email/, "high",
+    "no email aliases mentioned", "Per-site email aliases; personal email never published");
+  missing(/private\s+profiles?/, "high", "no private profiles mentioned",
+    "Private profiles + hidden friends list on every social account");
+  missing(/passkeys?|two[-\s]?factor|2fa/, "high", "no passkeys/2FA mentioned",
+    "Passkeys or 2FA everywhere, so a leaked password alone cannot take over");
+  missing(/breach\s+alerts?/, "medium", "no breach alerts mentioned",
+    "Breach/leak alerts on your emails + fast password rotation when one fires");
+  missing(/data[-\s]?broker\s+opt[-\s]?outs?|opt[-\s]?out\s+of\s+(?:data\s+)?brokers?/, "medium",
+    "no data-broker opt-outs mentioned", "Opt out of brokers/people-search; recheck quarterly");
+  missing(/strip\s+(?:exif|metadata)|exif\s+(?:stripped|removed|off)/, "medium",
+    "no photo EXIF stripping mentioned", "Strip EXIF/GPS from photos before posting");
+  missing(/delete\s+old\s+accounts?|close\s+old\s+accounts?/, "medium",
+    "no old-account cleanup mentioned", "Delete dormant accounts and their stored personal data");
+  missing(/search\s+(?:my|your)\s+(?:own\s+)?(?:name|username|email)|self[-\s]?audit|own\s+exposure\s+(?:check|audit)/, "medium",
+    "no self-audit mentioned", "Search your own name/username/email like an attacker would; fix what shows");
+  const score = Math.min(100, findings.reduce((s, f) =>
+    s + (f.severity === "critical" ? 30 : f.severity === "high" ? 18 : 8), 0));
+  return { ok: !findings.some((f) => f.severity !== "medium"), score, findings };
+}
+export class EagleOsintGuard {
+  private options: EagleOsintOptions; private alert: Alert;
+  private counts = { allowed: 0, denied: 0, responseBlocked: 0 };
+  private seeds = new Map<string, Map<string, number>>();
+  constructor(options: EagleOsintOptions = {},
+    alert: Alert = (m) => console.warn("[eagle-osint]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts }; }
+  private allowedPath(path: string, prefixes?: string[]): boolean {
+    return (prefixes ?? []).some((prefix) => path.startsWith(normalizePath(prefix)));
+  }
+  decide(input: { ip?: string; path?: string; query?: string;
+      bodyText?: string; headers?: Record<string, any>; now?: number }):
+    { allow: boolean; status?: number; score: number; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowPaths)) {
+      this.counts.allowed++;
+      return { allow: true, score: 0, reasons: [] };
+    }
+    const ua = String(input.headers?.["user-agent"] ?? "");
+    const text = [input.query ?? "", input.bodyText ?? "", ua].join("\n");
+    const attack = inspectEagleOsintPayload(text);
+    const reasons = [...attack.reasons]; let score = attack.score;
+    if (/\b(?:e4gl3os1nt|eagle[-\s]?osint|eagleosint)\b/i.test(ua)) {
+      score = Math.max(score, 90); reasons.push("Eagle OSINT tool user-agent");
+    }
+    // Distinct identity-seed probing cap (hashes only): fanning one
+    // source across many usernames/emails/phones in an OSINT context
+    // is dossier building, not browsing. Normal contact forms with
+    // an email or two are nowhere near the cap and lack the context.
+    const now = input.now ?? Date.now();
+    if (/\b(?:osint|eagle|dossier|people[-\s]?search|lookup|trace|track|breach|leak|profile\s+search|username\s+(?:search|check))\b/i.test(text)) {
+      const found = new Set<string>();
+      for (const m of text.toLowerCase().matchAll(
+          /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}|@[a-z0-9_]{3,30}\b|\+?\d[\d\s-]{7,}\d/g))
+        found.add(createHash("sha256").update(m[0].replace(/[\s-]/g, ""))
+          .digest("hex").slice(0, 16));
+      if (found.size) {
+        const source = input.ip ?? "?";
+        const seen = this.seeds.get(source) ?? new Map<string, number>();
+        for (const [id, ts] of seen) if (now - ts > 3_600_000) seen.delete(id);
+        for (const id of found) seen.set(id, now);
+        this.seeds.set(source, seen);
+        if (seen.size > (this.options.maxDistinctSeedsPerHour ?? 20)) {
+          score = Math.max(score, 90);
+          reasons.push(`Eagle OSINT identity-seed probing cap (${seen.size}/hour)`);
+        }
+      }
+    }
+    const blockScore = this.options.blockScore ?? 55;
+    if (score < blockScore) {
+      this.counts.allowed++; return { allow: true, score, reasons };
+    }
+    this.counts.denied++;
+    this.alert(`EAGLE OSINT GUARD blocked ${path} from ${input.ip ?? "?"} (score ${score}): ${reasons.join("; ")}`);
+    return { allow: this.options.mode === "monitor", status: 403, score, reasons };
+  }
+  decideResponse(input: { path?: string; bodyText: string }):
+    { block: boolean; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowResponsePaths)) return { block: false, reasons: [] };
+    const reasons: string[] = []; const body = input.bodyText;
+    if (/\b(?:dossier|identity\s+(?:report|profile)|people[-\s]?search\s+(?:results?|report)|osint\s+(?:report|results?|dossier))\b[^.\n]{0,120}\b(?:export|dump|all\s+records|full\s+(?:report|profile)|linked\s+accounts?)\b/i.test(body))
+      reasons.push("identity dossier / OSINT report export in response");
+    if (/\b(?:stealer\s+logs?|combo\s*lists?|breach\s+(?:dump|database|records?))\b[^.\n]{0,100}\b(?:export|dump|download|records?|passwords?)\b/i.test(body))
+      reasons.push("breach/stealer-log records in response");
+    const identities = (body.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|\+?\d[\d\s-]{7,}\d/g) ?? []).length;
+    if (identities > (this.options.maxIdentitiesPerResponse ?? 10) &&
+        /\b(?:dossier|osint|profile|linked\s+accounts?|people[-\s]?search|breach|leak)\b/i.test(body))
+      reasons.push(`bulk personal-identity bundle in response (${identities})`);
+    const attack = inspectEagleOsintPayload(body);
+    if (attack.score >= 90)
+      reasons.push("Eagle OSINT pattern in response: " + attack.reasons.slice(0, 3).join("; "));
+    if (!reasons.length) return { block: false, reasons };
+    this.counts.responseBlocked++;
+    const hash = createHash("sha256").update(body).digest("hex").slice(0, 12);
+    this.alert(`EAGLE OSINT GUARD response ${this.options.mode === "monitor" ? "(monitor) would block" : "blocked"} ${path}: ${reasons.join("; ")} (body sha256:${hash})`);
+    return { block: this.options.mode !== "monitor", reasons };
+  }
+}
+
 
 export const HARDENING_ROADMAP = [
   "CDN/host volumetric DDoS absorption in front of this proxy (no single server absorbs a flood).",
@@ -8177,6 +8385,7 @@ export const HARDENING_ROADMAP = [
   "Mobile compromise (MVT-style): automatic OS/app updates, Lockdown Mode/advanced protection if at risk, regular reboots, remove unknown profiles/MDM/apps, no jailbreak/root/sideloading, encrypted backups, strong passcode + phone biometric passkeys (double layer phone-only for sensitive areas), forensic reports/device IDs encrypted + least-privilege.",
   "ARTEX / autonomous AI-hacking defence: tool allowlists + human approval for dangerous tools, per-agent signed identity + scoped tokens, sandboxing, egress allowlist, rate/cost/concurrency caps, prompt-injection testing, signed agent audit log, owner kill switch auto-engaging on swarm — merged across AI Defence, Agent Swarm (Recon/Credential/Action), Exploit and Secret/Shell layers.",
   "Military-style command defence: two-person rule (commander + different approver) with fresh signed orders for critical actions, need-to-know compartments with signed clearance, break-glass with written reason + minutes-long expiry + single-use nonce + owner alert, hash-chained audit shipped to WORM storage, GREEN/AMBER/RED/LOCKDOWN posture from denial rate, drills and access reviews. Style only — not a military certification.",
+  "Eagle OSINT (one-seed dossier) defence: unique usernames per site, per-site email aliases, private profiles + hidden friends list, passkeys/2FA, breach alerts + fast rotation, data-broker/people-search opt-outs rechecked quarterly, strip photo EXIF/GPS, delete old accounts, masked/relay numbers, search your own name/username/email like an attacker would and fix what shows.",
   "Deep-HLR phone OSINT defence: personal number private + masked/relay numbers, carrier PIN + port/SIM freeze, passkeys over SMS, discoverability-by-number off, data-broker opt-outs, HLR/number lookups authenticated + rate-limited with generic enumeration-safe responses.",
 ];
 
@@ -9183,7 +9392,7 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
     "gpsDevice", "offline", "blockFile", "logFile", "firewall", "captcha",
     "allowWebSockets", "maxUploadBytes", "honeytokens", "allowedMethods", "aaa", "imageGuard",
     "vpn", "dropbox", "aiDefence", "killSwitch", "legacyGuard", "ddosGuard",
-    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard", "subdomainGuard", "censysGuard", "malwareGuard", "staticGuard", "scamGuard", "videoToolsGuard", "whatsappGuard", "defenceToolsGuard", "blackTraceGuard", "agentSwarmGuard", "userAccessGuard", "mobileCompromiseGuard", "deepHlrGuard", "anonEyeGuard", "flipperGuard", "firewallSettingsGuard", "artexGuard", "militaryGuard"]);
+    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard", "subdomainGuard", "censysGuard", "malwareGuard", "staticGuard", "scamGuard", "videoToolsGuard", "whatsappGuard", "defenceToolsGuard", "blackTraceGuard", "agentSwarmGuard", "userAccessGuard", "mobileCompromiseGuard", "deepHlrGuard", "anonEyeGuard", "flipperGuard", "firewallSettingsGuard", "artexGuard", "militaryGuard", "eagleOsintGuard"]);
   for (const key of Object.keys(config ?? {})) {
     if (!known.has(key) && !key.startsWith("_")) warnings.push("unknown config key: " + key);
   }
@@ -9632,7 +9841,7 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
       errors.push(`anonEyeGuard.${field} must be between 1 and ${max}`);
     }
   }
-  for (const guardName of ["flipperGuard", "firewallSettingsGuard", "artexGuard", "militaryGuard"] as const) {
+  for (const guardName of ["flipperGuard", "firewallSettingsGuard", "artexGuard", "militaryGuard", "eagleOsintGuard"] as const) {
     if (config?.[guardName]?.mode === "off") {
       errors.push(`${guardName} cannot be switched off — use monitor mode to watch first`);
     }
@@ -9656,6 +9865,13 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
     const value = config?.artexGuard?.[field];
     if (value !== undefined && !(value >= 1 && value <= max)) {
       errors.push(`artexGuard.${field} must be between 1 and ${max}`);
+    }
+  }
+  for (const [field, max] of [["maxDistinctSeedsPerHour", 10000],
+      ["maxIdentitiesPerResponse", 1000]] as const) {
+    const value = config?.eagleOsintGuard?.[field];
+    if (value !== undefined && !(value >= 1 && value <= max)) {
+      errors.push(`eagleOsintGuard.${field} must be between 1 and ${max}`);
     }
   }
   for (const [field, max] of [["freshMinutes", 60], ["breakGlassMinutes", 60],
@@ -9776,6 +9992,7 @@ export function startBot(config: any) {
   const firewallSettingsGuard = new FirewallSettingsGuard(config.firewallSettingsGuard ?? {}, (m) => d.cmd.record(m));
   const artexGuard = new ArtexGuard(config.artexGuard ?? {}, (m) => d.cmd.record(m));
   const militaryGuard = new MilitaryCommandGuard(config.militaryGuard ?? {}, (m) => d.cmd.record(m));
+  const eagleOsintGuard = new EagleOsintGuard(config.eagleOsintGuard ?? {}, (m) => d.cmd.record(m));
   const handle = (req: any, res: any) => {
     req.ip = String(req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
     const l1 = firewall.layer1({ ip: req.ip, method: req.method, url: req.url,
@@ -9899,6 +10116,13 @@ export function startBot(config: any) {
       d.cmd.shield.agent.addScore(req.ip, 70, militaryEarly.reasons.join("; "));
       res.statusCode = militaryEarly.status ?? 403;
       return res.end("Blocked by military command guard");
+    }
+    const eagleEarly = eagleOsintGuard.decide({ ip: req.ip, path: earlyPath,
+      query: String(req.url || "").split("?")[1] ?? "", headers: req.headers });
+    if (!eagleEarly.allow) {
+      d.cmd.shield.agent.addScore(req.ip, 70, eagleEarly.reasons.join("; "));
+      res.statusCode = eagleEarly.status ?? 403;
+      return res.end("Blocked by Eagle OSINT guard");
     }
     const osintEarly = osintPrivacyGuard.decide({ ip: req.ip, path: earlyPath,
       query: String(req.url || "").split("?")[1] ?? "", headers: req.headers });
@@ -10286,6 +10510,15 @@ export function startBot(config: any) {
           res.statusCode = militaryBody.status ?? 403;
           return res.end("Blocked by military command guard");
         }
+        const eagleBody = eagleOsintGuard.decide({ ip: req.ip, path,
+          query: rawUrl.split("?")[1] ?? "", headers: req.headers,
+          bodyText: inspectionBody.toString("utf8") });
+        if (!eagleBody.allow) {
+          d.cmd.shield.agent.addScore(req.ip, Math.min(eagleBody.score, 80),
+            eagleBody.reasons.join("; ") || "Eagle OSINT guard");
+          res.statusCode = eagleBody.status ?? 403;
+          return res.end("Blocked by Eagle OSINT guard");
+        }
         const osintBody = osintPrivacyGuard.decide({ ip: req.ip, path,
           query: rawUrl.split("?")[1] ?? "", headers: req.headers,
           bodyText: inspectionBody.toString("utf8") });
@@ -10655,7 +10888,11 @@ export function startBot(config: any) {
               ? militaryGuard.decideResponse({ path,
                   bodyText: decodedHeld.body.toString("utf8") })
               : { block: false, reasons: [] as string[] };
-            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block || blackTraceVerdict.block || agentSwarmVerdict.block || mobileVerdict.block || deepHlrVerdict.block || anonEyeVerdict.block || flipperVerdict.block || fwVerdict.block || artexVerdict.block || militaryVerdict.block) {
+            const eagleVerdict = decodedHeld.ok && decodedHeld.body
+              ? eagleOsintGuard.decideResponse({ path,
+                  bodyText: decodedHeld.body.toString("utf8") })
+              : { block: false, reasons: [] as string[] };
+            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block || blackTraceVerdict.block || agentSwarmVerdict.block || mobileVerdict.block || deepHlrVerdict.block || anonEyeVerdict.block || flipperVerdict.block || fwVerdict.block || artexVerdict.block || militaryVerdict.block || eagleVerdict.block) {
               r.destroy();
               if (!res.headersSent) {
                 res.writeHead(502, { "content-type": "text/plain",
@@ -10727,7 +10964,9 @@ export function startBot(config: any) {
             bodyText: decodedHeld.body.toString("utf8") });
           const militaryVerdict = militaryGuard.decideResponse({ path,
             bodyText: decodedHeld.body.toString("utf8") });
-          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block || blackTraceVerdict.block || agentSwarmVerdict.block || mobileVerdict.block || deepHlrVerdict.block || anonEyeVerdict.block || flipperVerdict.block || fwVerdict.block || artexVerdict.block || militaryVerdict.block) {
+          const eagleVerdict = eagleOsintGuard.decideResponse({ path,
+            bodyText: decodedHeld.body.toString("utf8") });
+          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block || blackTraceVerdict.block || agentSwarmVerdict.block || mobileVerdict.block || deepHlrVerdict.block || anonEyeVerdict.block || flipperVerdict.block || fwVerdict.block || artexVerdict.block || militaryVerdict.block || eagleVerdict.block) {
             res.writeHead(502, { "content-type": "text/plain",
               "cache-control": "no-store" });
             res.end("Bad gateway");
@@ -10768,7 +11007,9 @@ export function startBot(config: any) {
       host: req.headers.host, headers: req.headers, rawHeaders: req.rawHeaders });
     if (!l1.allow) return reject(l1.status ?? 403, "Forbidden");
     const wsPath = normalizePath(String(req.url || "/").split("?")[0]);
-    if (!militaryGuard.decide({ ip, path: wsPath, method: "GET",
+    if (!eagleOsintGuard.decide({ ip, path: wsPath,
+          query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
+        !militaryGuard.decide({ ip, path: wsPath, method: "GET",
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
         !artexGuard.decide({ ip, path: wsPath,
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
@@ -10854,7 +11095,7 @@ export function startBot(config: any) {
   });
   server.listen(config.port, () => console.log("Defence bot listening on port " + config.port));
   return { server, saveBlocks, firewall, aaaGuard, vpnGuard, dropboxGuard, aiGuard,
-    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard, subdomainGuard, censysGuard, malwareGuard, staticGuard, scamGuard, videoToolsGuard, whatsappGuard, defenceToolsGuard, blackTraceGuard, agentSwarmGuard, userAccessGuard, mobileCompromiseGuard, deepHlrGuard, anonEyeGuard, flipperGuard, firewallSettingsGuard, artexGuard, militaryGuard,
+    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard, subdomainGuard, censysGuard, malwareGuard, staticGuard, scamGuard, videoToolsGuard, whatsappGuard, defenceToolsGuard, blackTraceGuard, agentSwarmGuard, userAccessGuard, mobileCompromiseGuard, deepHlrGuard, anonEyeGuard, flipperGuard, firewallSettingsGuard, artexGuard, militaryGuard, eagleOsintGuard,
     imageGuard: firewall.imageGuard, ...d };
 }
 
@@ -11376,6 +11617,26 @@ if (process.argv[1]?.endsWith("defence-bot.ts")) {
         if (!result.ok) process.exitCode = 1;
       } catch (e: any) {
         console.log(`Could not audit military-style command defence (${e.message})`);
+        process.exitCode = 2;
+      }
+    }
+  } else if (process.argv.includes("--audit-eagle-osint")) {
+    const file = process.argv[process.argv.indexOf("--audit-eagle-osint") + 1];
+    if (!file) {
+      console.log("Usage: defence-bot.ts --audit-eagle-osint <settings.txt|json>");
+      process.exitCode = 2;
+    } else {
+      try {
+        const result = auditEagleOsintDefence(readFileSync(file, "utf8"));
+        console.log(`Eagle OSINT one-seed dossier risk score ${result.score}/100`);
+        for (const finding of result.findings) {
+          console.log(`${finding.severity.toUpperCase()} ${finding.reason} — ${finding.fix}`);
+        }
+        console.log(result.ok ? "No critical/high Eagle OSINT exposure found"
+          : "Eagle OSINT exposure found — fix the items above, then re-audit");
+        if (!result.ok) process.exitCode = 1;
+      } catch (e: any) {
+        console.log(`Could not audit Eagle OSINT defence (${e.message})`);
         process.exitCode = 2;
       }
     }
