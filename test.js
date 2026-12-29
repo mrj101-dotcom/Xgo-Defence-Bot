@@ -254,4 +254,144 @@ await ok("proxy host/header/persistence-MFA/payload hardening", async () => {
   } finally { bot.stop(); bot.server.close(); target.close(); }
 });
 
+
+// Dark-web credential-attack pack
+await ok("CIDR trusted and blocked networks", () => {
+  assert.equal(m.ipInCidr("203.0.113.9", "203.0.113.0/24"), true);
+  assert.equal(m.ipInCidr("203.0.114.9", "203.0.113.0/24"), false);
+  assert.equal(m.ipInCidr("2001:db8:1:2::5", "2001:db8:1:2::/64"), true);
+  assert.equal(m.ipInCidr("::ffff:203.0.113.9", "203.0.113.0/24"), true);
+  const d = new m.Defender(() => {});
+  d.trustedNetworks = ["203.0.113.0/24"];
+  d.blockedNetworks = ["198.51.100.0/24"];
+  assert.equal(d.allow("203.0.113.9", "/.env"), true);
+  assert.equal(d.allow("198.51.100.9", "/home"), false);
+});
+await ok("credential guard uses account, pair, subnet and fingerprint buckets", () => {
+  const alerts = [];
+  const g = new m.CredentialGuard((msg) => alerts.push(msg),
+    { limits: { login: { ip: 100, subnet: 100, fingerprint: 3, account: 4, pair: 2 } } });
+  const base = { kind: "login", account: "victim@example.com", fingerprint: "fp1", now: 1000 };
+  assert.equal(g.check({ ...base, ip: "203.0.113.1" }).allow, true);
+  assert.equal(g.check({ ...base, ip: "203.0.113.2", now: 1001 }).allow, true);
+  const slowed = g.check({ ...base, ip: "203.0.113.3", now: 1002 });
+  assert.equal(slowed.allow, false);
+  assert.ok(slowed.retryAfterSeconds > 0);
+  assert.ok(slowed.reasons.join(" ").includes("pair"));
+  assert.ok(alerts.join(" ").includes("account hash"));
+  assert.ok(!alerts.join(" ").includes("victim@example.com"));
+});
+await ok("credential failures slow distributed guesses and success alerts", () => {
+  const alerts = [];
+  const g = new m.CredentialGuard((msg) => alerts.push(msg));
+  for (let i = 1; i <= 5; i++) {
+    g.recordResult({ kind: "login", ip: `198.51.100.${i}`, account: "victim@example.com",
+      fingerprint: "fp" + i, success: false, now: 1000 + i });
+  }
+  const next = g.check({ kind: "login", ip: "198.51.100.99", account: "victim@example.com",
+    fingerprint: "new", now: 2000 });
+  assert.equal(next.allow, false);
+  g.recordResult({ kind: "login", ip: "203.0.113.1", account: "victim@example.com",
+    success: true, now: 3000 });
+  assert.ok(alerts.some((a) => a.includes("succeeded") && a.includes("account hash")));
+});
+await ok("credential field parsing and password policy", () => {
+  const fields = m.parseCredentialFields(JSON.stringify({
+    user: { email: "Person@Example.com" }, new_password: "correct horse battery staple",
+    password_confirmation: "correct horse battery staple",
+  }), "application/json");
+  assert.equal(fields.account, "Person@Example.com");
+  assert.deepEqual(fields.passwords, ["correct horse battery staple"]);
+  assert.ok(m.passwordPolicyIssues("short", {}).length > 0);
+  assert.ok(m.passwordPolicyIssues("person-password-123", { account: "person@example.com" })
+    .join(" ").includes("account"));
+  assert.deepEqual(m.passwordPolicyIssues("correct horse battery staple", {}), []);
+});
+await ok("cross-site state-change guard", () => {
+  const base = { method: "POST", path: "/settings", host: "example.com" };
+  assert.equal(m.crossSiteDecision({ ...base, headers: { origin: "https://evil.example", cookie: "session=x" } }).allow, false);
+  assert.equal(m.crossSiteDecision({ ...base, headers: { origin: "https://example.com", cookie: "session=x" } }).allow, true);
+  assert.equal(m.crossSiteDecision({ ...base, headers: { "sec-fetch-site": "cross-site", cookie: "session=x" } }).allow, false);
+  assert.equal(m.crossSiteDecision({ ...base, path: "/webhooks/payment",
+    headers: { origin: "https://payments.example" } }).allow, true);
+  assert.equal(m.crossSiteDecision({ ...base, headers: { authorization: "Bearer throwaway" } }).allow, true);
+});
+await ok("cookie hardening adds missing protections only", () => {
+  assert.equal(m.hardenSetCookie("session=abc; Path=/", true),
+    "session=abc; Path=/; SameSite=Lax; Secure; HttpOnly");
+  assert.equal(m.hardenSetCookie("theme=dark; SameSite=Strict", false),
+    "theme=dark; SameSite=Strict");
+  assert.ok(m.hardenSetCookie("embed=1; SameSite=None", false).includes("Secure"));
+});
+await ok("payload inspection catches XXE, prototype pollution, GraphQL batching, unsigned JWT", () => {
+  assert.ok(m.inspectPayload('<!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]>').score >= 55);
+  assert.ok(m.inspectPayload('{"__proto__":{"admin":true}}').score >= 55);
+  const batch = JSON.stringify(Array.from({ length: 12 }, () => ({ query: "{ me { id } }" })));
+  assert.ok(m.inspectPayload(batch).reasons.join(" ").includes("GraphQL"));
+  assert.ok(m.inspectPayload('{"alg":"none"}').score >= 55);
+});
+await ok("leaked-password status uses padding and reports unknown offline", async () => {
+  const hash = createHash("sha1").update("hunter2").digest("hex").toUpperCase();
+  let padding;
+  const s = new m.Shield(() => {}, async (url, opts) => {
+    padding = opts.headers["Add-Padding"];
+    return { ok: true, text: async () => hash.slice(5) + ":0\n" + "A".repeat(35) + ":3" };
+  });
+  assert.equal(await s.leakedPasswordStatus("hunter2"), "clean");
+  assert.equal(padding, "true");
+  const offline = new m.Shield(() => {}, async () => { throw new Error("offline"); });
+  assert.equal(await offline.leakedPasswordStatus("anything"), "unknown");
+});
+await ok("proxy credential velocity, cross-site, cookie and reset-password hardening", async () => {
+  const target = createServer((req, res) => {
+    if (req.url === "/login") { res.writeHead(401); return res.end("no"); }
+    res.writeHead(200, { "content-type": "text/plain", "set-cookie": "session=abc; Path=/",
+      connection: "x-remove-me", "x-remove-me": "secret" });
+    res.end("site:" + req.url);
+  });
+  await new Promise((r) => target.listen(0, "127.0.0.1", r));
+  const hash = createHash("sha1").update("leaked-password-long").digest("hex").toUpperCase();
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => String(url).includes("pwnedpasswords")
+    ? { ok: true, text: async () => hash.slice(5) + ":9" }
+    : String(url).includes("torproject") ? { ok: true, text: async () => "" }
+    : realFetch(url, opts);
+  const bot = m.startBot({ port: 0, target: `http://127.0.0.1:${target.address().port}`,
+    mfaPaths: ["/admin"], allowedHosts: ["good.example"],
+    credentialGuard: { limits: { login: { ip: 2, subnet: 10, fingerprint: 10, account: 10, pair: 10 } } },
+    logFile: join(tmp, "bot3.log"), blockFile: join(tmp, "blocks3.json"), trustedIps: [] });
+  await new Promise((r) => bot.server.once("listening", r));
+  const port = bot.server.address().port;
+  const raw = (path, { method = "GET", headers = {}, body } = {}) => new Promise((resolve, reject) => {
+    const req = httpRequest({ hostname: "127.0.0.1", port, path, method,
+      headers: { host: "good.example", "user-agent": "Mozilla/5.0", ...headers } }, (res) => {
+      let text = ""; res.on("data", (c) => text += c);
+      res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, text }));
+    });
+    req.on("error", reject);
+    if (body) req.end(body); else req.end();
+  });
+  try {
+    const hello = await raw("/hello");
+    assert.ok(hello.headers["set-cookie"][0].includes("SameSite=Lax"));
+    assert.ok(hello.headers["set-cookie"][0].includes("HttpOnly"));
+    assert.equal(hello.headers["x-remove-me"], undefined);
+    assert.equal((await raw("/settings", { method: "POST",
+      headers: { origin: "https://evil.example", cookie: "session=abc" }, body: "{}" })).status, 403);
+    assert.equal((await raw("/settings", { method: "POST",
+      headers: { origin: "http://good.example", cookie: "session=abc" }, body: "{}" })).status, 200);
+    const loginBody = JSON.stringify({ email: "victim@example.com", password: "wrong-password" });
+    const loginHeaders = { "content-type": "application/json" };
+    assert.equal((await raw("/login", { method: "POST", headers: loginHeaders, body: loginBody })).status, 401);
+    assert.equal((await raw("/login", { method: "POST", headers: loginHeaders, body: loginBody })).status, 401);
+    const slowed = await raw("/login", { method: "POST", headers: loginHeaders, body: loginBody });
+    assert.equal(slowed.status, 429);
+    assert.ok(Number(slowed.headers["retry-after"]) > 0);
+    assert.equal((await raw("/password/reset", { method: "POST", headers: loginHeaders,
+      body: JSON.stringify({ email: "victim@example.com", newPassword: "short" }) })).status, 400);
+    assert.equal((await raw("/password/reset", { method: "POST", headers: loginHeaders,
+      body: JSON.stringify({ email: "victim@example.com", newPassword: "leaked-password-long" }) })).status, 400);
+  } finally { bot.stop(); bot.server.close(); target.close(); globalThis.fetch = realFetch; }
+});
+
 console.log(`\n${passed} passed, 0 failed`);

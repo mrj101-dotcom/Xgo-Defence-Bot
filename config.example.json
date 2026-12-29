@@ -4,10 +4,32 @@
   "key": "key.pem",
   "cert": "cert.pem",
   "trustedIps": [],
+  "trustedNetworks": [],
+  "blockedNetworks": [],
   "watchFiles": [],
   "watchDirectories": [],
-  "mfaPaths": ["/admin", "/api/admin"],
-  "allowedHosts": ["example.com", "www.example.com"],
+  "mfaPaths": [
+    "/admin",
+    "/api/admin"
+  ],
+  "allowedHosts": [
+    "example.com",
+    "www.example.com"
+  ],
+  "trustedOrigins": [],
+  "crossSiteGuard": true,
+  "cookieHardening": true,
+  "minPasswordLength": 12,
+  "leakedPasswordFailClosed": false,
+  "bindMfaToIp": false,
   "persistenceMfa": true,
-  "agentGuard": { "mode": "enforce", "slowScore": 50, "blockScore": 80, "slowMinutes": 5 }
+  "agentGuard": {
+    "mode": "enforce",
+    "slowScore": 50,
+    "blockScore": 80,
+    "slowMinutes": 5
+  },
+  "credentialGuard": {
+    "mode": "enforce"
+  }
 }

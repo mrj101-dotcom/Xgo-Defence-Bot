@@ -1,7 +1,7 @@
-# Xgo Defence Bot v1000.0
+# Xgo Decepticon Defence Bot v1000.0
 
 A defensive protective proxy that stands in front of **your own** website,
-built to stop autonomous probing agents (the kind that enumerate your site,
+built to slow autonomous probing agents and breached-password (credential-stuffing) attacks (the kind that enumerate your site,
 walk record IDs, harvest errors, then try to stay inside by creating API
 keys, webhooks or admin users):
 
@@ -14,12 +14,28 @@ keys, webhooks or admin users):
   or subnet. Score 50+ slows the source (429), 80+ blocks it (escalating
   1h → 24h, saved to disk); keeping probing through a slow-down escalates to
   a block. Five sources acted on at once raises a swarm → RED lockdown.
+- **Credential Guard** — sliding-window velocity limits for login, sign-up,
+  password reset/change and checkout, bucketed independently by IP, subnet,
+  browser fingerprint, hashed account and account+subnet pair, so IP rotation
+  does not reset the count. Limits return 429 + `Retry-After` instead of
+  hard-locking the account (attackers cannot lock the owner out); a success
+  after repeated failures alerts. Account identifiers are stored/logged only
+  as short SHA-256 hashes.
+- **Password screening** — sign-up, reset and password-change bodies are
+  checked for minimum length (12 by default), common passwords, account/site
+  context words and repeated/sequential patterns, plus the leaked-password
+  check below. Passwords are never logged.
+- **Cross-site + cookie hardening** — state-changing requests with a foreign
+  `Origin`/`Sec-Fetch-Site` are blocked (session-riding/CSRF), webhooks and
+  callbacks exempt; missing `SameSite`/`Secure`/`HttpOnly` are added to
+  session-like cookies; hop-by-hop headers are stripped both ways.
 - **Persistence MFA** — creating API keys, tokens, webhooks, SSH keys, roles,
   users, backups, plugins etc. requires a fresh authenticator-app (TOTP)
   cookie first, so a stolen session alone cannot plant a back door.
 - **Payload inspection** — small bodies on sensitive/write routes are checked
-  for SSRF callbacks, injection patterns, executable uploads and privilege
-  fields before they reach your site. Bodies are never logged.
+  for SSRF callbacks, injection patterns, XXE, prototype-pollution keys,
+  unsigned JWTs, GraphQL batching/introspection, executable uploads and
+  privilege fields before they reach your site. Bodies are never logged.
 - **Proxy hardening** — Host allowlist, absolute-URL rejection, spoofable
   forwarding/override headers stripped, TRACE/CONNECT refused, slow-loris
   timeouts, security headers, no-store on sensitive responses, server
@@ -48,10 +64,18 @@ node --experimental-strip-types defence-bot.ts --mfa-setup  # prints your MFA se
 2. Set secrets as environment variables — never in code or Git:
    `LOG_KEY` and `MFA_SECRET`, each 32+ characters.
 3. `npm start` — then test on staging before real traffic.
-4. `npm test` — 35 test groups, including live proxy + MFA + Agent Guard tests.
+4. `npm test` — 44 test groups, including live proxy + MFA + Agent Guard +
+   Credential Guard + cross-site/cookie tests.
 
-Optional config: `adminNetwork` (admin only from your VPN range, e.g.
-`"10.8.0."`), `allowedHosts` (your real hostnames — set this), `persistenceMfa`
+Optional config: `adminNetwork` (admin only from your VPN range, CIDR
+`"10.8.0.0/24"` or prefix `"10.8.0."`), `trustedNetworks`/`blockedNetworks`
+(CIDR ranges, IPv4/IPv6, blocked wins), `allowedHosts` (your real hostnames —
+set this), `trustedOrigins`, `crossSiteGuard` (default `true`),
+`crossSiteExemptPaths`, `cookieHardening` (default `true`),
+`minPasswordLength` (default `12`), `leakedPasswordFailClosed` (default
+`false`), `bindMfaToIp` (default `false`), `credentialGuard`
+(`mode`: `"enforce"` or `"monitor"`), `contentSecurityPolicy` (optional;
+none imposed by default), `persistenceMfa`
 (default `true`; set `false` only if your API clients cannot do MFA),
 `agentGuard` (`mode`: `"enforce"` or `"monitor"` to watch scores first,
 `slowScore`, `blockScore`, `slowMinutes`), `watchDirectories` (folders such
@@ -78,7 +102,21 @@ signed log, then switch to `"enforce"` and allowlist your own IP first.
 - Behind a CDN/proxy, client-IP handling must be configured correctly or
   bans can hit the proxy. `x-forwarded-for` is set for your site to read.
 - Leaked-password (Have I Been Pwned k-anonymity: only 5 hash characters
-  are sent) and Tor exit-list checks need internet and fail open offline.
+  are sent, with padded responses) and Tor exit-list checks need internet
+  and fail open offline by default; `leakedPasswordFailClosed: true` pauses
+  password-setting (503) when the leaked check is unavailable.
+- Breaking-change notes: new passwords need 12+ characters by default; the
+  cross-site guard may block legitimate cross-origin browser posts unless
+  `trustedOrigins`/exempt paths are set; credential velocity limits may slow
+  shared NATs (trusted networks still keep account/pair limits); cookie
+  hardening may affect session-named cookies your JavaScript reads; auth
+  bodies over 256 KB are rejected (413).
+- No proxy can stop credential reuse if the app accepts breached passwords
+  without MFA, or if a session/device is already compromised. TOTP is not
+  phishing-resistant — passkeys/WebAuthn in the protected app are stronger.
+- Name note: “Decepticon” needs a trademark check before commercial sale and
+  may need renaming. Original Xgo code/artwork, no copied logo, and no
+  affiliation with any film, toy or red-team project of a similar name.
 - Quantum-ready key exchange needs Node built with OpenSSL 3.5+;
   unsupported visitors still connect the classical way.
 - `config.json`, `*.pem`, `staff1.conf`, logs and block lists are
