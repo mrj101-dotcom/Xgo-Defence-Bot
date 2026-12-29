@@ -44,7 +44,14 @@
   "imageGuard": {
     "mode": "enforce",
     "strictMetadata": false,
-    "allowedFormats": ["png", "jpeg", "gif", "webp", "bmp", "svg"],
+    "allowedFormats": [
+      "png",
+      "jpeg",
+      "gif",
+      "webp",
+      "bmp",
+      "svg"
+    ],
     "maxPixels": 40000000,
     "maxDimension": 16384,
     "maxInspectBytes": 10485760,
@@ -58,5 +65,51 @@
       "/settings"
     ],
     "roleRules": []
+  },
+  "vpn": {
+    "mode": "enforce",
+    "networks": [
+      "10.8.0.0/24"
+    ],
+    "peers": [
+      {
+        "name": "staff1",
+        "ip": "10.8.0.2",
+        "expiresAt": "2027-12-31T00:00:00Z",
+        "allowedPathPrefixes": [
+          "/admin",
+          "/api/admin"
+        ]
+      }
+    ],
+    "requireForPersistence": true,
+    "requireDeviceAssertion": false
+  },
+  "dropbox": {
+    "mode": "enforce",
+    "webhookPaths": [
+      "/dropbox/webhook"
+    ],
+    "blockSensitivePublicLinks": true
+  },
+  "aiDefence": {
+    "mode": "enforce",
+    "maxRequestsPerMinute": 30,
+    "maxPromptChars": 32000
+  },
+  "killSwitch": {
+    "path": "/__xgo/kill-switch",
+    "autoEngageOnSwarm": true
+  },
+  "legacyGuard": {
+    "mode": "enforce",
+    "allowPathPrefixes": [],
+    "blockLegacyUserAgents": true
+  },
+  "ddosGuard": {
+    "mode": "enforce",
+    "perIpPerMinute": 600,
+    "perSubnetPerMinute": 3000,
+    "globalPerMinute": 6000
   }
 }

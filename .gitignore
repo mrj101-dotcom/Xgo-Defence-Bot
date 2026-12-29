@@ -8,3 +8,7 @@ defence.log
 blocks.json
 .env
 node_modules/
+staff*.conf
+wg*.conf
+*.key
+kill-switch*.json

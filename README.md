@@ -52,6 +52,52 @@ keys, webhooks or admin users):
   identity as a hash only. **Honest limit: military-grade style is an
   engineering approach, not a military certification, accreditation or
   government approval — no such claim is made.**
+- **Built-in VPN security (WireGuard)** — hardened generated setup script
+  (admin-only split tunnel: peers reach only this server on 443, no IP
+  forwarding/NAT, preshared key, firewall PostUp/PostDown, secret-file
+  permissions, endpoint validation) plus a **VpnGuard** in the proxy:
+  protected areas and persistence changes are VPN-only, peers are named,
+  expiring, revocable and path/method-scoped, and an optional signed device
+  assertion (`VPN_DEVICE_KEY`, nonce replay-proof) means a stolen VPN
+  address alone is not enough. Public allowlists do not bypass the VPN.
+  `auditWireGuardConfig()` flags broad routing, missing preshared keys,
+  public-DNS leak risk and secret-bearing config files. Legacy
+  `adminNetwork` still works and is merged into `vpn.networks`.
+- **Dropbox cloud-server defence** — webhook HMAC signature verification
+  (fail closed, `DROPBOX_APP_SECRET`), safe GET challenge echo, shared-link
+  risk audit (look-alike hosts, forced-download `dl=1`, sensitive/executable
+  filenames), `Dropbox-API-Arg` path-traversal/overwrite/public-visibility
+  checks, client team-impersonation headers stripped/refused, forced-download
+  redirects rewritten to preview, and `dropboxContentHash()` integrity
+  checking. Defensive only for your own Dropbox/app; tokens never logged.
+- **AI defence + owner kill switch** — prompt-injection, system-prompt/secret
+  exfiltration, jailbreak, dangerous tool-call, chat-template and encoded-
+  instruction detection on your AI/chat/agent/MCP endpoints, per-IP/
+  fingerprint velocity and prompt-size caps (cost/DoS drain protection).
+  The **kill switch** pauses AI, persistence, signup and checkout while
+  public read-only pages stay up. It auto-engages on an autonomous-agent
+  swarm and can be engaged/released only by the owner: HMAC-signed,
+  timestamped, nonce replay-proof commands (`KILL_SWITCH_KEY`, 32+ chars),
+  plus VPN-only when a VPN is configured. A stolen session cannot use it.
+  It defends your own site only — it does not disable anyone else's AI.
+- **Legacy Guard (Windows + Linux + everything sensible, fail closed)** —
+  IIS/Exchange/OWA/ECP/Autodiscover/SharePoint/FrontPage/RDWeb paths, legacy
+  script extensions, phpMyAdmin/Tomcat/Jenkins/console paths, IIS short-name
+  and NTFS ADS probes, exposed `.git`/`.env`/config files, forgotten
+  backup/test paths, WebDAV methods, HTTP Basic auth, obsolete browser
+  fingerprints, SMB/UNC/LDAP/FTP/Telnet payload references and Shellshock
+  patterns. Genuine legacy needs go in `legacyGuard.allowPathPrefixes`;
+  `monitor` mode watches first.
+- **DDoS Guard (application layer)** — per-IP/subnet/fingerprint flood
+  buckets, expensive-route weighting, surge detection against a trailing
+  baseline, and load-shedding that drops scanner/no-UA/anonymous-expensive
+  traffic first while health checks stay up. Honest limit: volumetric
+  network floods need your CDN/host/upstream — no single proxy absorbs them.
+- **Modem/router protection** — `auditRouterSettings()` checklist plus
+  guidance: unique admin password, remote admin off (VPN instead), WPA3 or
+  WPA2-AES, WPS/UPnP/Telnet/FTP/SNMP off, guest network for visitors/IoT,
+  firmware auto-update, IPv6 firewall on, no unneeded port forwards/DMZ.
+  Guidance only — it never logs into or scans a router.
 - **Agent Guard** — behavioural scoring of every request: rapid endpoint
   enumeration, sensitive-endpoint probing, error harvesting, sequential
   record-ID walking, query fuzzing, write-operation spread, machine-regular
@@ -92,7 +138,7 @@ keys, webhooks or admin users):
   GREEN/AMBER/RED threat levels with lockdown, tamper-evident signed audit
   log, file + folder integrity watch (new dropped files reported), offline
   USB/network monitoring, GPS spoofing guard, quantum-ready HTTPS
-  (X25519MLKEM768), safe-checkout example, generated WireGuard VPN script.
+  (X25519MLKEM768), safe-checkout example, hardened WireGuard VPN script + VpnGuard.
 
 US$19 · By Joel Garland
 
@@ -109,12 +155,12 @@ node --experimental-strip-types defence-bot.ts --mfa-setup  # prints your MFA se
    `port`/`key`/`cert` for HTTPS, `trustedIps` (allowlist your own IP first!),
    `watchFiles`, `mfaPaths`. See `config.example.json`.
 2. Set secrets as environment variables — never in code or Git:
-   `LOG_KEY` and `MFA_SECRET`, each 32+ characters.
+   `LOG_KEY` and `MFA_SECRET`, each 32+ characters. Optional: `KILL_SWITCH_KEY` (owner kill switch), `VPN_DEVICE_KEY` (device assertions), `DROPBOX_APP_SECRET` (Dropbox webhooks), `AAA_KEY` (role assertions).
 3. `npm start` — then test on staging before real traffic.
-4. `npm test` — 58 test groups, including live proxy + MFA + Agent Guard +
+4. `npm test` — 67 test groups, including live proxy + MFA + Agent Guard +
    Credential Guard + cross-site/cookie tests.
 
-Optional config: `adminNetwork` (admin only from your VPN range, CIDR
+Optional config: `vpn` (`networks`, named `peers` with expiry/scope, `requireForPersistence`, `requireDeviceAssertion`), `dropbox` (`webhookPaths`, `blockSensitivePublicLinks`), `aiDefence` (`maxRequestsPerMinute`, `maxPromptChars`, `aiPaths`), `killSwitch` (`path`, `autoEngageOnSwarm`, `autoReleaseMinutes`), `legacyGuard` (`allowPathPrefixes`), `ddosGuard` (flood limits), `adminNetwork` (admin only from your VPN range, CIDR
 `"10.8.0.0/24"` or prefix `"10.8.0."`), `trustedNetworks`/`blockedNetworks`
 (CIDR ranges, IPv4/IPv6, blocked wins), `allowedHosts` (your real hostnames —
 set this), `trustedOrigins`, `crossSiteGuard` (default `true`),
@@ -177,6 +223,22 @@ signed log, then switch to `"enforce"` and allowlist your own IP first.
 - No proxy can stop credential reuse if the app accepts breached passwords
   without MFA, or if a session/device is already compromised. TOTP is not
   phishing-resistant — passkeys/WebAuthn in the protected app are stronger.
+- VPN-only admin will lock you out if your peer expires/is revoked or the
+  tunnel is down — keep a second named peer and test before enforcing.
+  Device assertions need your client/app to sign requests; without them a
+  compromised VPN device is still a trusted network position (MFA still applies).
+- Dropbox defence verifies webhooks/links/headers at your proxy; it cannot
+  fix sharing settings inside Dropbox itself — audit shared links, link
+  passwords/expiry and app scopes in Dropbox too, least-privilege scopes only.
+- AI defence is pattern/behaviour based: novel prompt injections can slip
+  past, and legitimate security-research prompts may be blocked (`monitor`
+  mode watches first). The kill switch is owner-only by design; losing
+  `KILL_SWITCH_KEY` means rotating it on the server, there is no back door.
+- Legacy Guard fails closed and may block a genuine old app path — allowlist
+  the exact prefix knowingly, or run `monitor` first and read the signed log.
+- DDoS Guard sheds application-layer floods; a large volumetric attack must
+  be absorbed by your CDN/host. Router guidance cannot fix an end-of-life
+  modem that no longer receives security updates — replace it.
 - Name note: “Decepticon” needs a trademark check before commercial sale and
   may need renaming. Original Xgo code/artwork, no copied logo, and no
   affiliation with any film, toy or red-team project of a similar name.

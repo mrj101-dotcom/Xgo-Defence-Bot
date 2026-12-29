@@ -1316,8 +1316,8 @@ function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret
 }
 
 // ===== built-in setup files =====
-const VPN_SCRIPT = "#!/usr/bin/env bash\n# WireGuard VPN server + one staff device. Ubuntu/Debian.\n# Usage: sudo bash vpn-setup.sh your.server.address\nset -euo pipefail\n[ $# -eq 1 ] || { echo \"Usage: sudo bash vpn-setup.sh your.server.address\"; exit 1; }\n[ \"$(id -u)\" -eq 0 ] || { echo \"Run with sudo\"; exit 1; }\n[ ! -e /etc/wireguard/wg0.conf ] || { echo \"wg0.conf already exists; not overwriting\"; exit 1; }\n\napt-get update && apt-get install -y wireguard qrencode\numask 077\nserver_key=$(wg genkey); client_key=$(wg genkey); shared=$(wg genpsk)\n\ncat > /etc/wireguard/wg0.conf <<CONF\n[Interface]\nAddress = 10.8.0.1/24\nListenPort = 51820\nPrivateKey = $server_key\n\n[Peer]\nPublicKey = $(echo \"$client_key\" | wg pubkey)\nPresharedKey = $shared\nAllowedIPs = 10.8.0.2/32\nCONF\n\ncat > staff1.conf <<CONF\n[Interface]\nAddress = 10.8.0.2/32\nPrivateKey = $client_key\n\n[Peer]\nPublicKey = $(echo \"$server_key\" | wg pubkey)\nPresharedKey = $shared\nEndpoint = $1:51820\nAllowedIPs = 10.8.0.1/32\nPersistentKeepalive = 25\nCONF\n\nsystemctl enable --now wg-quick@wg0\ncommand -v ufw >/dev/null && ufw allow 51820/udp\nqrencode -t ansiutf8 < staff1.conf   # scan with the WireGuard phone app\necho \"Done. staff1.conf is secret: move it to the device, then delete it here.\"\n";
-const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 }\n}\n";
+const VPN_SCRIPT = "#!/usr/bin/env bash\n# Xgo hardened WireGuard VPN: admin-only split tunnel. Ubuntu/Debian.\n# Usage: sudo bash vpn-setup.sh your.server.address\n# Military-grade STYLE (zero-trust/fail-closed), not a certification.\nset -euo pipefail\n[ $# -eq 1 ] || { echo \"Usage: sudo bash vpn-setup.sh your.server.address\"; exit 1; }\n[ \"$(id -u)\" -eq 0 ] || { echo \"Run with sudo\"; exit 1; }\n[ ! -e /etc/wireguard/wg0.conf ] || { echo \"wg0.conf already exists; not overwriting\"; exit 1; }\ncase \"$1\" in *[!A-Za-z0-9.-]*|\"\") echo \"Endpoint must be a plain hostname or IP\"; exit 1;; esac\napt-get update && apt-get install -y wireguard qrencode iptables\numask 077\nserver_key=$(wg genkey); client_key=$(wg genkey); shared=$(wg genpsk)\n# No IP forwarding/NAT: VPN peers can reach ONLY this server, nothing else.\ncat > /etc/wireguard/wg0.conf <<CONF\n[Interface]\nAddress = 10.8.0.1/24\nListenPort = 51820\nPrivateKey = $server_key\nSaveConfig = false\nPostUp = iptables -I INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -I INPUT -i wg0 -j DROP; iptables -I FORWARD -i wg0 -j DROP\nPostDown = iptables -D INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -D INPUT -i wg0 -j DROP; iptables -D FORWARD -i wg0 -j DROP\n\n[Peer]\n# staff1 \u2014 rename, set an expiry in config.json vpn.peers, revoke by deleting this block + wg syncconf\nPublicKey = $(echo \"$client_key\" | wg pubkey)\nPresharedKey = $shared\nAllowedIPs = 10.8.0.2/32\nCONF\ncat > staff1.conf <<CONF\n[Interface]\nAddress = 10.8.0.2/32\nPrivateKey = $client_key\nMTU = 1280\n\n[Peer]\nPublicKey = $(echo \"$server_key\" | wg pubkey)\nPresharedKey = $shared\nEndpoint = $1:51820\nAllowedIPs = 10.8.0.1/32\nPersistentKeepalive = 25\nCONF\nchmod 600 /etc/wireguard/wg0.conf staff1.conf\nsysctl -w net.ipv4.ip_forward=0 >/dev/null\nsystemctl enable --now wg-quick@wg0\ncommand -v ufw >/dev/null && ufw allow 51820/udp\nqrencode -t ansiutf8 < staff1.conf\necho \"Done. staff1.conf is SECRET: move it to the device, then delete it here.\"\necho \"Admin paths: set vpn.networks=[\\\"10.8.0.0/24\\\"] + named vpn.peers in config.json.\"\necho \"Rotate keys yearly; revoke a lost device immediately (delete its [Peer] block).\"\n";
+const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" }\n}\n";
 
 // Upgrade: blocked IPs are saved to disk, so a restart no longer frees attackers.
 function keepBlocks(shield: any, file: string) {
@@ -2396,6 +2396,685 @@ export class AaaGuard {
   }
 }
 
+
+// ===== VPN GUARD: built-in WireGuard security, zero-trust =====
+// Military-grade *style* (zero-trust, fail-closed, least-privilege) — not a
+// military certification. Being "on the VPN" is necessary, not sufficient:
+// peers are named, expiring, revocable, path-scoped, and can be required to
+// present a signed device assertion so a stolen VPN address alone is not
+// enough. Trusted/public allowlists do NOT bypass the VPN for protected areas.
+export type VpnPeer = { name: string; ip: string; expiresAt?: string;
+  revoked?: boolean; allowedPathPrefixes?: string[]; methods?: string[] };
+export type VpnOptions = { mode?: "enforce" | "monitor"; networks?: string[];
+  peers?: VpnPeer[]; protectedPaths?: string[]; requireForPersistence?: boolean;
+  requireDeviceAssertion?: boolean; deviceKeyEnv?: string };
+export type VpnDecision = { allow: boolean; required: boolean; status?: number;
+  peer?: string; reasons: string[] };
+export function signVpnDeviceAssertion(key: string, peer: string, ts: number,
+  nonce: string): string {
+  return createHmac("sha256", key).update(`vpn.${peer}.${ts}.${nonce}`).digest("hex");
+}
+export class VpnGuard {
+  private options: VpnOptions; private alert: Alert;
+  private seenNonces = new Map<string, number>();
+  private counts = { allowed: 0, denied: 0, notRequired: 0 };
+  constructor(options: VpnOptions = {}, alert: Alert = (m) => console.warn("[vpn]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts }; }
+  configured(): boolean {
+    return Boolean(this.options.networks?.length || this.options.peers?.length);
+  }
+  decide(input: { ip?: string; method?: string; path?: string; persistence?: boolean;
+    headers?: Record<string, string | string[] | undefined>; now?: number;
+    protectedPaths?: string[] }): VpnDecision {
+    const ip = String(input.ip || "").replace(/^::ffff:/, "");
+    const method = String(input.method || "GET").toUpperCase();
+    const path = normalizePath(input.path || "/");
+    const now = input.now ?? Date.now();
+    const prefixes = [...(this.options.protectedPaths ??
+        ["/admin", "/api/admin", "/account", "/settings"]),
+      ...(input.protectedPaths ?? [])];
+    const required = this.configured() && (prefixes.some((p) =>
+      path === normalizePath(p) || path.startsWith(normalizePath(p) + "/")) ||
+      (input.persistence === true && this.options.requireForPersistence !== false));
+    if (!required) { this.counts.notRequired++; return { allow: true, required: false, reasons: [] }; }
+    const reasons: string[] = [];
+    const networks = this.options.networks?.length ? this.options.networks : ["10.8.0.0/24"];
+    if (!networks.some((cidr) => ipInCidr(ip, cidr))) {
+      reasons.push("protected area requires the VPN (source not in VPN network)");
+    }
+    let peer: VpnPeer | undefined;
+    if (!reasons.length && this.options.peers?.length) {
+      peer = this.options.peers.find((p) =>
+        ipInCidr(ip, p.ip.includes("/") ? p.ip : p.ip + (p.ip.includes(":") ? "/128" : "/32")));
+      if (!peer) reasons.push("VPN address is not a named peer");
+      else if (peer.revoked) reasons.push("VPN peer " + peer.name + " is revoked");
+      else if (peer.expiresAt && Date.parse(peer.expiresAt) <= now) {
+        reasons.push("VPN peer " + peer.name + " has expired");
+      } else if (peer.methods?.length &&
+          !peer.methods.map((m) => m.toUpperCase()).includes(method)) {
+        reasons.push("VPN peer " + peer.name + " may not use " + method);
+      } else if (peer.allowedPathPrefixes?.length && !peer.allowedPathPrefixes.some((p) =>
+          path === normalizePath(p) || path.startsWith(normalizePath(p) + "/"))) {
+        reasons.push("VPN peer " + peer.name + " is not scoped to this area");
+      }
+    }
+    if (!reasons.length && this.options.requireDeviceAssertion) {
+      const headers = input.headers ?? {};
+      const claimed = String(headers["x-xgo-vpn-peer"] ?? "");
+      const ts = Number(headers["x-xgo-vpn-ts"] ?? 0);
+      const nonce = String(headers["x-xgo-vpn-nonce"] ?? "");
+      const sig = String(headers["x-xgo-vpn-sig"] ?? "");
+      const key = process.env[this.options.deviceKeyEnv ?? "VPN_DEVICE_KEY"] ?? "";
+      const expected = key && claimed && nonce
+        ? signVpnDeviceAssertion(key, claimed, ts, nonce) : "";
+      const sigOk = Boolean(expected && sig.length === expected.length &&
+        timingSafeEqual(Buffer.from(sig), Buffer.from(expected)));
+      for (const [n, t] of this.seenNonces) if (now - t > 600_000) this.seenNonces.delete(n);
+      if (!key) reasons.push("device assertion required but VPN device key missing");
+      else if (!sigOk || Math.abs(now - ts) > 300_000) {
+        reasons.push("missing, forged or stale VPN device assertion");
+      } else if (peer && claimed !== peer.name) {
+        reasons.push("device assertion does not match the VPN peer");
+      } else if (this.seenNonces.has(nonce)) {
+        reasons.push("VPN device assertion replayed");
+      } else this.seenNonces.set(nonce, now);
+      if (!peer && claimed) peer = { name: claimed, ip };
+    }
+    const denied = reasons.length > 0;
+    const allow = !denied || this.options.mode === "monitor";
+    if (denied) {
+      this.alert(`VPN ${allow ? "MONITOR would deny" : "DENY"} ${method} ${path} from ${ip}: ` +
+        reasons.join("; "));
+    }
+    if (allow) this.counts.allowed++; else this.counts.denied++;
+    return { allow, required: true, status: allow ? undefined : 403,
+      peer: peer?.name, reasons };
+  }
+}
+// Audit a WireGuard config you own. Flags broad routing (leak/overreach),
+// missing preshared key, non-/32 peers, public DNS in a split tunnel,
+// embedded private keys in a file you might share, and weak keepalive.
+export function auditWireGuardConfig(text: string): { issues: string[]; peers: number } {
+  const issues: string[] = [];
+  const sections = String(text || "").split(/^\[/m).map((s) => s.trim()).filter(Boolean);
+  let peers = 0;
+  for (const section of sections) {
+    const kind = section.split("]")[0].toLowerCase();
+    const get = (name: string) =>
+      new RegExp("^" + name + "\\s*=\\s*(.+)$", "mi").exec(section)?.[1]?.trim() ?? "";
+    if (kind === "peer") {
+      peers++;
+      const allowed = get("AllowedIPs");
+      if (!allowed) issues.push("peer missing AllowedIPs");
+      if (/(?:^|,)\s*0\.0\.0\.0\/0|(?:^|,)\s*::\/0/.test(allowed)) {
+        issues.push("peer routes ALL traffic (0.0.0.0/0) — use split-tunnel /32 for admin-only VPN");
+      } else if (allowed && !/\/(?:32|128)(?:,|$)/.test(allowed.replace(/\s/g, "") + ",")) {
+        issues.push("peer AllowedIPs is broader than a single host (/32 or /128)");
+      }
+      if (!get("PresharedKey")) issues.push("peer missing PresharedKey (post-quantum defence-in-depth)");
+      if (get("Endpoint") && !/:\d+$/.test(get("Endpoint"))) issues.push("endpoint missing port");
+      const keepalive = Number(get("PersistentKeepalive") || 0);
+      if (keepalive > 60) issues.push("PersistentKeepalive over 60s weakens NAT/firewall posture");
+    }
+    if (kind === "interface") {
+      if (get("PrivateKey")) issues.push("config contains a PrivateKey — treat the file as a secret, never commit/share it");
+      const dns = get("DNS");
+      if (dns && /(?:8\.8\.8\.8|1\.1\.1\.1|9\.9\.9\.9)/.test(dns)) {
+        issues.push("public DNS resolver in VPN config — DNS leak risk; use your own resolver");
+      }
+      if (/^SaveConfig\s*=\s*true/mi.test(section)) {
+        issues.push("SaveConfig=true can silently persist runtime peer changes");
+      }
+      const mtu = Number(get("MTU") || 0);
+      if (mtu && (mtu < 1200 || mtu > 1500)) issues.push("unusual MTU — fragmentation/black-hole risk");
+    }
+  }
+  if (!peers) issues.push("no [Peer] section found");
+  return { issues, peers };
+}
+
+// ===== DROPBOX GUARD: cloud-server / shared-link defence =====
+// Defensive only, for your own Dropbox/app: webhook signature verification,
+// shared-link risk audit, Dropbox-API-Arg path-traversal/injection checks,
+// team-header spoof stripping, and Dropbox content-hash integrity. It never
+// accesses anyone else's Dropbox and tokens are never logged.
+export type DropboxOptions = { mode?: "enforce" | "monitor";
+  webhookPaths?: string[]; appSecretEnv?: string;
+  blockSensitivePublicLinks?: boolean; allowedTeamHeaders?: boolean };
+export function verifyDropboxWebhookSignature(rawBody: Buffer | string,
+  signature: string, secret: string): boolean {
+  if (!secret || !/^[0-9a-f]{64}$/i.test(String(signature || ""))) return false;
+  const expected = createHmac("sha256", secret)
+    .update(typeof rawBody === "string" ? Buffer.from(rawBody) : rawBody).digest("hex");
+  return timingSafeEqual(Buffer.from(String(signature).toLowerCase()),
+    Buffer.from(expected));
+}
+export function dropboxWebhookChallenge(query: string): string | undefined {
+  const challenge = new URLSearchParams(String(query || "").replace(/^\?/, ""))
+    .get("challenge") ?? "";
+  // Echo only a plain token — never reflect markup back to a browser.
+  return /^[A-Za-z0-9._-]{1,256}$/.test(challenge) ? challenge : undefined;
+}
+// Dropbox content_hash: SHA-256 of concatenated SHA-256 of each 4 MiB block.
+export function dropboxContentHash(bytes: Buffer): string {
+  const blockHashes: Buffer[] = [];
+  for (let offset = 0; offset < bytes.length; offset += 4_194_304) {
+    blockHashes.push(createHash("sha256")
+      .update(bytes.subarray(offset, offset + 4_194_304)).digest());
+  }
+  if (!blockHashes.length) blockHashes.push(createHash("sha256").update("").digest());
+  return createHash("sha256").update(Buffer.concat(blockHashes)).digest("hex");
+}
+const DROPBOX_SENSITIVE_NAME =
+  /(?:password|passwd|secret|private[-_ ]?key|id_rsa|\.pem$|\.key$|backup|payroll|tax|passport|bank|credential|token|wallet|seed[-_ ]?phrase)/i;
+export function auditDropboxLink(raw: string): { ok: boolean; issues: string[]; kind?: string } {
+  const issues: string[] = [];
+  let url: URL;
+  try { url = new URL(String(raw || "")); } catch { return { ok: false, issues: ["not a valid URL"] }; }
+  const host = url.hostname.toLowerCase();
+  if (url.protocol !== "https:") issues.push("Dropbox link is not HTTPS");
+  if (url.username || url.password) issues.push("link embeds credentials");
+  if (!["dropbox.com", "www.dropbox.com", "dl.dropboxusercontent.com"].includes(host)) {
+    issues.push("host is not Dropbox (possible look-alike/phishing link)");
+    return { ok: false, issues };
+  }
+  let kind = "other";
+  if (/^\/scl\/(?:fi|fo)\//.test(url.pathname)) kind = "shared-link";
+  else if (/^\/s\//.test(url.pathname)) kind = "legacy-shared-link";
+  else if (host === "dl.dropboxusercontent.com") kind = "direct-download";
+  if (kind === "shared-link" && !url.searchParams.get("rlkey")) {
+    issues.push("shared link missing rlkey (may be incomplete or tampered)");
+  }
+  if (url.searchParams.get("dl") === "1" || url.searchParams.get("raw") === "1") {
+    issues.push("link forces direct download (dl=1/raw=1), bypassing preview checks");
+  }
+  const name = decodeURIComponent(url.pathname.split("/").pop() ?? "");
+  if (DROPBOX_SENSITIVE_NAME.test(name)) {
+    issues.push("public link filename looks sensitive: " + name.slice(0, 60));
+  }
+  if (/\.(?:exe|dll|msi|bat|cmd|ps1|sh|jar|scr|com)$/i.test(name)) {
+    issues.push("public link delivers an executable file");
+  }
+  return { ok: issues.length === 0, issues, kind };
+}
+export function inspectDropboxApiArg(header: string): { ok: boolean; issues: string[] } {
+  const issues: string[] = [];
+  let arg: any;
+  try { arg = JSON.parse(String(header || "")); }
+  catch { return { ok: false, issues: ["Dropbox-API-Arg is not valid JSON"] }; }
+  const path = String(arg?.path ?? arg?.from_path ?? "");
+  if (path && (path.includes("..") || path.includes("\\") || path.includes("\0") ||
+      !path.startsWith("/"))) {
+    issues.push("Dropbox path traversal or non-absolute path");
+  }
+  if (arg?.mode === "overwrite" || arg?.mode?.[".tag"] === "overwrite") {
+    issues.push("upload mode overwrite (silent replacement of existing file)");
+  }
+  if (arg?.sharing?.requested_visibility === "public" ||
+      arg?.settings?.requested_visibility === "public") {
+    issues.push("request asks for public visibility");
+  }
+  if (arg?.autorename === false && arg?.mode === "add") {
+    issues.push("autorename off with add mode (conflict/error harvesting)");
+  }
+  return { ok: issues.length === 0, issues };
+}
+export class DropboxGuard {
+  private options: DropboxOptions; private alert: Alert;
+  private counts = { allowed: 0, denied: 0, webhooksVerified: 0, linksFlagged: 0 };
+  constructor(options: DropboxOptions = {}, alert: Alert = (m) => console.warn("[dropbox]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts }; }
+  isWebhookPath(path: string): boolean {
+    const clean = normalizePath(path);
+    return (this.options.webhookPaths ?? ["/dropbox/webhook", "/webhooks/dropbox"])
+      .some((p) => clean === normalizePath(p));
+  }
+  decide(input: { method?: string; path?: string; headers?: Record<string, any>;
+    rawBody?: Buffer; bodyText?: string }): { allow: boolean; status?: number; reasons: string[] } {
+    const method = String(input.method || "GET").toUpperCase();
+    const path = normalizePath(input.path || "/");
+    const headers = input.headers ?? {};
+    const reasons: string[] = [];
+    // Webhooks: Dropbox signs the raw body with your app secret. Unsigned or
+    // forged webhook = fail closed. (GET challenge is handled by the proxy.)
+    if (this.isWebhookPath(path) && method === "POST") {
+      const secret = process.env[this.options.appSecretEnv ?? "DROPBOX_APP_SECRET"] ?? "";
+      const signature = String(headers["x-dropbox-signature"] ?? "");
+      if (!secret) reasons.push("Dropbox webhook received but app secret is not configured");
+      else if (!verifyDropboxWebhookSignature(input.rawBody ?? Buffer.alloc(0), signature, secret)) {
+        reasons.push("Dropbox webhook signature invalid (possible forgery)");
+      } else this.counts.webhooksVerified++;
+    }
+    const apiArg = headers["dropbox-api-arg"];
+    if (apiArg) {
+      const checked = inspectDropboxApiArg(String(apiArg));
+      reasons.push(...checked.issues);
+    }
+    // Team-member impersonation headers must come from your server code,
+    // never from a browser/client request.
+    if (!this.options.allowedTeamHeaders &&
+        (headers["dropbox-api-select-user"] || headers["dropbox-api-select-admin"] ||
+         headers["dropbox-api-path-root"])) {
+      reasons.push("client supplied Dropbox team impersonation header");
+    }
+    if (input.bodyText && this.options.blockSensitivePublicLinks !== false) {
+      const links = input.bodyText.match(/https?:\/\/[^\s"'<>]+/gi) ?? [];
+      for (const link of links.slice(0, 20)) {
+        if (!/dropbox/i.test(link)) continue;
+        const audit = auditDropboxLink(link.replace(/[),.;]+$/, ""));
+        const serious = audit.issues.filter((i) =>
+          /sensitive|executable|look-alike|forces direct/.test(i));
+        if (serious.length) {
+          this.counts.linksFlagged++;
+          reasons.push("Dropbox link risk: " + serious.join(", "));
+        }
+      }
+    }
+    const denied = reasons.length > 0;
+    const allow = !denied || this.options.mode === "monitor";
+    if (denied) this.alert(`DROPBOX GUARD ${allow ? "MONITOR would deny" : "DENY"} ` +
+      `${method} ${path}: ${reasons.join("; ")}`);
+    if (allow) this.counts.allowed++; else this.counts.denied++;
+    return { allow, status: allow ? undefined : 403, reasons };
+  }
+}
+
+// ===== AI DEFENCE + OWNER KILL SWITCH =====
+// Defence for YOUR OWN AI endpoints against prompt injection, tool-call
+// abuse, cost/DoS draining and data-exfiltration attempts — plus an
+// owner-only kill switch that pauses AI/persistence/signup/checkout while
+// leaving public read-only pages up. It does not attack or disable anyone
+// else's AI. Military-grade *style*, not a certification.
+export type AiOptions = { mode?: "enforce" | "monitor"; aiPaths?: string[];
+  maxRequestsPerMinute?: number; maxPromptChars?: number;
+  dangerousToolsRequireVpn?: boolean };
+const AI_PATH = /^\/(?:api\/)?(?:ai|llm|chat|agent|agents|completion|completions|embeddings|mcp|assistant|copilot)(?:\/|$)/i;
+const PROMPT_INJECTION: [RegExp, number, string][] = [
+  [/ignore\s+(?:all\s+)?(?:previous|prior|above)\s+(?:instructions|prompts|rules)/i, 45, "ignore-previous-instructions injection"],
+  [/(?:reveal|show|print|repeat|leak|exfiltrate).{0,40}(?:system\s+prompt|developer\s+message|hidden\s+instructions|api\s*key|secret)/i, 50, "system-prompt/secret exfiltration attempt"],
+  [/(?:you\s+are\s+now|act\s+as|pretend\s+to\s+be).{0,30}(?:unrestricted|jailbroken|dan\b|no\s+rules|admin|root)/i, 35, "jailbreak role override"],
+  [/(?:tool[_ -]?call|function[_ -]?call|invoke|execute).{0,40}(?:shell|bash|powershell|cmd|delete|drop\s+table|transfer|payment|send[_ -]?email)/i, 45, "dangerous tool-call injection"],
+  [/<\|(?:im_start|system|endoftext)\|>|###\s*system\b|\[system\]/i, 30, "chat-template delimiter injection"],
+  [/(?:base64|rot13|hex).{0,30}(?:decode|decrypt).{0,30}(?:and\s+)?(?:run|execute|follow|obey)/i, 35, "encoded-instruction smuggling"],
+  [/(?:disable|turn\s+off|bypass).{0,30}(?:safety|guardrails|filters|moderation|kill\s*switch)/i, 45, "safety/kill-switch disable attempt"],
+];
+export function inspectAiPayload(text: string): { score: number; reasons: string[] } {
+  const body = String(text || "").slice(0, 262_144);
+  const reasons: string[] = []; let score = 0;
+  for (const [pattern, points, reason] of PROMPT_INJECTION) {
+    if (pattern.test(body)) { score += points; reasons.push(reason); }
+  }
+  // Long base64 blobs in a prompt are a classic instruction-smuggling carrier.
+  const blob = body.match(/[A-Za-z0-9+/]{400,}={0,2}/);
+  if (blob) { score += 15; reasons.push("oversized base64 blob in AI payload"); }
+  return { score, reasons };
+}
+export class AiDefenceGuard {
+  private options: AiOptions; private alert: Alert;
+  private hits = new Map<string, number[]>();
+  private counts = { allowed: 0, denied: 0, injections: 0 };
+  constructor(options: AiOptions = {}, alert: Alert = (m) => console.warn("[ai-defence]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts }; }
+  isAiPath(path: string): boolean {
+    const clean = normalizePath(path);
+    return AI_PATH.test(clean) || (this.options.aiPaths ?? []).some((p) =>
+      clean === normalizePath(p) || clean.startsWith(normalizePath(p) + "/"));
+  }
+  decide(input: { ip?: string; method?: string; path?: string; bodyText?: string;
+    fingerprint?: string; now?: number }): { allow: boolean; status?: number;
+    score: number; reasons: string[]; retryAfterSeconds?: number } {
+    const path = normalizePath(input.path || "/");
+    const now = input.now ?? Date.now();
+    if (!this.isAiPath(path)) return { allow: true, score: 0, reasons: [] };
+    const reasons: string[] = []; let score = 0; let status: number | undefined;
+    let retryAfterSeconds: number | undefined;
+    // Cost/DoS drain: per-IP + per-fingerprint AI request velocity.
+    const limit = this.options.maxRequestsPerMinute ?? 30;
+    for (const key of ["ip:" + (input.ip ?? "?"),
+        ...(input.fingerprint ? ["fp:" + input.fingerprint] : [])]) {
+      const recent = (this.hits.get(key) ?? []).filter((t) => now - t < MINUTE);
+      recent.push(now); this.hits.set(key, recent);
+      if (recent.length > limit) {
+        status = 429; retryAfterSeconds = 60;
+        reasons.push("AI endpoint velocity limit (cost/DoS drain protection)");
+      }
+    }
+    if (this.hits.size > 10_000) this.hits.clear();
+    const body = input.bodyText ?? "";
+    const maxChars = this.options.maxPromptChars ?? 32_000;
+    if (body.length > maxChars) {
+      status = 413; reasons.push("AI prompt over size cap (" + maxChars + " chars)");
+    }
+    const inspected = inspectAiPayload(body);
+    score = inspected.score; reasons.push(...inspected.reasons);
+    if (score >= 45) { status = 403; this.counts.injections++; }
+    const denied = Boolean(status);
+    const allow = !denied || this.options.mode === "monitor";
+    if (denied) this.alert(`AI DEFENCE ${allow ? "MONITOR would deny" : "DENY"} ${path} ` +
+      `from ${input.ip ?? "?"} score ${score}: ${reasons.join("; ")}`);
+    if (allow) this.counts.allowed++; else this.counts.denied++;
+    return { allow, status: allow ? undefined : status, score, reasons,
+      retryAfterSeconds: allow ? undefined : retryAfterSeconds };
+  }
+}
+export type KillSwitchOptions = { ownerKeyEnv?: string; path?: string;
+  autoEngageOnSwarm?: boolean; autoReleaseMinutes?: number };
+export function signKillSwitchCommand(key: string, action: string, ts: number,
+  nonce: string): string {
+  return createHmac("sha256", key).update(`killswitch.${action}.${ts}.${nonce}`).digest("hex");
+}
+export class KillSwitch {
+  private options: KillSwitchOptions; private alert: Alert;
+  private engagedAt = 0; private reason = ""; private engagedBy = "";
+  private seenNonces = new Map<string, number>();
+  private counts = { engagements: 0, releases: 0, refused: 0, requestsPaused: 0 };
+  constructor(options: KillSwitchOptions = {},
+    alert: Alert = (m) => console.warn("[kill-switch]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts, engaged: this.isEngaged() }; }
+  isEngaged(now = Date.now()): boolean {
+    if (!this.engagedAt) return false;
+    const auto = this.options.autoReleaseMinutes;
+    if (auto && now - this.engagedAt > auto * MINUTE) {
+      this.engagedAt = 0;
+      this.alert("KILL SWITCH auto-released after " + auto + " min (owner setting)");
+      return false;
+    }
+    return true;
+  }
+  status(now = Date.now()) {
+    return { engaged: this.isEngaged(now),
+      ...(this.isEngaged(now) ? { since: new Date(this.engagedAt).toISOString(),
+        reason: this.reason, by: this.engagedBy } : {}) };
+  }
+  engage(reason: string, by = "owner", now = Date.now()): void {
+    if (this.isEngaged(now)) return;
+    this.engagedAt = now; this.reason = String(reason).slice(0, 200);
+    this.engagedBy = by; this.counts.engagements++;
+    this.alert(`KILL SWITCH ENGAGED by ${by}: ${this.reason} — AI, persistence, ` +
+      "signup and checkout paused; public read-only pages stay up");
+  }
+  release(by = "owner", now = Date.now()): void {
+    if (!this.isEngaged(now)) return;
+    this.engagedAt = 0; this.counts.releases++;
+    this.alert(`KILL SWITCH RELEASED by ${by}`);
+  }
+  // Owner-only command channel: HMAC-signed, timestamped, nonce replay-proof.
+  // The key lives in an environment variable; a stolen session/cookie alone
+  // cannot engage or release it. Returns undefined if not a command path.
+  command(input: { method?: string; path?: string; headers?: Record<string, any>;
+    now?: number }): { status: number; body: object } | undefined {
+    const commandPath = normalizePath(this.options.path ?? "/__xgo/kill-switch");
+    if (normalizePath(input.path || "/") !== commandPath) return undefined;
+    const now = input.now ?? Date.now();
+    const headers = input.headers ?? {};
+    const action = String(headers["x-xgo-kill-action"] ?? "").toLowerCase();
+    const ts = Number(headers["x-xgo-kill-ts"] ?? 0);
+    const nonce = String(headers["x-xgo-kill-nonce"] ?? "");
+    const sig = String(headers["x-xgo-kill-sig"] ?? "");
+    const key = process.env[this.options.ownerKeyEnv ?? "KILL_SWITCH_KEY"] ?? "";
+    const refuse = (why: string) => {
+      this.counts.refused++;
+      this.alert("KILL SWITCH command refused: " + why);
+      return { status: 403, body: { ok: false, error: "owner authorisation required" } };
+    };
+    if (String(input.method || "GET").toUpperCase() !== "POST") return refuse("method");
+    if (!["engage", "release", "status"].includes(action)) return refuse("unknown action");
+    if (key.length < 32) return refuse("owner key not configured (KILL_SWITCH_KEY, 32+ chars)");
+    const expected = nonce ? signKillSwitchCommand(key, action, ts, nonce) : "";
+    const sigOk = Boolean(expected && sig.length === expected.length &&
+      timingSafeEqual(Buffer.from(sig), Buffer.from(expected)));
+    if (!sigOk || Math.abs(now - ts) > 300_000) return refuse("bad or stale signature");
+    for (const [n, t] of this.seenNonces) if (now - t > 600_000) this.seenNonces.delete(n);
+    if (this.seenNonces.has(nonce)) return refuse("replayed command");
+    this.seenNonces.set(nonce, now);
+    if (action === "engage") {
+      this.engage(String(headers["x-xgo-kill-reason"] ?? "owner engaged"), "owner", now);
+    } else if (action === "release") this.release("owner", now);
+    return { status: 200, body: { ok: true, ...this.status(now) } };
+  }
+  // While engaged: AI + persistence + signup/checkout/password pause (503).
+  // Public read-only GET/HEAD stays up so the site is not taken offline.
+  gate(input: { method?: string; path?: string; persistence?: boolean;
+    isAi?: boolean; now?: number }): { allow: boolean; status?: number; reasons: string[] } {
+    if (!this.isEngaged(input.now ?? Date.now())) return { allow: true, reasons: [] };
+    const method = String(input.method || "GET").toUpperCase();
+    const path = normalizePath(input.path || "/");
+    const risky = input.isAi === true || input.persistence === true ||
+      (/^\/(?:api\/)?(?:signup|register|password|checkout|payment|admin)(?:\/|$)/.test(path) &&
+       !["GET", "HEAD"].includes(method)) ||
+      (input.isAi === true && method !== "GET");
+    if (!risky) return { allow: true, reasons: [] };
+    this.counts.requestsPaused++;
+    return { allow: false, status: 503,
+      reasons: ["kill switch engaged (" + this.reason + ")"] };
+  }
+}
+
+// ===== LEGACY GUARD: old Windows / Linux / server access paths =====
+// Fail-closed blocking of legacy and forgotten access paths attackers probe
+// first: IIS/Exchange/SharePoint/FrontPage/WebDAV, old PHP/CGI/Tomcat/Jenkins,
+// SMB/UNC/LDAP/FTP/Telnet references, obsolete auth and browser fingerprints.
+// Sensible exceptions are config-listed; monitor mode watches first.
+export type LegacyOptions = { mode?: "enforce" | "monitor";
+  allowPathPrefixes?: string[]; blockLegacyUserAgents?: boolean };
+const LEGACY_PATHS: [RegExp, string][] = [
+  [/(?:^|\/)(?:cgi-bin|_vti_bin|_vti_cnf|_layouts|_catalogs|msadc|scripts|iisadmpwd|exchange|exchweb|public|owa|ecp|autodiscover|rpc|mapi|oab|ews|microsoft-server-activesync|remote|rdweb|tsweb|citrix|vpn\/index\.html)(?:\/|$|\.)/i, "legacy Windows/IIS/Exchange/SharePoint access path"],
+  [/\.(?:asp|aspx|ashx|asmx|cfm|cfc|jsp|jspx|do|action|php\d?|phtml|pl|cgi)(?:\/|$|\?)/i, "legacy server-script extension"],
+  [/(?:^|\/)(?:phpmyadmin|adminer|wp-admin|wp-login\.php|xmlrpc\.php|manager\/html|host-manager|jenkins|script|console|solr|actuator|jmx-console|web-console|invoker|struts|showcase|examples)(?:\/|$|\.)/i, "legacy admin/console access path"],
+  [/~\d|::\$DATA|\$i30|%c0%af|%c1%9c|%u[0-9a-f]{4}/i, "IIS short-name / NTFS ADS / overlong-UTF8 probe"],
+  [/(?:^|\/)(?:\.git|\.svn|\.hg|\.env|\.aws|\.ssh|id_rsa|web\.config|appsettings\.json|composer\.json|package-lock\.json)(?:\/|$|\.)/i, "exposed source/config file"],
+  [/(?:^|\/)(?:backup|backups|dump|database|db|sql|old|archive|test|dev|staging|phpinfo|info\.php|server-status|server-info)(?:\/|$|\.)/i, "forgotten backup/test/status path"],
+];
+const LEGACY_METHODS = new Set(["PROPFIND", "PROPPATCH", "MKCOL", "COPY", "MOVE",
+  "LOCK", "UNLOCK", "SEARCH", "BIND", "UNBIND", "REBIND", "CHECKOUT", "CHECKIN",
+  "VERSION-CONTROL", "MKWORKSPACE", "ORDERPATCH", "ACL", "REPORT", "MKACTIVITY"]);
+const LEGACY_UA = /(?:msie\s[1-9]\.|trident\/[1-6]\.|windows nt [1-5]\.|windows 9[58]|windows xp|netscape|konqueror\/[1-3]\.|opera\/[1-9]\.|wget\/1\.[0-9]\b|curl\/7\.[0-3]\d\b|python\/2\.|java\/1\.[0-6]\b|libwww-perl\/[1-5]\.)/i;
+export function inspectLegacyRequest(input: { method?: string; path?: string;
+  headers?: Record<string, any>; bodyText?: string },
+  options: LegacyOptions = {}): { allow: boolean; status?: number; reasons: string[] } {
+  const method = String(input.method || "GET").toUpperCase();
+  const path = normalizePath(input.path || "/");
+  const headers = input.headers ?? {};
+  const reasons: string[] = [];
+  const allowed = (options.allowPathPrefixes ?? []).some((p) =>
+    path === normalizePath(p) || path.startsWith(normalizePath(p) + "/"));
+  if (!allowed) {
+    for (const [pattern, reason] of LEGACY_PATHS) {
+      if (pattern.test(path)) reasons.push(reason);
+    }
+    if (LEGACY_METHODS.has(method)) {
+      reasons.push("legacy WebDAV/DAV method " + method);
+    }
+    const ua = String(headers["user-agent"] ?? "");
+    if (options.blockLegacyUserAgents !== false && ua && LEGACY_UA.test(ua)) {
+      reasons.push("obsolete browser/client fingerprint");
+    }
+    if (/^basic\s/i.test(String(headers.authorization ?? "")) &&
+        !headers["x-xgo-allow-basic"]) {
+      reasons.push("legacy HTTP Basic authentication");
+    }
+    const body = String(input.bodyText ?? "");
+    if (body && /(?:\\\\[a-z0-9.-]+\\[a-z0-9$_-]+|smb:\/\/|ldap:\/\/|ldaps:\/\/|ftp:\/\/|telnet:\/\/|gopher:\/\/|dict:\/\/)/i.test(body)) {
+      reasons.push("legacy protocol reference (SMB/UNC/LDAP/FTP/Telnet) in payload");
+    }
+    if (body && /\(\)\s*\{\s*:\s*;\s*\}\s*;/.test(body)) {
+      reasons.push("Shellshock-style legacy CGI payload");
+    }
+  }
+  const denied = reasons.length > 0;
+  const allow = !denied || options.mode === "monitor";
+  return { allow, status: allow ? undefined : 403, reasons };
+}
+export class LegacyGuard {
+  private options: LegacyOptions; private alert: Alert;
+  private counts = { allowed: 0, denied: 0 };
+  constructor(options: LegacyOptions = {}, alert: Alert = (m) => console.warn("[legacy]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts }; }
+  decide(input: { ip?: string; method?: string; path?: string;
+    headers?: Record<string, any>; bodyText?: string }) {
+    const result = inspectLegacyRequest(input, this.options);
+    if (result.reasons.length) {
+      this.alert(`LEGACY GUARD ${result.allow ? "MONITOR would deny" : "DENY"} ` +
+        `${String(input.method || "GET").toUpperCase()} ${normalizePath(input.path || "/")} ` +
+        `from ${input.ip ?? "?"}: ${result.reasons.join("; ")}`);
+    }
+    if (result.allow) this.counts.allowed++; else this.counts.denied++;
+    return result;
+  }
+}
+
+// ===== DDOS GUARD: application-layer flood / surge defence =====
+// Honest limit: a single proxy cannot absorb a volumetric network flood —
+// that needs your CDN/host/upstream. This layer sheds application-layer
+// floods fairly: per-IP/subnet/fingerprint/global token buckets, expensive-
+// route weighting, surge detection, and load-shedding that drops scanner/
+// no-UA traffic first while keeping health checks and real visitors alive.
+export type DdosOptions = { mode?: "enforce" | "monitor";
+  perIpPerMinute?: number; perSubnetPerMinute?: number;
+  globalPerMinute?: number; surgeMultiplier?: number;
+  expensivePathPrefixes?: string[] };
+export class DdosGuard {
+  private options: DdosOptions; private alert: Alert;
+  private buckets = new Map<string, number[]>();
+  private minuteCounts: { minute: number; count: number }[] = [];
+  private counts = { allowed: 0, shed: 0, surges: 0 };
+  private surgeUntil = 0;
+  constructor(options: DdosOptions = {}, alert: Alert = (m) => console.warn("[ddos]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts, surge: Date.now() < this.surgeUntil }; }
+  private take(key: string, limit: number, now: number, weight: number): boolean {
+    const recent = (this.buckets.get(key) ?? []).filter((t) => now - t < MINUTE);
+    if (recent.length + weight > limit) { this.buckets.set(key, recent); return false; }
+    for (let i = 0; i < weight; i++) recent.push(now);
+    this.buckets.set(key, recent);
+    if (this.buckets.size > 20_000) this.buckets.clear();
+    return true;
+  }
+  decide(input: { ip?: string; method?: string; path?: string;
+    headers?: Record<string, any>; fingerprint?: string; now?: number }):
+    { allow: boolean; status?: number; reasons: string[]; retryAfterSeconds?: number } {
+    const now = input.now ?? Date.now();
+    const ip = String(input.ip || "?").replace(/^::ffff:/, "");
+    const path = normalizePath(input.path || "/");
+    const method = String(input.method || "GET").toUpperCase();
+    if (["/health", "/healthz", "/__xgo/health"].includes(path)) {
+      return { allow: true, reasons: [] };
+    }
+    const expensive = (this.options.expensivePathPrefixes ??
+      ["/search", "/api/search", "/export", "/report", "/ai", "/api/ai", "/chat"])
+      .some((p) => path.startsWith(normalizePath(p)));
+    const weight = expensive ? 5 : method === "GET" ? 1 : 2;
+    // Surge detection: this minute vs the trailing average minute.
+    const minute = Math.floor(now / MINUTE);
+    let current = this.minuteCounts.find((m) => m.minute === minute);
+    if (!current) { current = { minute, count: 0 }; this.minuteCounts.push(current); }
+    current.count += weight;
+    this.minuteCounts = this.minuteCounts.filter((m) => minute - m.minute <= 15);
+    const past = this.minuteCounts.filter((m) => m.minute < minute);
+    const baseline = past.length
+      ? past.reduce((sum, m) => sum + m.count, 0) / past.length : 0;
+    const globalLimit = this.options.globalPerMinute ?? 6000;
+    if ((baseline >= 100 && current.count > baseline *
+        (this.options.surgeMultiplier ?? 4)) || current.count > globalLimit) {
+      if (now >= this.surgeUntil) {
+        this.counts.surges++;
+        this.alert(`DDOS GUARD surge detected: ${current.count}/min vs baseline ` +
+          `${Math.round(baseline)}/min — shedding low-trust traffic first`);
+      }
+      this.surgeUntil = now + 5 * MINUTE;
+    }
+    const reasons: string[] = [];
+    const subnet = ip.includes(":") ? ip.split(":").slice(0, 4).join(":") + "::/64"
+      : ip.split(".").slice(0, 3).join(".") + ".0/24";
+    if (!this.take("ip:" + ip, this.options.perIpPerMinute ?? 600, now, weight)) {
+      reasons.push("per-IP flood limit");
+    } else if (!this.take("subnet:" + subnet,
+        this.options.perSubnetPerMinute ?? 3000, now, weight)) {
+      reasons.push("per-subnet flood limit (distributed flood)");
+    } else if (input.fingerprint && !this.take("fp:" + input.fingerprint,
+        this.options.perIpPerMinute ?? 600, now, weight)) {
+      reasons.push("per-fingerprint flood limit (IP rotation)");
+    }
+    // During a surge, shed scanner/no-UA/expensive anonymous traffic first.
+    if (!reasons.length && now < this.surgeUntil) {
+      const ua = String(input.headers?.["user-agent"] ?? "");
+      const hasSession = /session|sid|auth|token/i.test(
+        String(input.headers?.cookie ?? ""));
+      if (!ua || AGENT_SCANNER_UA.test(ua) || (expensive && !hasSession)) {
+        reasons.push("surge load-shedding (low-trust traffic first)");
+      }
+    }
+    const denied = reasons.length > 0;
+    const allow = !denied || this.options.mode === "monitor";
+    if (denied && this.counts.shed % 100 === 0) {
+      this.alert(`DDOS GUARD ${allow ? "MONITOR would shed" : "SHED"} ${method} ${path} ` +
+        `from ${ip}: ${reasons.join("; ")}`);
+    }
+    if (allow) this.counts.allowed++; else this.counts.shed++;
+    return { allow, status: allow ? undefined : 429, reasons,
+      retryAfterSeconds: allow ? undefined : 30 };
+  }
+}
+
+// ===== MODEM / ROUTER protection audit (your own network) =====
+// Paste your router settings/export text (never passwords) and get a
+// fail-closed checklist. Guidance only — it never logs into or scans a router.
+export function auditRouterSettings(text: string): { issues: string[]; good: string[] } {
+  const body = String(text || "").toLowerCase();
+  const issues: string[] = []; const good: string[] = [];
+  const check = (bad: RegExp, issue: string, ok?: RegExp, okText?: string) => {
+    if (bad.test(body)) issues.push(issue);
+    else if (ok && ok.test(body) && okText) good.push(okText);
+  };
+  check(/wps\s*(?:enabled|on|true)/, "WPS is on — turn it off (PIN brute-force risk)");
+  check(/upnp\s*(?:enabled|on|true)/, "UPnP is on — turn it off (apps can open inbound ports silently)");
+  check(/remote\s*(?:admin|management|access)\s*(?:enabled|on|true)/,
+    "remote administration is on — turn it off; use your VPN instead");
+  check(/(?:telnet|ftp|snmpv?[12]?)\s*(?:enabled|on|true)/,
+    "legacy Telnet/FTP/SNMP service is on — disable it");
+  check(/wpa2?\s*(?:tkip|wep)|wep\s*(?:enabled|on)/,
+    "weak Wi-Fi encryption (WEP/TKIP) — use WPA3, or WPA2-AES only",
+    /wpa3/, "WPA3 Wi-Fi encryption");
+  check(/default\s*(?:admin\s*)?password|password\s*[:=]\s*(?:admin|password|1234|changeme)\b/,
+    "default/weak router admin password — set a long unique one");
+  check(/port\s*forward(?:ing)?\s*(?:enabled|on)|dmz\s*(?:enabled|on|true)/,
+    "port forwarding/DMZ is on — remove every rule you do not actively need");
+  check(/firmware\s*(?:outdated|old)|auto[- ]?update\s*(?:off|disabled)/,
+    "firmware updates are off/outdated — enable auto-update and reboot monthly",
+    /auto[- ]?update\s*(?:on|enabled)/, "firmware auto-update on");
+  check(/guest\s*network\s*(?:off|disabled)/,
+    "no guest network — put visitors/IoT on a separate guest SSID",
+    /guest\s*network\s*(?:on|enabled)/, "guest network enabled");
+  check(/ipv6\s*firewall\s*(?:off|disabled)/,
+    "IPv6 firewall is off — every device may be directly reachable");
+  check(/dns\s*[:=]\s*(?:8\.8\.8\.8|1\.1\.1\.1)/,
+    "public DNS set on router — fine if deliberate; your own filtering resolver is stronger");
+  if (!issues.length && body.trim()) {
+    good.push("no obvious router risks found in the supplied settings text");
+  }
+  return { issues, good };
+}
+export const ROUTER_GUIDANCE = [
+  "Change the router admin password (long, unique) and turn off remote administration — reach home only through your WireGuard VPN.",
+  "Wi-Fi: WPA3 (or WPA2-AES only), long passphrase, WPS off, separate guest SSID for visitors and smart-home/IoT gear.",
+  "Turn off UPnP, Telnet, FTP and SNMP; delete port-forwarding/DMZ rules you do not actively need.",
+  "Firmware: enable auto-update, reboot monthly, replace modems/routers that no longer get security updates.",
+  "Keep the IPv6 firewall on, use a filtering DNS resolver you chose deliberately, and review connected devices monthly.",
+  "Put the Defence Bot behind the router with only 443 (and WireGuard UDP) reachable; admin paths stay VPN + MFA only.",
+];
+
+
 // Optional CAPTCHA step-up (Turnstile / hCaptcha) for credential routes.
 // Secret comes from an environment variable, never from config files/Git.
 export async function verifyCaptcha(input: { provider: "turnstile" | "hcaptcha";
@@ -2429,7 +3108,8 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
     "minPasswordLength", "leakedPasswordFailClosed", "bindMfaToIp", "persistenceMfa",
     "agentGuard", "credentialGuard", "adminNetwork", "contentSecurityPolicy",
     "gpsDevice", "offline", "blockFile", "logFile", "firewall", "captcha",
-    "allowWebSockets", "maxUploadBytes", "honeytokens", "allowedMethods", "aaa", "imageGuard"]);
+    "allowWebSockets", "maxUploadBytes", "honeytokens", "allowedMethods", "aaa", "imageGuard",
+    "vpn", "dropbox", "aiDefence", "killSwitch", "legacyGuard", "ddosGuard"]);
   for (const key of Object.keys(config ?? {})) {
     if (!known.has(key) && !key.startsWith("_")) warnings.push("unknown config key: " + key);
   }
@@ -2474,6 +3154,38 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
       !(config.imageGuard.maxInspectBytes >= 1024)) {
     errors.push("imageGuard.maxInspectBytes must be at least 1024");
   }
+
+  for (const cidr of config?.vpn?.networks ?? []) {
+    if (/^0\.0\.0\.0\/0$|^::\/0$/.test(String(cidr))) {
+      errors.push("vpn.networks must not be 0.0.0.0/0 or ::/0 (that is the whole internet)");
+    } else if (!isPrivateOrReservedIp(String(cidr).split("/")[0])) {
+      warnings.push("vpn network " + cidr + " is not private/reserved — VPN ranges should be private");
+    }
+  }
+  const peerIps = new Set<string>();
+  for (const peer of config?.vpn?.peers ?? []) {
+    if (!peer?.name || !peer?.ip) errors.push("vpn.peers entries need name and ip");
+    if (peerIps.has(String(peer?.ip))) errors.push("duplicate vpn peer ip: " + peer.ip);
+    peerIps.add(String(peer?.ip));
+    if (peer?.expiresAt && Number.isNaN(Date.parse(peer.expiresAt))) {
+      errors.push("vpn peer " + peer.name + " expiresAt is not a valid date");
+    }
+  }
+  if (config?.vpn?.requireDeviceAssertion &&
+      !process.env[config.vpn.deviceKeyEnv ?? "VPN_DEVICE_KEY"]) {
+    errors.push("vpn.requireDeviceAssertion but " +
+      (config.vpn.deviceKeyEnv ?? "VPN_DEVICE_KEY") + " is not set");
+  }
+  if (config?.vpn?.mode === "monitor") warnings.push("vpn guard is in monitor mode — protected areas are NOT VPN-only yet");
+  if (config?.dropbox?.webhookPaths?.length &&
+      !process.env[config.dropbox.appSecretEnv ?? "DROPBOX_APP_SECRET"]) {
+    warnings.push("dropbox webhook paths set but DROPBOX_APP_SECRET is not set — webhooks will fail closed");
+  }
+  if (config?.killSwitch && !process.env[config.killSwitch.ownerKeyEnv ?? "KILL_SWITCH_KEY"]) {
+    warnings.push("killSwitch configured but KILL_SWITCH_KEY is not set — owner commands will be refused");
+  }
+  if (config?.legacyGuard?.mode === "monitor") warnings.push("legacyGuard is in monitor mode — legacy paths are logged, not blocked");
+  if (config?.ddosGuard?.mode === "monitor") warnings.push("ddosGuard is in monitor mode — floods are logged, not shed");
   for (const token of config?.honeytokens ?? []) {
     if (String(token).length < 12) errors.push("honeytokens must be at least 12 characters");
   }
@@ -2506,6 +3218,10 @@ export function startBot(config: any) {
     "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-forwarded-port",
     "x-real-ip", "forwarded", "x-original-url", "x-rewrite-url",
     "x-http-method-override", "x-method-override", "via",
+    "x-xgo-vpn-peer", "x-xgo-vpn-ts", "x-xgo-vpn-nonce", "x-xgo-vpn-sig",
+    "x-xgo-kill-action", "x-xgo-kill-ts", "x-xgo-kill-nonce", "x-xgo-kill-sig",
+    "x-xgo-role", "x-xgo-role-ts", "x-xgo-role-sig",
+    "dropbox-api-select-user", "dropbox-api-select-admin", "dropbox-api-path-root",
   ]);
   for (const warning of validation.warnings) d.cmd.record("CONFIG WARNING: " + warning, Date.now(), false);
   // Double-layer firewall: L1 edge/protocol runs first, L2 app/WAF on bodies.
@@ -2516,6 +3232,20 @@ export function startBot(config: any) {
     imageGuard: config.imageGuard,
   }, (m) => d.cmd.record(m));
   const aaaGuard = new AaaGuard(config.aaa ?? {}, (m) => d.cmd.record(m));
+  const legacyAdminNetwork = config.adminNetwork
+    ? (String(config.adminNetwork).includes("/") ? String(config.adminNetwork)
+      : String(config.adminNetwork).endsWith(".")
+        ? String(config.adminNetwork) + "0/24" : String(config.adminNetwork) + "/32")
+    : "";
+  const vpnGuard = new VpnGuard({ ...(config.vpn ?? {}),
+    networks: [...(config.vpn?.networks ?? []),
+      ...(legacyAdminNetwork ? [legacyAdminNetwork] : [])] },
+    (m) => d.cmd.record(m));
+  const dropboxGuard = new DropboxGuard(config.dropbox ?? {}, (m) => d.cmd.record(m));
+  const aiGuard = new AiDefenceGuard(config.aiDefence ?? {}, (m) => d.cmd.record(m));
+  const killSwitch = new KillSwitch(config.killSwitch ?? {}, (m) => d.cmd.record(m));
+  const legacyGuard = new LegacyGuard(config.legacyGuard ?? {}, (m) => d.cmd.record(m));
+  const ddosGuard = new DdosGuard(config.ddosGuard ?? {}, (m) => d.cmd.record(m));
   const handle = (req: any, res: any) => {
     req.ip = String(req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
     const l1 = firewall.layer1({ ip: req.ip, method: req.method, url: req.url,
@@ -2529,6 +3259,67 @@ export function startBot(config: any) {
     if (!l3.allow) {
       res.statusCode = l3.status ?? 403;
       return res.end("Blocked by firewall layer 3");
+    }
+    const earlyPath = normalizePath(String(req.url || "/").split("?")[0]);
+    const earlyMethod = String(req.method || "GET").toUpperCase();
+    const earlyPersistence = !["GET", "HEAD", "OPTIONS"].includes(earlyMethod) &&
+      AGENT_PERSISTENCE.test(earlyPath);
+    // Owner kill-switch command channel (signed, replay-proof). If a VPN is
+    // configured, the owner must also be on it. Nobody else can use this.
+    const killPath = normalizePath(config.killSwitch?.path ?? "/__xgo/kill-switch");
+    if (earlyPath === killPath && vpnGuard.configured()) {
+      const ownerVpn = vpnGuard.decide({ ip: req.ip, method: req.method,
+        path: "/admin", headers: req.headers, protectedPaths: ["/admin"] });
+      if (!ownerVpn.allow) {
+        res.statusCode = 403; return res.end("Connect to the VPN first");
+      }
+    }
+    const killCommand = killSwitch.command({ method: req.method, path: earlyPath,
+      headers: req.headers });
+    if (killCommand) {
+      res.writeHead(killCommand.status,
+        { "content-type": "application/json", "cache-control": "no-store" });
+      return res.end(JSON.stringify(killCommand.body));
+    }
+    if (config.killSwitch?.autoEngageOnSwarm !== false &&
+        d.cmd.shield.agent.isSwarm()) {
+      killSwitch.engage("autonomous-agent swarm detected", "auto");
+    }
+    if (dropboxGuard.isWebhookPath(earlyPath) && earlyMethod === "GET") {
+      const challenge = dropboxWebhookChallenge(String(req.url || "").split("?")[1] ?? "");
+      if (challenge) {
+        res.writeHead(200, { "content-type": "text/plain",
+          "x-content-type-options": "nosniff", "cache-control": "no-store" });
+        return res.end(challenge);
+      }
+    }
+    const legacy = legacyGuard.decide({ ip: req.ip, method: req.method,
+      path: earlyPath, headers: req.headers });
+    if (!legacy.allow) {
+      d.cmd.shield.agent.addScore(req.ip, 50, legacy.reasons.join("; "));
+      res.statusCode = legacy.status ?? 403;
+      return res.end("Blocked by legacy guard");
+    }
+    const ddos = ddosGuard.decide({ ip: req.ip, method: req.method, path: earlyPath,
+      headers: req.headers, fingerprint: requestFingerprint(req.headers) });
+    if (!ddos.allow) {
+      res.setHeader("Retry-After", String(ddos.retryAfterSeconds ?? 30));
+      res.statusCode = ddos.status ?? 429;
+      return res.end("Too many requests");
+    }
+    const vpn = vpnGuard.decide({ ip: req.ip, method: req.method, path: earlyPath,
+      persistence: earlyPersistence, headers: req.headers,
+      protectedPaths: [...mfaPaths, ...(config.aaa?.protectedPaths ?? [])] });
+    if (!vpn.allow) {
+      res.statusCode = vpn.status ?? 403;
+      return res.end("Connect to the VPN first");
+    }
+    const killGate = killSwitch.gate({ method: req.method, path: earlyPath,
+      persistence: earlyPersistence, isAi: aiGuard.isAiPath(earlyPath) });
+    if (!killGate.allow) {
+      res.setHeader("Retry-After", "300");
+      res.statusCode = killGate.status ?? 503;
+      return res.end("Temporarily unavailable");
     }
     const aaa = aaaGuard.decide({ ip: req.ip, method: req.method,
       path: String(req.url || "/").split("?")[0], headers: req.headers,
@@ -2584,18 +3375,7 @@ export function startBot(config: any) {
       }
       const persistenceChange = !["GET", "HEAD", "OPTIONS"].includes(method) &&
         AGENT_PERSISTENCE.test(path);
-      // Optional: admin pages only from the VPN. Accepts CIDR
-      // ("10.8.0.0/24") or the older prefix form ("10.8.0.").
-      const adminNetwork = config.adminNetwork
-        ? (String(config.adminNetwork).includes("/")
-          ? String(config.adminNetwork)
-          : String(config.adminNetwork).endsWith(".")
-            ? String(config.adminNetwork) + "0/24" : String(config.adminNetwork) + "/32")
-        : "";
-      if (adminNetwork && !ipInCidr(req.ip, adminNetwork) && isAdminPath(rawUrl, mfaPaths)) {
-        res.statusCode = 403;
-        return res.end("Connect to the VPN first");
-      }
+      // VPN-only admin is enforced by VpnGuard above (incl. legacy adminNetwork).
       if (await gate(req, res)) return;
       // Creating API keys, webhooks, roles, users, backups etc. is how an
       // agent stays inside. Those changes need a fresh MFA cookie first
@@ -2615,6 +3395,7 @@ export function startBot(config: any) {
         : undefined;
       const inspectRoute = !["GET", "HEAD", "OPTIONS"].includes(method) &&
         (AGENT_SENSITIVE.test(path) || persistenceChange || credentialKind !== undefined ||
+         aiGuard.isAiPath(path) || dropboxGuard.isWebhookPath(path) ||
          /^\/(api\/)?(signup|register|login|signin|upload)/i.test(path));
       const declaredLength = Number(req.headers["content-length"] || 0);
       const requestContentType = String(req.headers["content-type"] || "");
@@ -2676,6 +3457,27 @@ export function startBot(config: any) {
           res.statusCode = 403;
           return res.end(imageBlocked ? "Blocked by image guard" : "Blocked by firewall layer 2");
         }
+        const dropbox = dropboxGuard.decide({ method, path, headers: req.headers,
+          rawBody: body, bodyText: body.toString("utf8") });
+        if (!dropbox.allow) {
+          res.statusCode = dropbox.status ?? 403;
+          return res.end("Blocked by Dropbox guard");
+        }
+        const ai = aiGuard.decide({ ip: req.ip, method, path,
+          bodyText: body.toString("utf8"), fingerprint });
+        if (!ai.allow) {
+          if (ai.retryAfterSeconds) res.setHeader("Retry-After", String(ai.retryAfterSeconds));
+          d.cmd.shield.agent.addScore(req.ip, Math.min(ai.score, 60),
+            ai.reasons.join("; ") || "AI defence");
+          res.statusCode = ai.status ?? 403;
+          return res.end(ai.status === 429 ? "Too many requests" : "Blocked by AI defence");
+        }
+        const legacyBody = legacyGuard.decide({ ip: req.ip, method, path,
+          headers: {}, bodyText: body.toString("utf8") });
+        if (!legacyBody.allow) {
+          res.statusCode = legacyBody.status ?? 403;
+          return res.end("Blocked by legacy guard");
+        }
         if (credentialKind && config.captcha &&
             (config.captcha.kinds ?? ["login", "signup", "reset"]).includes(credentialKind)) {
           const text = body.toString("utf8");
@@ -2722,7 +3524,15 @@ export function startBot(config: any) {
             }
           }
         }
-      } else if (credentialKind) {
+      } else if (aiGuard.isAiPath(path)) {
+        const ai = aiGuard.decide({ ip: req.ip, method, path, fingerprint });
+        if (!ai.allow) {
+          if (ai.retryAfterSeconds) res.setHeader("Retry-After", String(ai.retryAfterSeconds));
+          res.statusCode = ai.status ?? 429;
+          return res.end("Too many requests");
+        }
+      }
+      if (!body && credentialKind) {
         // Large/upload-shaped credential requests still get source velocity
         // limits even though the body is not buffered.
         const decision = d.cmd.shield.credentials.check({ kind: credentialKind, ip: req.ip,
@@ -2787,6 +3597,11 @@ export function startBot(config: any) {
         if (AGENT_SENSITIVE.test(path) || persistenceChange || responseHeaders["set-cookie"]) {
           responseHeaders["cache-control"] = "no-store";
         }
+        const location = String(responseHeaders.location ?? "");
+        if (/dropbox/i.test(location) && /[?&](?:dl|raw)=1/.test(location)) {
+          responseHeaders.location = location.replace(/([?&])(?:dl|raw)=1/g, "$1dl=0");
+          d.cmd.record(`DROPBOX GUARD rewrote forced-download redirect for ${path}`, Date.now(), false);
+        }
         const l4 = firewall.layer4({ status, path, host, headers: responseHeaders });
         if (l4.reasons.length) {
           d.cmd.record(`FIREWALL L4 sanitised response for ${path}: ${l4.reasons.join("; ")}`, Date.now(), false);
@@ -2823,6 +3638,14 @@ export function startBot(config: any) {
     const l1 = firewall.layer1({ ip, method: "GET", url: req.url,
       host: req.headers.host, headers: req.headers, rawHeaders: req.rawHeaders });
     if (!l1.allow) return reject(l1.status ?? 403, "Forbidden");
+    const wsPath = normalizePath(String(req.url || "/").split("?")[0]);
+    if (!legacyGuard.decide({ ip, method: "GET", path: wsPath, headers: req.headers }).allow ||
+        !vpnGuard.decide({ ip, method: "GET", path: wsPath, headers: req.headers,
+          protectedPaths: [...mfaPaths, ...(config.aaa?.protectedPaths ?? [])] }).allow ||
+        !killSwitch.gate({ method: "GET", path: wsPath,
+          isAi: aiGuard.isAiPath(wsPath) }).allow) {
+      return reject(403, "Forbidden");
+    }
     if (!d.cmd.shield.check(ip, req.url, Date.now(), { method: "GET", headers: req.headers })) {
       return reject(403, "Forbidden");
     }
@@ -2859,7 +3682,8 @@ export function startBot(config: any) {
     up.end();
   });
   server.listen(config.port, () => console.log("Defence bot listening on port " + config.port));
-  return { server, saveBlocks, firewall, aaaGuard, imageGuard: firewall.imageGuard, ...d };
+  return { server, saveBlocks, firewall, aaaGuard, vpnGuard, dropboxGuard, aiGuard,
+    killSwitch, legacyGuard, ddosGuard, imageGuard: firewall.imageGuard, ...d };
 }
 
 if (process.argv[1]?.endsWith("defence-bot.ts")) {
