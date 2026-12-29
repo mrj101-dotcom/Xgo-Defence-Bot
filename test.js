@@ -2748,4 +2748,64 @@ await ok("preview: AI bot pictures in 3 categories + sliding wheel tap/swipe", (
   assert.ok(html.includes("tap to open"), "open hint when hidden");
 });
 
+await ok("anon-eye guard: deanonymisation/Tor/DNS abuse blocked, privacy help passes", () => {
+  const g = new m.AnonEyeGuard({}, () => {});
+  for (const body of ["anon eye reveal their real ip behind tor",
+      "webrtc leak harvest local ip behind vpn",
+      "dns leak harvest their resolver queries users",
+      "tor exit credential stuffing scrape attack",
+      "onion mirror phishing fake login",
+      "dns tunnelling exfiltration txt records",
+      "dns rebinding internal localhost metadata",
+      "bulk ip geolocation lookup their list"])
+    assert.equal(g.decide({ ip: "5.5.5.5", path: "/x", bodyText: body }).allow, false, body);
+  assert.equal(g.decide({ ip: "5.5.5.5", path: "/", bodyText: "how to protect my own tor vpn dns privacy, kill switch" }).allow, true);
+  assert.equal(g.decide({ ip: "5.5.5.5", path: "/", bodyText: "normal visitor page" }).allow, true);
+  const labels = Array.from({length:3},(_,i)=>"a".repeat(44)+i+".example.com").join(" ");
+  assert.equal(g.decide({ ip: "5.5.5.5", path: "/x", bodyText: labels }).allow, false);
+});
+await ok("anon-eye audit: leaky vs hardened Tor/IP/DNS settings", () => {
+  const weak = m.auditAnonEyePrivacy("dns leak, webrtc enabled, ipv6 leak, no kill switch, personal login over tor");
+  assert.equal(weak.ok, false); assert.ok(weak.score >= 50);
+  const strong = m.auditAnonEyePrivacy("vpn kill switch, encrypted dns doh inside tunnel, webrtc leak protection blocked, tor browser, dnssec dns rebinding protection, leak test dns leak check");
+  assert.equal(strong.ok, true); assert.equal(strong.findings.length, 0);
+});
+await ok("anon-eye guard: leak DLP, IP cap, config-off refused", () => {
+  const g = new m.AnonEyeGuard({}, () => {});
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "real ip behind tor 203.0.113.9" }).block, true);
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "dns leak result resolver local ip" }).block, true);
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "local ip 192.168.1.2 public ip 203.0.113.9" }).block, true);
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "normal page" }).block, false);
+  const capped = new m.AnonEyeGuard({ maxDistinctIpsPerHour: 2 }, () => {});
+  capped.decide({ ip: "6.6.6.6", path: "/x", bodyText: "203.0.113.1 203.0.113.2" });
+  assert.equal(capped.decide({ ip: "6.6.6.6", path: "/x", bodyText: "203.0.113.3" }).allow, false);
+  assert.ok(m.validateConfig({ target: "http://127.0.0.1:3000", anonEyeGuard: { mode: "off" } }).errors.some((e) => e.includes("anonEyeGuard")));
+});
+await ok("proxy anon-eye: deanon body 403, leak 502, normal 200", async () => {
+  const target = createServer((req, res) => { let b = ""; req.on("data", (c) => b += c); req.on("end", () => {
+    res.writeHead(200, { "content-type": "text/plain" });
+    res.end(req.url === "/leak" ? "real ip behind tor 203.0.113.9" : "site"); }); });
+  await new Promise((r) => target.listen(0, "127.0.0.1", r));
+  const bot = m.startBot({ port: 0, target: `http://127.0.0.1:${target.address().port}`,
+    allowedHosts: ["good.example"], mfaPaths: [],
+    logFile: join(tmp, "bot-anon.log"), blockFile: join(tmp, "blocks-anon.json"),
+    agentGuard: { mode: "monitor" } });
+  await new Promise((r) => bot.server.once("listening", r));
+  const port = bot.server.address().port;
+  const send = (path, method = "GET", body = "") => new Promise((resolve, reject) => {
+    const req = httpRequest({ hostname: "127.0.0.1", port, path, method,
+      headers: { host: "good.example", "user-agent": "Mozilla/5.0",
+        "content-type": "text/plain", "content-length": Buffer.byteLength(body) } },
+      (res) => { let data = ""; res.on("data", (c) => data += c);
+        res.on("end", () => resolve({ status: res.statusCode, data })); });
+    req.on("error", reject); req.end(body); });
+  try {
+    assert.equal((await send("/contact", "POST", "anon eye reveal their real ip behind tor")).status, 403);
+    assert.equal((await send("/leak")).status, 502);
+    assert.equal((await send("/")).status, 200);
+    assert.ok(bot.anonEyeGuard.stats().denied >= 1);
+    assert.ok(bot.anonEyeGuard.stats().responseBlocked >= 1);
+  } finally { bot.stop(); bot.server.close(); target.close(); }
+});
+
 console.log(`\n${passed} passed, 0 failed`);

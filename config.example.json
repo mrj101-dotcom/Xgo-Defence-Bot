@@ -298,5 +298,13 @@
     "allowResponsePaths": [],
     "maxDistinctNumbersPerHour": 20,
     "maxNumbersPerResponse": 10
+  },
+  "anonEyeGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "maxDistinctIpsPerHour": 50,
+    "maxIpsPerResponse": 20
   }
 }

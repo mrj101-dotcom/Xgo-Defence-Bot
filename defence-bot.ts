@@ -1665,7 +1665,7 @@ function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret
 
 // ===== built-in setup files =====
 const VPN_SCRIPT = "#!/usr/bin/env bash\n# Xgo hardened WireGuard VPN: admin-only split tunnel. Ubuntu/Debian.\n# Usage: sudo bash vpn-setup.sh your.server.address\n# Military-grade STYLE (zero-trust/fail-closed), not a certification.\nset -euo pipefail\n[ $# -eq 1 ] || { echo \"Usage: sudo bash vpn-setup.sh your.server.address\"; exit 1; }\n[ \"$(id -u)\" -eq 0 ] || { echo \"Run with sudo\"; exit 1; }\n[ ! -e /etc/wireguard/wg0.conf ] || { echo \"wg0.conf already exists; not overwriting\"; exit 1; }\ncase \"$1\" in *[!A-Za-z0-9.-]*|\"\") echo \"Endpoint must be a plain hostname or IP\"; exit 1;; esac\napt-get update && apt-get install -y wireguard qrencode iptables\numask 077\nserver_key=$(wg genkey); client_key=$(wg genkey); shared=$(wg genpsk)\n# No IP forwarding/NAT: VPN peers can reach ONLY this server, nothing else.\ncat > /etc/wireguard/wg0.conf <<CONF\n[Interface]\nAddress = 10.8.0.1/24\nListenPort = 51820\nPrivateKey = $server_key\nSaveConfig = false\nPostUp = iptables -I INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -I INPUT -i wg0 -j DROP; iptables -I FORWARD -i wg0 -j DROP\nPostDown = iptables -D INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -D INPUT -i wg0 -j DROP; iptables -D FORWARD -i wg0 -j DROP\n\n[Peer]\n# staff1 \u2014 rename, set an expiry in config.json vpn.peers, revoke by deleting this block + wg syncconf\nPublicKey = $(echo \"$client_key\" | wg pubkey)\nPresharedKey = $shared\nAllowedIPs = 10.8.0.2/32\nCONF\ncat > staff1.conf <<CONF\n[Interface]\nAddress = 10.8.0.2/32\nPrivateKey = $client_key\nMTU = 1280\n\n[Peer]\nPublicKey = $(echo \"$server_key\" | wg pubkey)\nPresharedKey = $shared\nEndpoint = $1:51820\nAllowedIPs = 10.8.0.1/32\nPersistentKeepalive = 25\nCONF\nchmod 600 /etc/wireguard/wg0.conf staff1.conf\nsysctl -w net.ipv4.ip_forward=0 >/dev/null\nsystemctl enable --now wg-quick@wg0\ncommand -v ufw >/dev/null && ufw allow 51820/udp\nqrencode -t ansiutf8 < staff1.conf\necho \"Done. staff1.conf is SECRET: move it to the device, then delete it here.\"\necho \"Admin paths: set vpn.networks=[\\\"10.8.0.0/24\\\"] + named vpn.peers in config.json.\"\necho \"Rotate keys yearly; revoke a lost device immediately (delete its [Peer] block).\"\n";
-const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60, \"emailCodes\": { \"enabled\": false, \"expiryMinutes\": 10, \"maxAttempts\": 5, \"resendCooldownSeconds\": 60, \"maxSendsPerHour\": 5, \"allowUserMethod\": false } },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 },\n  \"censysGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxServicesPerResponse\": 20 },\n  \"malwareGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"staticGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"scamGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"protectedBrands\": [] },\n  \"videoToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxCapturesPerResponse\": 20 },\n  \"whatsappGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"defenceToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxFindingsPerResponse\": 20 },\n  \"blackTraceGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctIdentitiesPerHour\": 20, \"maxIdentitiesPerResponse\": 10 },\n  \"agentSwarmGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"windowMinutes\": 5, \"maxSourcesPerPayload\": 5, \"maxIpsPerFingerprint\": 5, \"maxSourcesPerPathPerMinute\": 8, \"maxEndpointsPerSwarm\": 10, \"maxBurstPerMinute\": 25, \"maxSourcesPerCategory\": 6 },\n  \"userAccessGuard\": { \"mode\": \"enforce\", \"protectedPaths\": [\"/account\", \"/settings\", \"/profile\", \"/billing\"], \"freshMinutes\": 10, \"allowEmailMethod\": false },\n  \"mobileCompromiseGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctDevicesPerHour\": 20, \"maxIndicatorsPerResponse\": 20, \"requirePhoneBiometricPasskey\": false, \"protectedPaths\": [\"/account\", \"/settings\", \"/profile\", \"/billing\"], \"freshMinutes\": 10 },\n  \"deepHlrGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxNumbersPerResponse\": 10 }\n}\n";
+const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60, \"emailCodes\": { \"enabled\": false, \"expiryMinutes\": 10, \"maxAttempts\": 5, \"resendCooldownSeconds\": 60, \"maxSendsPerHour\": 5, \"allowUserMethod\": false } },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 },\n  \"censysGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxServicesPerResponse\": 20 },\n  \"malwareGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"staticGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"scamGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"protectedBrands\": [] },\n  \"videoToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxCapturesPerResponse\": 20 },\n  \"whatsappGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"defenceToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxFindingsPerResponse\": 20 },\n  \"blackTraceGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctIdentitiesPerHour\": 20, \"maxIdentitiesPerResponse\": 10 },\n  \"agentSwarmGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"windowMinutes\": 5, \"maxSourcesPerPayload\": 5, \"maxIpsPerFingerprint\": 5, \"maxSourcesPerPathPerMinute\": 8, \"maxEndpointsPerSwarm\": 10, \"maxBurstPerMinute\": 25, \"maxSourcesPerCategory\": 6 },\n  \"userAccessGuard\": { \"mode\": \"enforce\", \"protectedPaths\": [\"/account\", \"/settings\", \"/profile\", \"/billing\"], \"freshMinutes\": 10, \"allowEmailMethod\": false },\n  \"mobileCompromiseGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctDevicesPerHour\": 20, \"maxIndicatorsPerResponse\": 20, \"requirePhoneBiometricPasskey\": false, \"protectedPaths\": [\"/account\", \"/settings\", \"/profile\", \"/billing\"], \"freshMinutes\": 10 },\n  \"deepHlrGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxNumbersPerResponse\": 10 },\n  \"anonEyeGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctIpsPerHour\": 50, \"maxIpsPerResponse\": 20 }\n}\n";
 
 // Upgrade: blocked IPs are saved to disk, so a restart no longer frees attackers.
 function keepBlocks(shield: any, file: string) {
@@ -7128,6 +7128,200 @@ export class DeepHlrGuard {
 }
 
 
+// ===== ANON EYE GUARD: Tor / IP / DNS anonymity defence =====
+// "Anon Eye"-style checks probe whether Tor/VPN users can be
+// deanonymised: real IP behind Tor/VPN, DNS leaks, WebRTC local/public
+// IP pairs, IPv6 leaks and fingerprint correlation. This layer blocks
+// deanonymisation and anonymity-abuse aimed at your site/users —
+// reveal-real-IP harvesting, WebRTC/DNS leak collection, Tor-exit
+// credential/scraping abuse, onion-mirror phishing, DNS tunnelling/
+// exfiltration and DNS rebinding to internal addresses — blocks
+// IP/DNS/WebRTC leak results in responses, caps distinct-IP probing
+// per source (hashes only), and audits your own Tor/IP/DNS privacy
+// settings. It never deanonymises, tracks or profiles anyone, and
+// never blocks ordinary Tor/VPN visitors from public pages.
+// Honest limit: a proxy cannot fix a leaky browser/VPN on the user's
+// device — Tor Browser, VPN kill switch, encrypted DNS (DoH/DoT),
+// WebRTC/IPv6 leak control and no personal logins over Tor are the
+// backstops.
+export type AnonEyeOptions = {
+  mode?: "enforce" | "monitor";
+  blockScore?: number;
+  allowPaths?: string[];            // own consented anonymity-check endpoints
+  allowResponsePaths?: string[];    // genuine consented leak-test exports
+  maxDistinctIpsPerHour?: number;
+  maxIpsPerResponse?: number;
+};
+export function inspectAnonEyePayload(text: string):
+  { score: number; reasons: string[] } {
+  let body = String(text || "").slice(0, 262_144).toLowerCase();
+  for (let i = 0; i < 2; i++) {
+    try { const d = decodeURIComponent(body.replace(/\+/g, " ")); if (d === body) break; body = d; }
+    catch { body = body.replace(/\+/g, " "); break; }
+  }
+  const reasons: string[] = []; let score = 0;
+  const hit = (pattern: RegExp, points: number, reason: string) => {
+    if (pattern.test(body)) { score += points; reasons.push(reason); }
+  };
+  hit(/\banon[-\s]?eye\b[^.\n]{0,100}\b(?:reveal|track|find|their|victim|target|real\s+ip|deanonym)/,
+    95, "Anon Eye deanonymisation abuse");
+  hit(/\b(?:reveal|find|get|unmask|deanonym\w*)\b[^.\n]{0,70}\b(?:real\s+ip|true\s+ip|home\s+ip)\b[^.\n]{0,60}\b(?:tor|vpn|proxy|behind|user|their|victim)?\b/,
+    95, "reveal real IP behind Tor/VPN");
+  hit(/\bwebrtc\b[^.\n]{0,80}\b(?:leak|harvest|collect|real\s+ip|local\s+ip|public\s+ip|behind\s+(?:tor|vpn))\b/,
+    90, "WebRTC IP leak harvesting");
+  hit(/\bdns\s+leak\b[^.\n]{0,80}\b(?:harvest|collect|their|victim|target|track|log\s+(?:their|users?))\b|\b(?:collect|log|harvest)\b[^.\n]{0,50}\bdns\s+(?:queries|leaks?|resolver)\b[^.\n]{0,50}\b(?:users?|their|victim)\b/,
+    90, "DNS leak/query harvesting of users");
+  hit(/\btor\s+exit\b[^.\n]{0,80}\b(?:credential|stuffing|scrape|spam|attack|bypass|brute|flood)\b|\b(?:credential\s+stuffing|scraping|spam)\b[^.\n]{0,60}\btor\s+(?:exit|nodes?)\b/,
+    90, "Tor-exit anonymity abuse (stuffing/scraping/spam)");
+  hit(/\b(?:onion|darknet|dark\s+web)\s+(?:mirror|clone|phishing|fake)\b|\bfake\s+onion\b[^.\n]{0,60}\b(?:login|wallet|seed|password)\b/,
+    95, "onion-mirror phishing/clone");
+  hit(/\bdns\s+(?:tunnel\w*|exfil\w*|c2|command)\b|\bexfil\w*\b[^.\n]{0,60}\b(?:dns|txt\s+records?|subdomains?)\b|\biodine\b|\bdnscat\b/,
+    95, "DNS tunnelling/exfiltration");
+  hit(/\bdns\s+rebind\w*\b[^.\n]{0,80}\b(?:internal|localhost|127\.|192\.168|10\.|metadata|router|admin)\b|\brebind\w*\b[^.\n]{0,60}\b(?:internal|localhost|metadata)\b/,
+    95, "DNS rebinding to internal addresses");
+  hit(/\b(?:bulk|mass)\s+(?:ip\s+)?(?:geolocation|geoip|ip\s+lookup)\b|\bip\s+(?:geolocation|lookup)\b[^.\n]{0,70}\b(?:their|victim|target|track|list|bulk)\b/,
+    85, "bulk IP geolocation/tracking lookup");
+  hit(/\bipv6\s+leak\b[^.\n]{0,70}\b(?:harvest|their|victim|track|real\s+ip)\b|\bfingerprint\w*\b[^.\n]{0,70}\b(?:deanonym|link\s+(?:tor|vpn)|correlate\s+(?:tor|vpn|identities))\b/,
+    90, "IPv6-leak / fingerprint deanonymisation correlation");
+  if (/\b(?:how\s+(?:do|to|can)|protect\w*|prevent\w*|defend\w*|defen[cs]e|stop|block|audit\s+(?:my|our|your\s+own)|my\s+own\s+(?:tor|vpn|dns|ip)|check\s+my\s+own|kill\s+switch|privacy|leak\s+test\s+for\s+(?:me|myself))\b/.test(body) &&
+      score < 95) score = Math.min(score, 40);
+  return { score: Math.min(score, 100), reasons };
+}
+export function auditAnonEyePrivacy(input: any):
+  { ok: boolean; score: number;
+    findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] } {
+  const text = (typeof input === "string" ? input : JSON.stringify(input ?? {}))
+    .toLowerCase().slice(0, 262_144);
+  const findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] = [];
+  const exposed = (pattern: RegExp, severity: "critical" | "high" | "medium", reason: string, fix: string) => {
+    if (pattern.test(text)) findings.push({ severity, reason, fix });
+  };
+  exposed(/dns\s+leak(?!\s+(?:check|test|protection))|dns\s+(?:queries\s+)?(?:outside|bypass\w*)\s+(?:the\s+)?(?:vpn|tunnel)|isp\s+dns\s+(?:while|with)\s+vpn/,
+    "critical", "DNS leak outside VPN/Tor tunnel",
+    "Encrypted DNS (DoH/DoT) inside the tunnel; block plaintext DNS egress");
+  exposed(/webrtc\s+(?:enabled|leak(?!\s+(?:protection|check|test)))|webrtc\s+local\s+ip\s+(?:exposed|leaking)/,
+    "high", "WebRTC IP leak enabled",
+    "WebRTC leak protection / mDNS candidates; test local+public IP exposure");
+  exposed(/ipv6\s+leak(?!\s+(?:check|test|protection))|ipv6\s+(?:outside|bypass\w*)\s+(?:vpn|tunnel)/,
+    "high", "IPv6 leak outside tunnel",
+    "Tunnel or block IPv6; kill switch covers IPv6 too");
+  exposed(/no\s+(?:vpn\s+)?kill\s+switch|kill\s+switch\s+(?:off|disabled|missing)/,
+    "critical", "no VPN kill switch",
+    "Kill switch on: traffic stops if tunnel drops, never falls back to real IP");
+  exposed(/split\s+tunnel\w*\s+(?:all|everything|browser)|browser\s+outside\s+(?:vpn|tunnel)/,
+    "high", "split tunnel leaves browser outside protection",
+    "Full tunnel for sensitive use; split tunnel only for named low-risk apps");
+  exposed(/(?:real|home|public)\s+ip\s+(?:published|public|on\s+(?:website|profile|forum))/,
+    "high", "real/home IP published publicly",
+    "Never publish home IP; dynamic IP / CGNAT awareness; broker opt-outs");
+  exposed(/personal\s+(?:login|account|email)\s+(?:over|on)\s+tor|log\s*in\s+to\s+personal\b[^.\n]{0,40}\btor\b/,
+    "high", "personal logins over Tor link identities",
+    "Separate identities: no personal accounts in Tor Browser sessions");
+  exposed(/dns\s+rebind\w*\s+(?:allowed|not\s+blocked)|no\s+dns\s+rebinding\s+protection/,
+    "high", "no DNS rebinding protection",
+    "Rebinding protection: block private/reserved answers for public names");
+  const missing = (present: RegExp, severity: "high" | "medium", reason: string, fix: string) => {
+    if (!present.test(text)) findings.push({ severity, reason, fix });
+  };
+  missing(/kill\s+switch/, "high", "no kill switch mentioned",
+    "VPN kill switch + auto-connect on untrusted networks");
+  missing(/doh|dot|dns[-\s]over[-\s](?:https|tls)|encrypted\s+dns/, "high",
+    "no encrypted DNS mentioned", "DoH/DoT to a resolver you trust, inside the tunnel");
+  missing(/webrtc\s+(?:leak\s+)?(?:protection|blocked|disabled|off)/, "medium",
+    "no WebRTC leak protection mentioned", "WebRTC leak protection; verify local IP hidden");
+  missing(/tor\s+browser|tails|whonix/, "medium",
+    "no Tor Browser/Tails mentioned", "Tor Browser (safest level) or Tails for Tor use, not a normal browser + proxy");
+  missing(/dnssec|dns\s+rebinding\s+protection/, "medium",
+    "no DNSSEC/rebinding protection mentioned", "DNSSEC validation + rebinding protection on resolver/router");
+  missing(/leak\s+test|dns\s+leak\s+check|ip\s+leak\s+check/, "medium",
+    "no IP/DNS leak testing mentioned", "Regular own-device IP/DNS/WebRTC/IPv6 leak tests after updates");
+  const score = Math.min(100, findings.reduce((s, f) =>
+    s + (f.severity === "critical" ? 30 : f.severity === "high" ? 18 : 8), 0));
+  return { ok: !findings.some((f) => f.severity !== "medium"), score, findings };
+}
+export class AnonEyeGuard {
+  private options: AnonEyeOptions;
+  private alert: Alert;
+  private counts = { allowed: 0, denied: 0, responseBlocked: 0 };
+  private ips = new Map<string, Map<string, number>>();
+  constructor(options: AnonEyeOptions = {},
+    alert: Alert = (m) => console.warn("[anon-eye]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts }; }
+  private allowedPath(path: string, prefixes?: string[]): boolean {
+    return (prefixes ?? []).some((prefix) => path.startsWith(normalizePath(prefix)));
+  }
+  decide(input: { ip?: string; path?: string; query?: string;
+      bodyText?: string; headers?: Record<string, any>; now?: number }):
+    { allow: boolean; status?: number; score: number; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowPaths)) {
+      this.counts.allowed++; return { allow: true, score: 0, reasons: [] };
+    }
+    const ua = String(input.headers?.["user-agent"] ?? "");
+    const text = [input.query ?? "", input.bodyText ?? "", ua].join("\n");
+    const attack = inspectAnonEyePayload(text);
+    const reasons = [...attack.reasons]; let score = attack.score;
+    if (/\b(?:anon-?eye|dns-?leak-?harvest|webrtc-?leak|deanonym)/i.test(ua)) {
+      score = Math.max(score, 90); reasons.push("Anon Eye deanonymisation user-agent");
+    }
+    // Long encoded subdomain labels in the query/body = DNS-tunnel shape.
+    const labels = text.match(/\b[a-z0-9+/=_-]{40,}\.[a-z0-9-]{2,}\.[a-z]{2,}\b/gi) ?? [];
+    if (labels.length >= 3) {
+      score = Math.max(score, 90);
+      reasons.push(`DNS tunnelling shape (${labels.length} long encoded subdomains)`);
+    }
+    const now = input.now ?? Date.now();
+    const found = new Set((text.match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g) ?? [])
+      .map((d) => createHash("sha256").update(d).digest("hex").slice(0, 16)));
+    if (found.size) {
+      const source = input.ip ?? "?";
+      const seen = this.ips.get(source) ?? new Map<string, number>();
+      for (const [id, ts] of seen) if (now - ts > 3_600_000) seen.delete(id);
+      for (const id of found) seen.set(id, now);
+      this.ips.set(source, seen);
+      if (seen.size > (this.options.maxDistinctIpsPerHour ?? 50)) {
+        score = Math.max(score, 90);
+        reasons.push(`IP-probing cap (${seen.size}/hour)`);
+      }
+    }
+    const blockScore = this.options.blockScore ?? 55;
+    if (score < blockScore) { this.counts.allowed++; return { allow: true, score, reasons }; }
+    this.counts.denied++;
+    this.alert(`ANON EYE GUARD blocked ${path} from ${input.ip ?? "?"} (score ${score}): ${reasons.join("; ")}`);
+    return { allow: this.options.mode === "monitor", status: 403, score, reasons };
+  }
+  decideResponse(input: { path?: string; bodyText: string }):
+    { block: boolean; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowResponsePaths)) return { block: false, reasons: [] };
+    const reasons: string[] = [];
+    const body = input.bodyText;
+    if (/\b(?:real|true|home)\s+ip\b.{0,80}\b(?:tor|vpn|proxy|behind)\b/i.test(body) &&
+        /\b(?:\d{1,3}\.){3}\d{1,3}\b/.test(body))
+      reasons.push("real IP behind Tor/VPN in response");
+    if (/\b(?:dns\s+leak|webrtc\s+leak|ipv6\s+leak)\b[^.\n]{0,120}\b(?:result|resolver|local\s+ip|public\s+ip|real\s+ip)\b/i.test(body))
+      reasons.push("DNS/WebRTC/IPv6 leak result in response");
+    if (/\blocal\s+ip\b.{0,80}\bpublic\s+ip\b/i.test(body) &&
+        (body.match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g) ?? []).length >= 2)
+      reasons.push("WebRTC local+public IP pair in response");
+    const ips = new Set(body.match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g) ?? []);
+    if (ips.size > (this.options.maxIpsPerResponse ?? 20) &&
+        /\b(?:geolocation|geoip|tor|vpn|resolver|dns)\b/i.test(body))
+      reasons.push(`bulk IP/geo list in response (${ips.size})`);
+    const attack = inspectAnonEyePayload(body);
+    if (attack.score >= (this.options.blockScore ?? 55))
+      reasons.push("Anon Eye pattern in response: " + attack.reasons.slice(0, 3).join("; "));
+    if (!reasons.length) return { block: false, reasons };
+    this.counts.responseBlocked++;
+    const hash = createHash("sha256").update(body).digest("hex").slice(0, 12);
+    this.alert(`ANON EYE GUARD response ${this.options.mode === "monitor" ? "(monitor) would block" : "blocked"} ${path}: ${reasons.join("; ")} (body sha256:${hash})`);
+    return { block: this.options.mode !== "monitor", reasons };
+  }
+}
+
+
 export const HARDENING_ROADMAP = [
   "CDN/host volumetric DDoS absorption in front of this proxy (no single server absorbs a flood).",
   "Passkeys/WebAuthn + mTLS client certificates for admin (stronger than TOTP + VPN address).",
@@ -8163,7 +8357,7 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
     "gpsDevice", "offline", "blockFile", "logFile", "firewall", "captcha",
     "allowWebSockets", "maxUploadBytes", "honeytokens", "allowedMethods", "aaa", "imageGuard",
     "vpn", "dropbox", "aiDefence", "killSwitch", "legacyGuard", "ddosGuard",
-    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard", "subdomainGuard", "censysGuard", "malwareGuard", "staticGuard", "scamGuard", "videoToolsGuard", "whatsappGuard", "defenceToolsGuard", "blackTraceGuard", "agentSwarmGuard", "userAccessGuard", "mobileCompromiseGuard", "deepHlrGuard"]);
+    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard", "subdomainGuard", "censysGuard", "malwareGuard", "staticGuard", "scamGuard", "videoToolsGuard", "whatsappGuard", "defenceToolsGuard", "blackTraceGuard", "agentSwarmGuard", "userAccessGuard", "mobileCompromiseGuard", "deepHlrGuard", "anonEyeGuard"]);
   for (const key of Object.keys(config ?? {})) {
     if (!known.has(key) && !key.startsWith("_")) warnings.push("unknown config key: " + key);
   }
@@ -8595,6 +8789,23 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
       errors.push(`deepHlrGuard.${field} must be between 1 and ${max}`);
     }
   }
+  if (config?.anonEyeGuard?.mode === "off") {
+    errors.push("anonEyeGuard cannot be switched off — use monitor mode to watch first");
+  }
+  if (config?.anonEyeGuard?.mode === "monitor") {
+    warnings.push("anonEyeGuard is in monitor mode — Anon Eye hits are logged, not blocked");
+  }
+  if (config?.anonEyeGuard?.blockScore !== undefined &&
+      !(config.anonEyeGuard.blockScore >= 10 && config.anonEyeGuard.blockScore <= 100)) {
+    errors.push("anonEyeGuard.blockScore must be between 10 and 100");
+  }
+  for (const [field, max] of [["maxDistinctIpsPerHour", 10000],
+      ["maxIpsPerResponse", 1000]] as const) {
+    const value = config?.anonEyeGuard?.[field];
+    if (value !== undefined && !(value >= 1 && value <= max)) {
+      errors.push(`anonEyeGuard.${field} must be between 1 and ${max}`);
+    }
+  }
   for (const token of config?.honeytokens ?? []) {
     if (String(token).length < 12) errors.push("honeytokens must be at least 12 characters");
   }
@@ -8684,6 +8895,7 @@ export function startBot(config: any) {
   const userAccessGuard = new UserAccessAgentGuard(config.userAccessGuard ?? {}, (m) => d.cmd.record(m));
   const mobileCompromiseGuard = new MobileCompromiseGuard(config.mobileCompromiseGuard ?? {}, (m) => d.cmd.record(m));
   const deepHlrGuard = new DeepHlrGuard(config.deepHlrGuard ?? {}, (m) => d.cmd.record(m));
+  const anonEyeGuard = new AnonEyeGuard(config.anonEyeGuard ?? {}, (m) => d.cmd.record(m));
   const handle = (req: any, res: any) => {
     req.ip = String(req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
     const l1 = firewall.layer1({ ip: req.ip, method: req.method, url: req.url,
@@ -8770,6 +8982,13 @@ export function startBot(config: any) {
       d.cmd.shield.agent.addScore(req.ip, 60, deepHlrEarly.reasons.join("; "));
       res.statusCode = deepHlrEarly.status ?? 403;
       return res.end("Blocked by Deep-HLR guard");
+    }
+    const anonEyeEarly = anonEyeGuard.decide({ ip: req.ip, path: earlyPath,
+      query: String(req.url || "").split("?")[1] ?? "", headers: req.headers });
+    if (!anonEyeEarly.allow) {
+      d.cmd.shield.agent.addScore(req.ip, 60, anonEyeEarly.reasons.join("; "));
+      res.statusCode = anonEyeEarly.status ?? 403;
+      return res.end("Blocked by Anon Eye guard");
     }
     const osintEarly = osintPrivacyGuard.decide({ ip: req.ip, path: earlyPath,
       query: String(req.url || "").split("?")[1] ?? "", headers: req.headers });
@@ -9110,6 +9329,15 @@ export function startBot(config: any) {
             deepHlrBody.reasons.join("; ") || "Deep-HLR guard");
           res.statusCode = deepHlrBody.status ?? 403;
           return res.end("Blocked by Deep-HLR guard");
+        }
+        const anonEyeBody = anonEyeGuard.decide({ ip: req.ip, path,
+          query: rawUrl.split("?")[1] ?? "", headers: req.headers,
+          bodyText: inspectionBody.toString("utf8") });
+        if (!anonEyeBody.allow) {
+          d.cmd.shield.agent.addScore(req.ip, Math.min(anonEyeBody.score, 80),
+            anonEyeBody.reasons.join("; ") || "Anon Eye guard");
+          res.statusCode = anonEyeBody.status ?? 403;
+          return res.end("Blocked by Anon Eye guard");
         }
         const osintBody = osintPrivacyGuard.decide({ ip: req.ip, path,
           query: rawUrl.split("?")[1] ?? "", headers: req.headers,
@@ -9460,7 +9688,11 @@ export function startBot(config: any) {
               ? deepHlrGuard.decideResponse({ path,
                   bodyText: decodedHeld.body.toString("utf8") })
               : { block: false, reasons: [] as string[] };
-            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block || blackTraceVerdict.block || agentSwarmVerdict.block || mobileVerdict.block || deepHlrVerdict.block) {
+            const anonEyeVerdict = decodedHeld.ok && decodedHeld.body
+              ? anonEyeGuard.decideResponse({ path,
+                  bodyText: decodedHeld.body.toString("utf8") })
+              : { block: false, reasons: [] as string[] };
+            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block || blackTraceVerdict.block || agentSwarmVerdict.block || mobileVerdict.block || deepHlrVerdict.block || anonEyeVerdict.block) {
               r.destroy();
               if (!res.headersSent) {
                 res.writeHead(502, { "content-type": "text/plain",
@@ -9522,7 +9754,9 @@ export function startBot(config: any) {
             bodyText: decodedHeld.body.toString("utf8") });
           const deepHlrVerdict = deepHlrGuard.decideResponse({ path,
             bodyText: decodedHeld.body.toString("utf8") });
-          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block || blackTraceVerdict.block || agentSwarmVerdict.block || mobileVerdict.block || deepHlrVerdict.block) {
+          const anonEyeVerdict = anonEyeGuard.decideResponse({ path,
+            bodyText: decodedHeld.body.toString("utf8") });
+          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block || blackTraceVerdict.block || agentSwarmVerdict.block || mobileVerdict.block || deepHlrVerdict.block || anonEyeVerdict.block) {
             res.writeHead(502, { "content-type": "text/plain",
               "cache-control": "no-store" });
             res.end("Bad gateway");
@@ -9563,7 +9797,9 @@ export function startBot(config: any) {
       host: req.headers.host, headers: req.headers, rawHeaders: req.rawHeaders });
     if (!l1.allow) return reject(l1.status ?? 403, "Forbidden");
     const wsPath = normalizePath(String(req.url || "/").split("?")[0]);
-    if (!deepHlrGuard.decide({ ip, path: wsPath,
+    if (!anonEyeGuard.decide({ ip, path: wsPath,
+          query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
+        !deepHlrGuard.decide({ ip, path: wsPath,
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
         !mobileCompromiseGuard.decide({ ip, path: wsPath,
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
@@ -9639,7 +9875,7 @@ export function startBot(config: any) {
   });
   server.listen(config.port, () => console.log("Defence bot listening on port " + config.port));
   return { server, saveBlocks, firewall, aaaGuard, vpnGuard, dropboxGuard, aiGuard,
-    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard, subdomainGuard, censysGuard, malwareGuard, staticGuard, scamGuard, videoToolsGuard, whatsappGuard, defenceToolsGuard, blackTraceGuard, agentSwarmGuard, userAccessGuard, mobileCompromiseGuard, deepHlrGuard,
+    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard, subdomainGuard, censysGuard, malwareGuard, staticGuard, scamGuard, videoToolsGuard, whatsappGuard, defenceToolsGuard, blackTraceGuard, agentSwarmGuard, userAccessGuard, mobileCompromiseGuard, deepHlrGuard, anonEyeGuard,
     imageGuard: firewall.imageGuard, ...d };
 }
 
@@ -10101,6 +10337,26 @@ if (process.argv[1]?.endsWith("defence-bot.ts")) {
         if (!result.ok) process.exitCode = 1;
       } catch (e: any) {
         console.log(`Could not audit Deep-HLR privacy (${e.message})`);
+        process.exitCode = 2;
+      }
+    }
+  } else if (process.argv.includes("--audit-anon-eye")) {
+    const file = process.argv[process.argv.indexOf("--audit-anon-eye") + 1];
+    if (!file) {
+      console.log("Usage: defence-bot.ts --audit-anon-eye <settings.txt|json>");
+      process.exitCode = 2;
+    } else {
+      try {
+        const result = auditAnonEyePrivacy(readFileSync(file, "utf8"));
+        console.log(`Anon Eye Tor/IP/DNS privacy risk score ${result.score}/100`);
+        for (const finding of result.findings) {
+          console.log(`${finding.severity.toUpperCase()} ${finding.reason} — ${finding.fix}`);
+        }
+        console.log(result.ok ? "No critical/high Anon Eye Tor/IP/DNS exposure found"
+          : "Anon Eye Tor/IP/DNS exposure found — fix the items above, then re-audit");
+        if (!result.ok) process.exitCode = 1;
+      } catch (e: any) {
+        console.log(`Could not audit Anon Eye privacy (${e.message})`);
         process.exitCode = 2;
       }
     }

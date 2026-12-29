@@ -553,6 +553,23 @@ keys, webhooks or admin users):
   own authorised multi-agent endpoints go in `allowPaths`, monitor mode
   watches first, and it cannot be switched off. Defence of your own
   site only — it never commands anyone else's agents.
+- **Anon Eye Guard (Tor / IP / DNS defence)** — blocks
+  deanonymisation aimed at your site/users: reveal-real-IP behind
+  Tor/VPN, WebRTC local/public IP harvesting, DNS-leak and IPv6-leak
+  collection, fingerprint correlation, Tor-exit credential
+  stuffing/scraping/spam, onion-mirror phishing, bulk IP geolocation,
+  DNS tunnelling/exfiltration (long encoded subdomains) and DNS
+  rebinding to internal addresses. Response DLP blocks real-IP,
+  DNS/WebRTC/IPv6 leak results, WebRTC IP pairs and bulk IP/geo
+  lists (hash-only logging); distinct-IP probing is capped per source
+  (hashes only). `auditAnonEyePrivacy()` / `--audit-anon-eye <file>`
+  audits your own Tor/IP/DNS settings (DNS/WebRTC/IPv6 leaks, kill
+  switch, split tunnel, personal logins over Tor, rebinding
+  protection, encrypted DNS, Tor Browser, leak testing) with fixes.
+  Ordinary Tor/VPN visitors to public pages are not blocked; it never
+  deanonymises or tracks anyone. `anonEyeGuard.allowPaths` is for own
+  consented anonymity-check endpoints; monitor mode logs first; it
+  cannot be switched off.
 - **User Access Agent Guard (extra security for agents in user areas)**
   — agent-like requests (agent/bot/tool user-agents, agent/MCP identity
   headers, headless/automation signals) to `/account`, `/settings`,
