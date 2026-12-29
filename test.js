@@ -2778,7 +2778,7 @@ await ok("preview: compact bottom icons slide left and loop from the right", () 
   // Professional front: badge, gradient title, tagline, stats, working CTAs.
   for (const marker of ["Xgo Australia · Defensive Security", 'class="tagline"',
       "checking every request before it ever reaches you", 'class="hero-stats"',
-      "<b>42</b> defence pages", "<b>223</b> tests passing",
+      "<b>43</b> defence pages", "<b>232</b> tests passing",
       'data-goto="guide"', 'data-goto="setupsteps"', "button[data-goto]"])
     assert.ok(html.includes(marker), marker);
 });
@@ -3189,10 +3189,10 @@ await ok("eagle osint guard: dossier DLP + config-off refused + preview page", (
   const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
   for (const marker of ['id="eagleosint"', 'data-p="eagleosint"', "#cyber-eagleosint",
       "Eagle OSINT Guard — one-seed dossier defence", "--audit-eagle-osint",
-      "<b>42</b> defence pages", "<b>223</b> tests passing"])
+      "<b>43</b> defence pages", "<b>232</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   const btns = [...html.matchAll(/data-p="([^"]+)"/g)].map((x) => x[1]);
-  assert.equal(btns.length, 42);
+  assert.equal(btns.length, 43);
   for (const b of btns) assert.ok(html.includes(`id="${b}"`), b);
 });
 await ok("proxy eagle osint: tool command body 403, dossier leak 502, normal 200", async () => {
@@ -3235,8 +3235,8 @@ await ok("preview: Set it up opens its own setup-steps photo page with setup ico
     assert.ok(html.includes(marker), marker);
   assert.equal((html.match(/class="step-num"/g) ?? []).length, 7, "seven setup steps");
   const btns = [...html.matchAll(/data-p="([^"]+)"/g)].map((x) => x[1]);
-  assert.equal(btns.length, 42);
-  assert.equal(new Set(btns).size, 42, "unique wheel icons");
+  assert.equal(btns.length, 43);
+  assert.equal(new Set(btns).size, 43, "unique wheel icons");
   for (const b of btns) assert.ok(html.includes(`id="${b}"`), b);
 });
 
@@ -3290,10 +3290,10 @@ await ok("anti-malware guard: ransom/fake-AV DLP + config-off refused + preview 
   const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
   for (const marker of ['id="antimalware"', 'data-p="antimalware"', "#cyber-antimalware",
       "Anti-Malware Guard — anti-malware program defence", "--audit-antimalware",
-      "<b>42</b> defence pages", "<b>223</b> tests passing"])
+      "<b>43</b> defence pages", "<b>232</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   const btns = [...html.matchAll(/data-p="([^"]+)"/g)].map((x) => x[1]);
-  assert.equal(btns.length, 42);
+  assert.equal(btns.length, 43);
   for (const b of btns) assert.ok(html.includes(`id="${b}"`), b);
 });
 await ok("proxy anti-malware: malware body 403, ransom leak 502, normal 200", async () => {
@@ -3335,7 +3335,7 @@ await ok("preview: smaller phone font wraps inside the screen (no cut-off text)"
       ".step>div{flex:1 1 auto}",
       "pre{white-space:pre-wrap;overflow-wrap:anywhere",
       "code{overflow-wrap:anywhere",
-      "<b>223</b> tests passing"])
+      "<b>232</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   assert.ok(/\.step-list,\.step,\.step>div[^}]*min-width:0/.test(html), "step children shrink");
 });
@@ -3365,11 +3365,11 @@ await ok("preview: Attack Test page with simulated false-attack results", () => 
       "Attack Test — simulated false attacks", "19/19 simulated attacks blocked",
       "4/4 normal visits allowed", "npm run simulate", "--simulate-attacks",
       "not</b> proof that nobody can ever attack",
-      "<b>42</b> defence pages", "<b>223</b> tests passing"])
+      "<b>43</b> defence pages", "<b>232</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   const btns = [...html.matchAll(/data-p="([^"]+)"/g)].map((x) => x[1]);
-  assert.equal(btns.length, 42);
-  assert.equal(new Set(btns).size, 42, "unique wheel icons");
+  assert.equal(btns.length, 43);
+  assert.equal(new Set(btns).size, 43, "unique wheel icons");
   for (const b of btns) assert.ok(html.includes(`id="${b}"`), b);
 });
 await ok("false-attack simulation is loopback-only and documented honestly", () => {
@@ -3390,48 +3390,59 @@ await ok("false-attack simulation is loopback-only and documented honestly", () 
     assert.ok(readme.includes(marker), marker);
 });
 
-await ok("preview: Buy Now Gumroad button (button only, listing not published)", () => {
+await ok("preview: subscription only, Buy Now deleted, Stripe live + PayPal being set up", () => {
   const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
-  for (const marker of ['class="cta-buy"', "Buy Now on Gumroad — US$19",
-      'href="https://moelicious7.gumroad.com/"',
-      'target="_blank"', 'rel="noopener noreferrer"',
-      "pay only on gumroad.com",
-      "Defence Bot Gumroad listing is not published yet",
-      "<b>223</b> tests passing"])
+  for (const marker of ['class="cta-subscribe"',
+      "Premium — A$20/month full access",
+      "independent payments with Stripe or PayPal",
+      "Pay only on the real Stripe or PayPal checkout",
+      "https://buy.stripe.com/7sY14nbvdgUp8IebJM33W00", "Stripe checkout is live", "PayPal checkout is still being set up",
+      "phone app, PC/Windows software, Mac and Linux programs",
+      "<b>232</b> tests passing"])
     assert.ok(html.includes(marker), marker);
-  // Button only: no invented product listing URL, no in-app payment fields.
-  assert.ok(!/moelicious7\.gumroad\.com\/l\//.test(html), "no fake listing link");
+  assert.ok(!html.includes("Buy Now"), "Buy Now button deleted");
+  assert.ok(!html.includes("cta-buy"), "buy button class deleted");
+  assert.ok(!html.includes("US$19"), "one-time price deleted");
+  // No invented product listing URL, no in-app payment fields.
+  assert.ok(!html.includes("moelicious7.gumroad.com"), "no Gumroad purchase link");
+  assert.ok(html.includes("https://buy.stripe.com/7sY14nbvdgUp8IebJM33W00"), "live Stripe Payment Link present");
+  assert.ok(!/paypal\.com\/(?:webapps|ncp|subscribe)/.test(html), "no fake PayPal checkout link");
   assert.ok(!/type="(?:password|text)"[^>]*(?:card|cvv)/i.test(html), "no card fields");
   const readme = readFileSync(new URL("./README.md", import.meta.url), "utf8");
-  for (const marker of ["## Buy Now (Gumroad)", "https://moelicious7.gumroad.com/",
-      "not published yet", "223 tests"])
+  for (const marker of ["## Premium subscription (independent — Stripe + PayPal)",
+      "PAYMENTS-DESIGN.md", "232 tests"])
     assert.ok(readme.includes(marker), marker);
+  const listing = readFileSync(new URL("./PAYMENTS-DESIGN.md", import.meta.url), "utf8");
+  for (const marker of ["A$20/month", "Stripe Payment Link", "PayPal",
+      "Customer Portal", "no secret key", "Stripe live",
+      "never in chat"])
+    assert.ok(listing.includes(marker), marker);
 });
 
 await ok("preview: professional product information inside the guide", () => {
   const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
   for (const marker of ['id="product-info"',
       "professional product information", "What you get",
-      "Protection included", "Requirements", "Price &amp; buying",
-      "223 test groups", "not</b> a military certification",
-      "Pay only on gumroad.com", "<b>223</b> tests passing"])
+      "Protection included", "Requirements", "Premium subscription",
+      "232 test groups", "not</b> a military certification",
+      "Pay only on the real Stripe or PayPal checkout", "<b>232</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   const readme = readFileSync(new URL("./README.md", import.meta.url), "utf8");
   for (const marker of ["## Professional product information",
-      "223 test groups", "Node 22.6+"])
+      "232 test groups", "Node 22.6+"])
     assert.ok(readme.includes(marker), marker);
 });
 
-await ok("preview: A$20/month subscription package (button only, not published)", () => {
+await ok("preview: A$20/month Premium subscription kept (Stripe live)", () => {
   const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
   for (const marker of ['class="cta-subscribe"',
-      "Subscribe — A$20/month package", "A$20/month</b> subscription package",
-      "cancel any time on Gumroad once live",
-      "no payment is taken in this app", "<b>223</b> tests passing"])
+      "Premium — A$20/month full access", "Premium subscription A$20/month = full access to everything in the app</b>",
+      "cancel any time with Stripe (or PayPal once live)",
+      "no payment is taken in this app", "<b>232</b> tests passing"])
     assert.ok(html.includes(marker), marker);
-  assert.ok(!/moelicious7\.gumroad\.com\/l\//.test(html), "no fake listing link");
+  assert.ok(!html.includes("moelicious7.gumroad.com"), "no Gumroad purchase link");
   const readme = readFileSync(new URL("./README.md", import.meta.url), "utf8");
-  for (const marker of ["A$20/month subscription package", "223 tests"])
+  for (const marker of ["Premium — A$20/month full access", "232 tests"])
     assert.ok(readme.includes(marker), marker);
 });
 
@@ -3460,40 +3471,40 @@ await ok("software doctor: old Node, missing files and bad config are flagged", 
   const fresh = m.softwareDoctor({ platform: "linux", nodeVersion: "24.0.0",
     env: {}, exists: (f) => f !== "config.json", read: () => "{}" });
   assert.ok(fresh.checks.some((c) => c.name === "Config" && !c.ok &&
-    c.detail.includes("--init")));
+    c.detail.includes("npm run setup")));
 });
 await ok("software package: launchers for Windows/Mac/Linux + design doc", () => {
   const read = (f) => readFileSync(new URL("./" + f, import.meta.url), "utf8");
   for (const marker of ["start-windows.bat", "node", "--doctor",
-      "--simulate-attacks", "First-time setup"])
+      "--simulate-attacks", "One-click setup"])
     assert.ok(read("start-windows.bat").includes(marker) ||
       marker === "start-windows.bat", marker);
   for (const f of ["start-macos.command", "start-linux.sh"]) {
     const s = read(f);
     assert.ok(s.startsWith("#!/usr/bin/env bash"), f);
-    for (const marker of ["--doctor", "--simulate-attacks", "--init",
+    for (const marker of ["--doctor", "--simulate-attacks", "--one-click-setup",
         "Node.js 22.6"]) assert.ok(s.includes(marker), f + " " + marker);
   }
   const design = read("SOFTWARE-DESIGN.md");
   for (const marker of ["Software Design", "Windows", "macOS", "Linux",
       "A$20/month", "not signed native installers",
-      "pull-request only", "223 test groups"])
+      "pull-request only", "232 test groups"])
     assert.ok(design.includes(marker), marker);
   const pkg = JSON.parse(read("package.json"));
   assert.ok(pkg.scripts.doctor.includes("--doctor"));
 });
-await ok("preview: Software design page, 42 pages/icons matching", () => {
+await ok("preview: Software design page, 43 pages/icons matching", () => {
   const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
   for (const marker of ['id="software"', 'data-p="software"',
       "#cyber-software", "Software design — Windows, Mac",
       "start-windows.bat", "start-macos.command", "start-linux.sh",
       "npm run doctor", "SOFTWARE-DESIGN.md",
       "script launchers</b>, not signed native installers",
-      "<b>42</b> defence pages", "<b>223</b> tests passing"])
+      "<b>43</b> defence pages", "<b>232</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   const btns = [...html.matchAll(/data-p="([^"]+)"/g)].map((x) => x[1]);
-  assert.equal(btns.length, 42);
-  assert.equal(new Set(btns).size, 42, "unique wheel icons");
+  assert.equal(btns.length, 43);
+  assert.equal(new Set(btns).size, 43, "unique wheel icons");
   for (const b of btns) assert.ok(html.includes(`id="${b}"`), b);
 });
 
@@ -3503,7 +3514,7 @@ await ok("software: separate program for phone, Windows, Mac and Linux", () => {
   for (const marker of ["separate program for phone, Windows, Mac and Linux",
       "Phone program", "Windows program", "Mac program", "Linux program",
       "Engine runs on your server/computer",
-      "<b>42</b> defence pages", "<b>223</b> tests passing"])
+      "<b>43</b> defence pages", "<b>232</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   const design = readFileSync(new URL("./SOFTWARE-DESIGN.md", import.meta.url), "utf8");
   for (const marker of ["Separate program for each platform",
@@ -3513,6 +3524,193 @@ await ok("software: separate program for phone, Windows, Mac and Linux", () => {
       "Xgo-Defence-Bot-Linux-v1000.0.zip",
       "not inside the phone"])
     assert.ok(design.includes(marker), marker);
+});
+
+await ok("preview: Phone App design page, phone-sized mockup, 43 pages/icons", () => {
+  const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
+  for (const marker of ['id="phoneapp"', 'data-p="phoneapp"', "#cyber-phoneapp",
+      "Phone App design", "phone-frame", "data-phone-tab=\"home\"",
+      "data-phone-tab=\"alerts\"", "data-phone-tab=\"layers\"",
+      "data-phone-tab=\"buy\"", "sample data",
+      "<b>43</b> defence pages", "<b>232</b> tests passing"])
+    assert.ok(html.includes(marker), marker);
+  const btns = [...html.matchAll(/data-p="([^"]+)"/g)].map((x) => x[1]);
+  assert.equal(btns.length, 43);
+  assert.equal(new Set(btns).size, 43, "unique wheel icons");
+  for (const b of btns) assert.ok(html.includes(`id="${b}"`), b);
+  const tabs = [...html.matchAll(/data-phone-tab="([^"]+)"/g)].map((x) => x[1]);
+  const screens = [...html.matchAll(/data-phone-screen="([^"]+)"/g)].map((x) => x[1]);
+  assert.deepEqual([...tabs].sort(), [...screens].sort(), "every phone tab has a screen");
+});
+await ok("phone app design: Google Play design, honest not-submitted limits", () => {
+  const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
+  for (const marker of ["Google Play ready design", "Android App Bundle (AAB)",
+      "Trusted Web Activity", "512×512", "1024×500", "1080×1920",
+      "Google Play Billing", "not on Google Play yet and nothing has been submitted",
+      "developer account", "trademark check",
+      "not inside the phone", "PHONE-APP-DESIGN.md",
+      "Subscription extra features", "Future updates + new layers",
+      "Priority support", "up to 3 websites",
+      "downloaded copy keeps working"])
+    assert.ok(html.includes(marker), marker);
+  assert.ok(!/play\.google\.com\/store\/apps\/details/.test(html),
+    "no fake Google Play listing link");
+  const design = readFileSync(new URL("./PHONE-APP-DESIGN.md", import.meta.url), "utf8");
+  for (const marker of ["Phone App Design", "Google Play", "AAB",
+      "Digital Asset Links", "Data safety", "Standard $10", "A$20/month",
+      "not submitted", "232 test groups", "sample data",
+      "Subscription extra features", "up to 3 websites",
+      "keeps working", "no remote kill switch"])
+    assert.ok(design.includes(marker), marker);
+});
+await ok("phone app design: manifest shortcut + README documented", () => {
+  const man = JSON.parse(readFileSync(new URL("./manifest.webmanifest", import.meta.url), "utf8"));
+  assert.ok(man.shortcuts.some((s) => s.url.endsWith("#phoneapp")), "Phone App shortcut");
+  assert.equal(man.display, "standalone");
+  const readme = readFileSync(new URL("./README.md", import.meta.url), "utf8");
+  for (const marker of ["Phone App", "PHONE-APP-DESIGN.md",
+      "not on Google Play yet, nothing submitted", "232 tests"])
+    assert.ok(readme.includes(marker), marker);
+});
+await ok("phone app design: buy/subscribe inside phone, no fake listing", () => {
+  const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
+  const phone = html.slice(html.indexOf('id="phoneapp"'), html.indexOf('id="twofactor"'));
+  for (const marker of ["Standard app — $10 (half access)", "Premium — A$20/month (full access)",
+      "https://buy.stripe.com/7sY14nbvdgUp8IebJM33W00", "Subscribe with Stripe", "pay only on the real Stripe checkout",
+      "PayPal still being set up"])
+    assert.ok(phone.includes(marker), marker);
+  assert.ok(!phone.includes("moelicious7.gumroad.com"), "no Gumroad purchase link");
+  assert.ok(!/type="(?:password|text)"[^>]*(?:card|cvv)/i.test(phone), "no card fields");
+});
+
+await ok("app tiers: Standard $10 half access, Premium A$20/month full access", () => {
+  const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
+  const phone = html.slice(html.indexOf('id="phoneapp"'), html.indexOf('id="twofactor"'));
+  for (const marker of ["Standard app — $10", "Standard gets half the app features",
+      "half access", "Premium full access",
+      "Premium subscription A$20/month unlocks full access to everything in the app",
+      "All 43 defence pages", "🔒 Premium", "unlocked ✓",
+      "returns to Standard half access",
+      "Stripe billing is live; in-app tier locking is still being finished",
+      "<b>232</b> tests passing"])
+    assert.ok(phone.includes(marker) || html.includes(marker), marker);
+  assert.ok(!phone.includes("moelicious7.gumroad.com"), "no Gumroad tier link");
+  const design = readFileSync(new URL("./PHONE-APP-DESIGN.md", import.meta.url), "utf8");
+  for (const marker of ["Standard half / Premium full access",
+      "Standard app ($10) gets half the app features",
+      "full access to everything in the", "232 test groups"])
+    assert.ok(design.includes(marker), marker);
+  const readme = readFileSync(new URL("./README.md", import.meta.url), "utf8");
+  for (const marker of ["Standard app $10 — half the app features",
+      "Premium A$20/month subscription — full access to everything in",
+      "232 tests"])
+    assert.ok(readme.includes(marker), marker);
+});
+
+await ok("preview: icon bar hidden by default, swipe left/right between pages", () => {
+  const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
+  // Icon bar starts hidden: body class + collapsed handle; Show icons reopens it.
+  assert.ok(html.includes('<body class="wheel-hidden">'), "hidden by default");
+  assert.ok(html.includes('id="wheel-toggle" aria-expanded="false"'), "handle collapsed");
+  assert.ok(html.includes("Show icons ▴ tap to open"), "show handle label");
+  assert.ok(html.includes("setWheel(!document.body.classList.contains('wheel-hidden'))"),
+    "handle still toggles the bar");
+  // Swipe navigation: left = next, right = previous, loops around all pages.
+  for (const marker of ["function goPage(dir)", "goPage(dx<0?1:-1)",
+      "(currentPageIndex+dir+buttons.length)%buttons.length",
+      "Math.abs(dx)<56", "Math.abs(dx)<Math.abs(dy)*1.6", "dt>700",
+      "touchstart", "touchend", "touchcancel"])
+    assert.ok(html.includes(marker), marker);
+  // Swipes on interactive bits never change the page; vertical scroll kept.
+  assert.ok(html.includes("e.target.closest('nav,button,a,input,select,textarea,label,pre,.phone-frame')"),
+    "interactive swipe guard");
+  assert.ok(html.includes("main,header{touch-action:pan-y}"), "vertical scrolling kept");
+  // Page pill shows where you are; slide-in direction + reduced motion.
+  for (const marker of ['id="page-indicator"', "· swipe ›", "page-in-next",
+      "page-in-prev", "swipe-next", "swipe-prev",
+      "Swipe pages, icon bar hidden", "swipe left for the next page",
+      "<b>232</b> tests passing"])
+    assert.ok(html.includes(marker), marker);
+  const readme = readFileSync(new URL("./README.md", import.meta.url), "utf8");
+  for (const marker of ["icon bar is hidden by default", "swipe left",
+      "Show icons", "232 tests"])
+    assert.ok(readme.includes(marker), marker);
+});
+
+await ok("one-click setup: config + secret keys created, never overwritten, no values printed", () => {
+  const files = {};
+  const write = (name, text, mode) => {
+    if (name in files) throw new Error("exists");
+    files[name] = { text, mode };
+  };
+  const r = m.oneClickSetup({ host: "https://Example.COM/shop",
+    target: "http://127.0.0.1:3000", write,
+    secretFor: (n) => "test-secret-for-" + n + "-0123456789abcdef" });
+  assert.deepEqual(r.created.sort(), [".env", "config.json", "vpn-setup.sh"]);
+  assert.deepEqual(r.kept, []);
+  const cfg = JSON.parse(files["config.json"].text);
+  assert.deepEqual(cfg.allowedHosts, ["example.com", "www.example.com"]);
+  assert.deepEqual(cfg.trustedOrigins, ["https://example.com"]);
+  assert.equal(cfg.agentGuard.mode, "monitor", "monitor mode first");
+  assert.equal(files[".env"].mode, 0o600, "private .env");
+  const env = m.parseDotEnv(files[".env"].text);
+  for (const n of m.ONE_CLICK_SECRET_NAMES)
+    assert.ok(env[n] && env[n].length >= 32, n + " generated");
+  assert.ok(!JSON.stringify(r.nextSteps).includes("test-secret"),
+    "next steps never carry secret values");
+  assert.ok(r.nextSteps.some((s) => s.includes("DNS")), "DNS owner step listed");
+  assert.ok(r.nextSteps.some((s) => s.includes("npm start")), "start step listed");
+  // Running again keeps everything (never overwrites your setup/keys).
+  const again = m.oneClickSetup({ host: "example.com", write,
+    secretFor: () => "different-secret-0123456789abcdef0123" });
+  assert.deepEqual(again.created, []);
+  assert.deepEqual(again.kept.sort(), [".env", "config.json", "vpn-setup.sh"]);
+  assert.ok(files[".env"].text.includes("test-secret-for-LOG_KEY"),
+    "original keys kept");
+  // Bad input is refused plainly.
+  assert.throws(() => m.oneClickSetup({ host: "bad host!", write }), /plain hostname/);
+  assert.throws(() => m.oneClickSetup({ target: "ftp://x", write }), /http\(s\)/);
+  assert.throws(() => m.oneClickSetup({ target: "http://u:p@127.0.0.1", write }),
+    /without a password/);
+  // .env parsing: comments/quotes handled, values exact.
+  assert.deepEqual(m.parseDotEnv('# note\nA=1\nB="two words"\nbad line\n'),
+    { A: "1", B: "two words" });
+});
+
+await ok("preview: one-click setup panel + launchers + npm script", () => {
+  const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
+  for (const marker of ['id="one-click-setup"', "⚡ One-click setup",
+      'id="oc-host"', 'id="oc-target"', 'id="oc-command"', 'id="oc-copy"',
+      'id="oc-download"', "npm run setup", "never overwrites",
+      "cannot install software on your server",
+      "<b>232</b> tests passing"])
+    assert.ok(html.includes(marker), marker);
+  const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
+  assert.ok(pkg.scripts.setup.includes("--one-click-setup"), "npm run setup");
+  for (const f of ["start-windows.bat", "start-macos.command", "start-linux.sh"]) {
+    const launcher = readFileSync(new URL("./" + f, import.meta.url), "utf8");
+    assert.ok(launcher.includes("One-click setup"), f + " menu label");
+    assert.ok(launcher.includes("--one-click-setup"), f + " runs it");
+  }
+  const readme = readFileSync(new URL("./README.md", import.meta.url), "utf8");
+  for (const marker of ["One-click setup", "npm run setup", "232 tests"])
+    assert.ok(readme.includes(marker), marker);
+});
+
+await ok("payments: independent Stripe live + PayPal design, no secrets", () => {
+  const doc = readFileSync(new URL("./PAYMENTS-DESIGN.md", import.meta.url), "utf8");
+  for (const marker of ["Stripe Payment Link", "PayPal subscription",
+      "A$20/month", "Standard app $10", "Customer Portal",
+      "payouts", "bank account", "Stripe live, PayPal still being set up",
+      "no secret key", "never in chat", "Google Play Billing",
+      "no remote kill"])
+    assert.ok(doc.includes(marker), marker);
+  assert.ok(!/sk_(?:live|test)_[A-Za-z0-9]/.test(doc), "no Stripe secret value");
+  const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
+  for (const marker of ["Stripe or PayPal", "https://buy.stripe.com/7sY14nbvdgUp8IebJM33W00", "Subscribe with Stripe",
+      "<b>232</b> tests passing"])
+    assert.ok(html.includes(marker), marker);
+  assert.ok(html.includes("https://buy.stripe.com/7sY14nbvdgUp8IebJM33W00"), "live Stripe Payment Link present");
 });
 
 console.log(`\n${passed} passed, 0 failed`);

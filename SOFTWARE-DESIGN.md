@@ -1,8 +1,8 @@
 # Xgo Decepticon Defence Bot — Software Design
 
 **Version:** v1000.0 · **By:** Joel Garland / Xgo Australia
-**Price design:** US$19 one-time, or A$20/month subscription package
-(Gumroad listings not published yet — pay only on gumroad.com once live).
+**Price design:** Premium A$20/month subscription package including
+the phone app and PC/Windows, Mac and Linux software (Stripe checkout live: https://buy.stripe.com/7sY14nbvdgUp8IebJM33W00 — pay only on the real Stripe checkout; PayPal still being set up).
 
 This document is the software design for the bot: what the buyer receives,
 how it runs on Windows, Mac and Linux, how the control panel is laid out,
@@ -30,11 +30,11 @@ Visitors (real people + attackers)
 - **Engine:** `defence-bot.ts` — one self-contained TypeScript file,
   zero npm dependencies, runs on Node.js 22.6+.
 - **Control panel / guide app:** `index.html` — installable phone/PC app
-  (PWA) with 42 pages, one per defence layer, plus Setup Steps, Attack Test
+  (PWA) with 43 pages, one per defence layer, plus Setup Steps, Attack Test
   and this Software design page.
 - **Configuration:** `config.json` (created by `--init`, never committed),
   secret keys only in environment variables, never in code or GitHub.
-- **Proof tools:** `npm test` (223 test groups), `npm run simulate`
+- **Proof tools:** `npm test` (232 test groups), `npm run simulate`
   (19 simulated false attacks, loopback only), `npm run doctor`
   (install health check, prints no secret values).
 
@@ -42,8 +42,13 @@ Visitors (real people + attackers)
 
 The same ZIP works on all three desktop systems. Double-click the launcher
 for your system; each one checks Node.js, then shows a simple menu:
-Start protection / First-time setup / Health check (doctor) /
-Run tests / Simulated attack test / Exit.
+Start protection / ⚡ One-click setup / Health check (doctor) /
+Run tests / Simulated attack test / Exit. **One-click setup**
+(`npm run setup -- --host yoursite.com`, launcher menu, or the ⚡ panel
+in the app) creates `config.json` in monitor mode, generates secret
+keys into a private `.env` (never printed/committed), writes the VPN
+script, and lists the owner-only last steps (DNS, certificate, start);
+existing files are never overwritten.
 
 | System  | Launcher file        | How to open |
 |---------|----------------------|-------------|
@@ -91,8 +96,9 @@ right; tap the handle to slide the wheel in/out. Separate pages:
   User Access, Mobile, Deep-HLR, Anon Eye, Flipper, Firewall Settings,
   ARTEX, Military, Eagle OSINT, Anti-Malware, 2FA + Email, Layers.
 - **Set up / Safety:** Setup (commands), Safety, Limits (honest limits).
-- **Front page:** professional hero, Buy Now (US$19) and Subscribe
-  (A$20/month) Gumroad buttons, trust stats, smaller wrapping phone text.
+- **Front page:** professional hero and one Premium A$20/month
+  Stripe/PayPal Premium subscription button (no Buy Now button), trust stats,
+  smaller wrapping phone text.
 
 Design rules: smaller clear font on phone, big transparent realistic 3D
 picture behind the title (labelled AI-generated, not a photograph),
@@ -115,9 +121,9 @@ everything in line, no fake claims.
 ## 5. Packaging and selling design
 
 - One ZIP per package works on Windows/Mac/Linux (Node.js 22.6+).
-- Gumroad delivers the ZIP after payment; subscription members receive
+- After confirmed Stripe/PayPal payment the buyer receives the ZIP; subscription members receive
   updates while subscribed. Payout/bank/tax setup is the owner's own
-  Gumroad account step — never share bank details in chat or in the app.
+  Stripe/PayPal account step — never share bank details, secret keys or passwords in chat or in the app.
 - GitHub stays the protected source: public repos, All Rights Reserved,
   pull-request only, at least one approval from moelzy, moelzy merges.
   Public code can be viewed/downloaded — copyright and the licence are
@@ -129,5 +135,8 @@ everything in line, no fake claims.
 1. Signed Windows installer + notarised Mac app (needs certificates).
 2. One-click cloud deploy buttons (needs owner cloud accounts).
 3. Hosted dashboard with live charts (needs a server + accounts).
-4. Gumroad listings published + subscription membership live.
+4. Stripe Payment Links + PayPal subscription live; test buy/cancel/refund.
 5. "Decepticon" trademark check before commercial sale.
+
+Phone app: see `PHONE-APP-DESIGN.md` for the phone-sized app design
+and Google Play packaging/listing design (designed only, not submitted).

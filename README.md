@@ -894,7 +894,7 @@ sergibarroso/wireguard-vpn-setup (MIT — watchdog, unattended updates,
 remote logging), and OWASP-style webhook guidance (raw-body HMAC,
 timing-safe compare, replay dedupe/idempotency, secret rotation).
 
-US$19 · By Joel Garland
+Premium A$20/month · By Joel Garland
 
 ## Professional product information
 
@@ -902,34 +902,46 @@ US$19 · By Joel Garland
   proxy for your own website/app, six firewall layers + AAA top layer,
   military-grade *style* engineering (zero-trust, fail-closed,
   least-privilege); not a military certification or government approval.
-- **Included:** complete defence software (`defence-bot.ts`), 41-page
+- **Included:** complete defence software (`defence-bot.ts`), 43-page
   guide/control panel (installable phone app), setup steps, simulated
   false-attack test (19/19 blocked, 4/4 normal allowed), signed
   hash-chained audit log.
 - **Requirements:** your own server/hosting, Node 22.6+, HTTPS in
   production, secret keys in environment variables only, monitor mode on
   staging first.
-- **Price:** US$19 one-time, or **A$20/month subscription package**
-  (cancel any time on Gumroad once live) · By Joel Garland · Xgo Australia.
-- **Standard:** 223 test groups, fail-closed critical actions, hash-only
+- **Price:** **Standard app $10 — half the app features**;
+  **Premium A$20/month subscription — full access to everything in
+  the app**, including the complete software package: phone app plus
+  PC/Windows, Mac and Linux programs (cancel any time with Stripe;
+  PayPal still being set up) · By Joel Garland · Xgo Australia.
+- **Professional standard:** 232 test groups, fail-closed critical actions, hash-only
   logging, honest limits stated per layer; no guarantee against every
   possible attack — keep the app patched, MFA on, backups tested.
 
-## Buy Now (Gumroad)
+## Premium subscription (independent — Stripe + PayPal)
 
-**[🛒 Buy Now on Gumroad — US$19](https://moelicious7.gumroad.com/)**
+**👑 Premium — A$20/month full access** — [Subscribe with Stripe
+(live)](https://buy.stripe.com/7sY14nbvdgUp8IebJM33W00); PayPal checkout still being set up (see
+`PAYMENTS-DESIGN.md`)
 
-The front page (`index.html`) has a **Buy Now on Gumroad** button. Pay only
-on gumroad.com — never by bank transfer, gift card or code. Honest note:
-the Defence Bot Gumroad listing is **not published yet** (button only, at
-moelzy's direction), so the button currently opens the Xgo Gumroad store;
-once moelzy publishes the Defence Bot listing, the button will point
-straight to that listing. No payment is taken in this app.
-
-**Subscription package — A$20/month:** the front page also has a
-**Subscribe — A$20/month package** button linking to the same Gumroad
-store. The subscription listing is likewise not published yet; once live
-on Gumroad it is A$20/month, cancel any time on Gumroad.
+moelzy chose independent payments instead of relying on Gumroad.
+The front page (`index.html`) has one purchase button: **Premium —
+A$20/month full access · Subscribe with Stripe**, linking straight
+to his live public Stripe Payment Link (https://buy.stripe.com/7sY14nbvdgUp8IebJM33W00).
+PayPal subscription checkout is still being set up. There is no separate Buy Now /
+one-time software button. The Premium subscription includes the
+complete package — phone app, PC/Windows software, Mac program and
+Linux program — plus full access to everything in the app, future
+updates and new defence layers while subscribed, updated Attack Test
+cases, priority support, one setup check, monthly security report
+template, up to 3 websites and early access. Standard app is $10 with
+half the app features. Pay only on the real Stripe or PayPal
+checkout — never by bank transfer, gift card or code. Stripe
+checkout is live now; PayPal is still being set up. No payment is
+taken in this app itself; payouts go to moelzy's bank through
+Stripe/PayPal, and his bank/tax/secret-key setup stays inside those
+accounts only. Cancel any time with Stripe (or PayPal once live). Full design + owner
+checklist: `PAYMENTS-DESIGN.md` (`GUMROAD-LISTING.md` is history).
 
 Open `index.html` for the picture guide, or read on.
 
@@ -939,16 +951,52 @@ The guide/control panel (`index.html`) is an installable phone app:
 `manifest.webmanifest` + `sw.js` + `icon.svg` / `icon-maskable.svg`.
 Open the live HTTPS link on your phone and tap **Install Xgo Defence app**
 (Android/Chrome), or Share → **Add to Home Screen** (iPhone/iPad). It
-opens full-screen from the home screen and the guide works offline; the
-service worker caches only this package's own static shell — never API,
-admin, account, login or checkout responses. Honest limit: the installed
+opens full-screen from the home screen and the guide works offline. In
+the app the **icon bar is hidden by default** so the page fills the
+screen: **swipe left** for the next page and **swipe right** for the
+page before (looping around all 43 pages, with a small page pill such
+as “Guide · 1 of 43 · swipe”), or tap **Show icons** to bring the
+icon bar back and tap an icon instead. Clear sideways swipes only —
+up/down scrolling still works, and swipes on buttons, links or the
+phone mockup never change the page. The service worker caches only
+this package's own static shell — never API, admin, account, login or
+checkout responses. Honest limit: the installed
 app is the guide/control panel only; the protective proxy itself still
 runs on your server (below), and install needs HTTPS, so a local preview
 file cannot install.
 
+**Designed phone app + Google Play design:** the preview's **Phone App**
+page shows the phone-sized design (portrait, one-thumb Home / Alerts /
+Layers / Buy tabs, sample data labelled) and `PHONE-APP-DESIGN.md` holds
+the full design — screens, Google Play AAB/TWA packaging, store listing
+(icon 512×512, feature graphic 1024×500, screenshots 1080×1920),
+data-safety/privacy answers, and pricing (Standard app $10 half
+access, Premium A$20/month full access including the complete
+software package;
+a Play version must use Google Play Billing). Honest limit: designed
+only — **not on Google Play yet, nothing submitted**; publishing needs
+moelzy's own developer account, signing key, name trademark check and
+store review. 232 tests.
+
+**Standard half / Premium full (app tiers):** Standard app $10 gets
+half the app features — Home protection status, basic alerts, six
+layers + AAA overview, setup steps, Attack Test summary, 1 website.
+Premium A$20/month subscription gets full access to everything in
+the app: all 43 defence pages, detailed alerts and signed audit
+history, plus future updates and new defence layers
+included while subscribed, updated Attack Test cases, priority support,
+one setup check (secrets redacted, never shared), a monthly security
+report template from the signed audit log, up to 3 websites (one-time
+covers 1), and early access to new Xgo security pages. Designed only —
+Stripe checkout is live now; cancel any time with Stripe, the app
+returns to Standard half access and the downloaded copy keeps
+working (no remote kill switch on a buyer's server). In-app tier
+locking is still being finished.
+
 ## Quick start (your server, Node 22.6+)
 
 ```bash
+npm run setup -- --host yoursite.com   # ⚡ one-click: config.json + private .env keys + vpn-setup.sh
 node --experimental-strip-types defence-bot.ts --init       # config.json + vpn-setup.sh
 node --experimental-strip-types defence-bot.ts --mfa-setup  # prints your MFA secret once
 ```
@@ -1131,3 +1179,38 @@ using the purchased copy as intended.
 - **Separate programs:** Phone App, Windows, Mac and Linux downloads
   (separate ZIP each; phone is the control-panel app, engine runs on
   server/computer). 223 tests.
+- **Phone App design (Google Play ready design):** phone-sized
+  interactive design in the preview (43rd page; Home/Alerts/Layers/Buy
+  tabs, sample data labelled) + `PHONE-APP-DESIGN.md` (screens, Play
+  AAB/TWA packaging, listing assets, data-safety draft, Play Billing
+  pricing note). Designed only — not submitted to Google Play. 228 tests.
+- **Standard half / Premium full app tiers:** Standard app $10 = half
+  the app features; Premium A$20/month subscription = full access to
+  everything in the app (locked Premium rows shown in the phone
+  preview). Design only — tier billing not live yet. 228 tests.
+- **Subscription only on the front page:** the pink Buy Now / US$19
+  one-time button was deleted at moelzy's direction; the Premium
+  A$20/month Gumroad subscription button is kept, and the complete
+  package (phone app + PC/Windows, Mac and Linux software) is
+  included in the subscription. Gumroad listing copy prepared in
+  `GUMROAD-LISTING.md` for publishing. 228 tests.
+- **Hidden icon bar + swipe pages:** the app starts with the icon bar
+  hidden (only the Show icons handle + page pill showing); swipe left
+  for the next page, swipe right for the page before, looping around
+  all 43 pages. Tap Show icons to bring the bar back. 229 tests.
+- **One-click setup:** `npm run setup -- --host yoursite.com` (or
+  “One-click setup” in the Windows/Mac/Linux launcher, or the ⚡ panel
+  on the app's Set it up page) creates `config.json` for your site in
+  monitor mode, generates strong secret keys into a private `.env`
+  (mode 600, values never printed or committed), writes `vpn-setup.sh`,
+  and lists the owner-only last steps (DNS, HTTPS certificate,
+  allowlist your IP, `npm start`). Existing files are never
+  overwritten, so re-running is safe. 231 tests.
+- **Independent payments (Stripe + PayPal):** moelzy chose not to rely
+  on Gumroad; Premium A$20/month + Standard $10 design in
+  `PAYMENTS-DESIGN.md` (Stripe Payment Links + PayPal subscription,
+  payouts to his bank inside those accounts, no secrets/card/bank
+  details in the app, checkout not live yet, no fake link). 232 tests.
+- **Stripe live:** Premium button now links to moelzy's live Stripe
+  Payment Link (https://buy.stripe.com/7sY14nbvdgUp8IebJM33W00, A$20/month) on the front page, guide and
+  phone Buy tab; PayPal still being set up. 232 tests.
