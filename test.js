@@ -2778,7 +2778,7 @@ await ok("preview: compact bottom icons slide left and loop from the right", () 
   // Professional front: badge, gradient title, tagline, stats, working CTAs.
   for (const marker of ["Xgo Australia · Defensive Security", 'class="tagline"',
       "checking every request before it ever reaches you", 'class="hero-stats"',
-      "<b>40</b> defence pages", "<b>212</b> tests passing",
+      "<b>41</b> defence pages", "<b>215</b> tests passing",
       'data-goto="guide"', 'data-goto="setupsteps"', "button[data-goto]"])
     assert.ok(html.includes(marker), marker);
 });
@@ -3189,10 +3189,10 @@ await ok("eagle osint guard: dossier DLP + config-off refused + preview page", (
   const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
   for (const marker of ['id="eagleosint"', 'data-p="eagleosint"', "#cyber-eagleosint",
       "Eagle OSINT Guard — one-seed dossier defence", "--audit-eagle-osint",
-      "<b>40</b> defence pages", "<b>212</b> tests passing"])
+      "<b>41</b> defence pages", "<b>215</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   const btns = [...html.matchAll(/data-p="([^"]+)"/g)].map((x) => x[1]);
-  assert.equal(btns.length, 40);
+  assert.equal(btns.length, 41);
   for (const b of btns) assert.ok(html.includes(`id="${b}"`), b);
 });
 await ok("proxy eagle osint: tool command body 403, dossier leak 502, normal 200", async () => {
@@ -3235,8 +3235,8 @@ await ok("preview: Set it up opens its own setup-steps photo page with setup ico
     assert.ok(html.includes(marker), marker);
   assert.equal((html.match(/class="step-num"/g) ?? []).length, 7, "seven setup steps");
   const btns = [...html.matchAll(/data-p="([^"]+)"/g)].map((x) => x[1]);
-  assert.equal(btns.length, 40);
-  assert.equal(new Set(btns).size, 40, "unique wheel icons");
+  assert.equal(btns.length, 41);
+  assert.equal(new Set(btns).size, 41, "unique wheel icons");
   for (const b of btns) assert.ok(html.includes(`id="${b}"`), b);
 });
 
@@ -3290,10 +3290,10 @@ await ok("anti-malware guard: ransom/fake-AV DLP + config-off refused + preview 
   const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
   for (const marker of ['id="antimalware"', 'data-p="antimalware"', "#cyber-antimalware",
       "Anti-Malware Guard — anti-malware program defence", "--audit-antimalware",
-      "<b>40</b> defence pages", "<b>212</b> tests passing"])
+      "<b>41</b> defence pages", "<b>215</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   const btns = [...html.matchAll(/data-p="([^"]+)"/g)].map((x) => x[1]);
-  assert.equal(btns.length, 40);
+  assert.equal(btns.length, 41);
   for (const b of btns) assert.ok(html.includes(`id="${b}"`), b);
 });
 await ok("proxy anti-malware: malware body 403, ransom leak 502, normal 200", async () => {
@@ -3335,9 +3335,59 @@ await ok("preview: smaller phone font wraps inside the screen (no cut-off text)"
       ".step>div{flex:1 1 auto}",
       "pre{white-space:pre-wrap;overflow-wrap:anywhere",
       "code{overflow-wrap:anywhere",
-      "<b>212</b> tests passing"])
+      "<b>215</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   assert.ok(/\.step-list,\.step,\.step>div[^}]*min-width:0/.test(html), "step children shrink");
+});
+
+await ok("false-attack simulation: 19/19 attacks blocked, 4/4 normal allowed", async () => {
+  const report = await m.simulateFalseAttacks();
+  assert.equal(report.ok, true, JSON.stringify(report.missed) + JSON.stringify(report.falsePositives));
+  assert.equal(report.attacks, 19);
+  assert.equal(report.attacksBlocked, 19);
+  assert.equal(report.normal, 4);
+  assert.equal(report.normalAllowed, 4);
+  assert.deepEqual(report.missed, []);
+  assert.deepEqual(report.falsePositives, []);
+  for (const r of report.results) assert.equal(r.pass, true, r.name);
+  const byName = Object.fromEntries(report.results.map((r) => [r.name, r.status]));
+  assert.equal(byName["Normal home page"], 200);
+  assert.equal(byName[".env secret-file probe"], 403);
+  assert.equal(byName["Ransom note leak in response"], 502);
+  assert.equal(byName["Private-key leak in response"], 502);
+  assert.equal(byName["Admin area without login"], 401);
+  assert.equal(byName["Header flood (105 headers)"], 431);
+  assert.equal(byName["Credential-stuffing burst (25 logins)"], 429);
+});
+await ok("preview: Attack Test page with simulated false-attack results", () => {
+  const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
+  for (const marker of ['id="attacktest"', 'data-p="attacktest"', "#cyber-attacktest",
+      "Attack Test — simulated false attacks", "19/19 simulated attacks blocked",
+      "4/4 normal visits allowed", "npm run simulate", "--simulate-attacks",
+      "not</b> proof that nobody can ever attack",
+      "<b>41</b> defence pages", "<b>215</b> tests passing"])
+    assert.ok(html.includes(marker), marker);
+  const btns = [...html.matchAll(/data-p="([^"]+)"/g)].map((x) => x[1]);
+  assert.equal(btns.length, 41);
+  assert.equal(new Set(btns).size, 41, "unique wheel icons");
+  for (const b of btns) assert.ok(html.includes(`id="${b}"`), b);
+});
+await ok("false-attack simulation is loopback-only and documented honestly", () => {
+  const src = readFileSync(new URL("./defence-bot.ts", import.meta.url), "utf8");
+  const sim = src.slice(src.indexOf("export async function simulateFalseAttacks"),
+    src.indexOf('if (process.argv[1]'));
+  assert.ok(sim.includes('"127.0.0.1"'), "loopback target");
+  // The only non-loopback URL is the SSRF payload string itself, which is
+  // blocked at the bot and never fetched; every socket is loopback.
+  assert.ok(sim.includes('hostname: "127.0.0.1"'), "requests go to loopback only");
+  assert.ok(sim.includes('target.listen(0, "127.0.0.1"'), "fake site is loopback only");
+  assert.ok(/for \(const c of cases\) \{[\s\S]*?startBot\(/.test(sim), "fresh bot per case");
+  const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
+  assert.ok(pkg.scripts.simulate.includes("--simulate-attacks"));
+  const readme = readFileSync(new URL("./README.md", import.meta.url), "utf8");
+  for (const marker of ["Simulated false-attack test", "npm run simulate",
+      "19/19", "not** proof"])
+    assert.ok(readme.includes(marker), marker);
 });
 
 console.log(`\n${passed} passed, 0 failed`);

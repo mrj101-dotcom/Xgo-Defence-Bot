@@ -1048,6 +1048,29 @@ signed log, then switch to `"enforce"` and allowlist your own IP first.
 - `config.json`, `*.pem`, `staff1.conf`, logs and block lists are
   git-ignored. Keep secrets out of GitHub.
 
+## Simulated false-attack test
+
+Test the bot by attacking it safely yourself:
+
+```bash
+npm run simulate
+# or: node --experimental-strip-types defence-bot.ts --simulate-attacks
+```
+
+This sends 19 harmless, synthetic "false attacks" plus 4 normal-traffic
+cases **only** to a throwaway copy of the bot on 127.0.0.1 (loopback) in
+front of a fake local website. Nothing leaves the machine, no real
+malware/exploit/tool is run, and no other site is touched. Each case gets
+a fresh bot so an earlier ban cannot hide whether the next layer works on
+its own. The report prints PASS/FAIL per case with HTTP status, attacks
+blocked (19/19 at v1000.0), normal traffic allowed (4/4, no false
+positives), and exits non-zero if anything is missed or falsely blocked.
+
+Honest limit: simulated attacks only — a clean run is **not** proof that
+nobody can attack a real deployment. Keep the bot updated, start in
+monitor mode, test on your own staging site, and never point attack tests
+at a site you do not own or have written permission to test.
+
 ## Permission rules
 
 Ask first before coding: open an issue and wait for moelzy to agree.
@@ -1060,3 +1083,4 @@ using the purchased copy as intended.
 
 - **Set it up page:** the front “Set it up” button opens its own point-by-point setup page (39th page, Setup Steps wheel icon) with a labelled AI-generated realistic setup picture, seven numbered steps, the visitor → Defence Bot → website diagram, and honest military-grade-style limits (style, not certification). 212 tests.
 - **Smaller wrapping phone text:** body/headings/cards/steps/diagrams use a compact phone type scale, step/flex/grid children can shrink (`min-width:0`), long words/code wrap, and code blocks wrap instead of running off the right edge. 212 tests.
+- **Attack Test (simulated false attacks):** `npm run simulate` / `--simulate-attacks` sends 19 synthetic attacks + 4 normal cases to a throwaway loopback bot (fresh bot per case), reports PASS/FAIL with HTTP status, 19/19 blocked and 4/4 normal allowed at v1000.0, honest simulated-only limits, Attack Test preview page (41st page). 215 tests.
