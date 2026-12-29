@@ -321,5 +321,13 @@
     "allowPaths": [],
     "allowResponsePaths": [],
     "freshMinutes": 10
+  },
+  "artexGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "maxDistinctTargetsPerHour": 50,
+    "maxFindingsPerResponse": 20
   }
 }

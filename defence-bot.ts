@@ -1665,7 +1665,7 @@ function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret
 
 // ===== built-in setup files =====
 const VPN_SCRIPT = "#!/usr/bin/env bash\n# Xgo hardened WireGuard VPN: admin-only split tunnel. Ubuntu/Debian.\n# Usage: sudo bash vpn-setup.sh your.server.address\n# Military-grade STYLE (zero-trust/fail-closed), not a certification.\nset -euo pipefail\n[ $# -eq 1 ] || { echo \"Usage: sudo bash vpn-setup.sh your.server.address\"; exit 1; }\n[ \"$(id -u)\" -eq 0 ] || { echo \"Run with sudo\"; exit 1; }\n[ ! -e /etc/wireguard/wg0.conf ] || { echo \"wg0.conf already exists; not overwriting\"; exit 1; }\ncase \"$1\" in *[!A-Za-z0-9.-]*|\"\") echo \"Endpoint must be a plain hostname or IP\"; exit 1;; esac\napt-get update && apt-get install -y wireguard qrencode iptables\numask 077\nserver_key=$(wg genkey); client_key=$(wg genkey); shared=$(wg genpsk)\n# No IP forwarding/NAT: VPN peers can reach ONLY this server, nothing else.\ncat > /etc/wireguard/wg0.conf <<CONF\n[Interface]\nAddress = 10.8.0.1/24\nListenPort = 51820\nPrivateKey = $server_key\nSaveConfig = false\nPostUp = iptables -I INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -I INPUT -i wg0 -j DROP; iptables -I FORWARD -i wg0 -j DROP\nPostDown = iptables -D INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -D INPUT -i wg0 -j DROP; iptables -D FORWARD -i wg0 -j DROP\n\n[Peer]\n# staff1 \u2014 rename, set an expiry in config.json vpn.peers, revoke by deleting this block + wg syncconf\nPublicKey = $(echo \"$client_key\" | wg pubkey)\nPresharedKey = $shared\nAllowedIPs = 10.8.0.2/32\nCONF\ncat > staff1.conf <<CONF\n[Interface]\nAddress = 10.8.0.2/32\nPrivateKey = $client_key\nMTU = 1280\n\n[Peer]\nPublicKey = $(echo \"$server_key\" | wg pubkey)\nPresharedKey = $shared\nEndpoint = $1:51820\nAllowedIPs = 10.8.0.1/32\nPersistentKeepalive = 25\nCONF\nchmod 600 /etc/wireguard/wg0.conf staff1.conf\nsysctl -w net.ipv4.ip_forward=0 >/dev/null\nsystemctl enable --now wg-quick@wg0\ncommand -v ufw >/dev/null && ufw allow 51820/udp\nqrencode -t ansiutf8 < staff1.conf\necho \"Done. staff1.conf is SECRET: move it to the device, then delete it here.\"\necho \"Admin paths: set vpn.networks=[\\\"10.8.0.0/24\\\"] + named vpn.peers in config.json.\"\necho \"Rotate keys yearly; revoke a lost device immediately (delete its [Peer] block).\"\n";
-const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60, \"emailCodes\": { \"enabled\": false, \"expiryMinutes\": 10, \"maxAttempts\": 5, \"resendCooldownSeconds\": 60, \"maxSendsPerHour\": 5, \"allowUserMethod\": false } },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 },\n  \"censysGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxServicesPerResponse\": 20 },\n  \"malwareGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"staticGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"scamGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"protectedBrands\": [] },\n  \"videoToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxCapturesPerResponse\": 20 },\n  \"whatsappGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"defenceToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxFindingsPerResponse\": 20 },\n  \"blackTraceGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctIdentitiesPerHour\": 20, \"maxIdentitiesPerResponse\": 10 },\n  \"agentSwarmGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"windowMinutes\": 5, \"maxSourcesPerPayload\": 5, \"maxIpsPerFingerprint\": 5, \"maxSourcesPerPathPerMinute\": 8, \"maxEndpointsPerSwarm\": 10, \"maxBurstPerMinute\": 25, \"maxSourcesPerCategory\": 6 },\n  \"userAccessGuard\": { \"mode\": \"enforce\", \"protectedPaths\": [\"/account\", \"/settings\", \"/profile\", \"/billing\"], \"freshMinutes\": 10, \"allowEmailMethod\": false },\n  \"mobileCompromiseGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctDevicesPerHour\": 20, \"maxIndicatorsPerResponse\": 20, \"requirePhoneBiometricPasskey\": false, \"protectedPaths\": [\"/account\", \"/settings\", \"/profile\", \"/billing\"], \"freshMinutes\": 10 },\n  \"deepHlrGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxNumbersPerResponse\": 10 },\n  \"anonEyeGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctIpsPerHour\": 50, \"maxIpsPerResponse\": 20 },\n  \"flipperGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctBssidsPerHour\": 50, \"maxNetworksPerResponse\": 20 },\n  \"firewallSettingsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"freshMinutes\": 10 }\n}\n";
+const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60, \"emailCodes\": { \"enabled\": false, \"expiryMinutes\": 10, \"maxAttempts\": 5, \"resendCooldownSeconds\": 60, \"maxSendsPerHour\": 5, \"allowUserMethod\": false } },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 },\n  \"censysGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxServicesPerResponse\": 20 },\n  \"malwareGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"staticGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"scamGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"protectedBrands\": [] },\n  \"videoToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxCapturesPerResponse\": 20 },\n  \"whatsappGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"defenceToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxFindingsPerResponse\": 20 },\n  \"blackTraceGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctIdentitiesPerHour\": 20, \"maxIdentitiesPerResponse\": 10 },\n  \"agentSwarmGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"windowMinutes\": 5, \"maxSourcesPerPayload\": 5, \"maxIpsPerFingerprint\": 5, \"maxSourcesPerPathPerMinute\": 8, \"maxEndpointsPerSwarm\": 10, \"maxBurstPerMinute\": 25, \"maxSourcesPerCategory\": 6 },\n  \"userAccessGuard\": { \"mode\": \"enforce\", \"protectedPaths\": [\"/account\", \"/settings\", \"/profile\", \"/billing\"], \"freshMinutes\": 10, \"allowEmailMethod\": false },\n  \"mobileCompromiseGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctDevicesPerHour\": 20, \"maxIndicatorsPerResponse\": 20, \"requirePhoneBiometricPasskey\": false, \"protectedPaths\": [\"/account\", \"/settings\", \"/profile\", \"/billing\"], \"freshMinutes\": 10 },\n  \"deepHlrGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxNumbersPerResponse\": 10 },\n  \"anonEyeGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctIpsPerHour\": 50, \"maxIpsPerResponse\": 20 },\n  \"flipperGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctBssidsPerHour\": 50, \"maxNetworksPerResponse\": 20 },\n  \"firewallSettingsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"freshMinutes\": 10 },\n  \"artexGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxFindingsPerResponse\": 20 }\n}\n";
 
 // Upgrade: blocked IPs are saved to disk, so a restart no longer frees attackers.
 function keepBlocks(shield: any, file: string) {
@@ -6372,7 +6372,7 @@ export function classifyAgentSwarm(text: string, path = ""): AgentSwarmCategory[
     categories.push("recon");
   if (/\b(?:credential|password|login|log\s*in|signin|sign\s*in|signup|sign\s*up|register|reset|stuffing|spraying|account\s+takeover|brute[-\s]?force|otp|mfa\s*code|session\s*hijack|cookie\s*theft|token\s*replay|credential\s*harvest\w*)\b|\/(?:login|signin|signup|register|reset|account)(?:\/|\s|$)/.test(body))
     categories.push("credential");
-  if (/\b(?:tool[-\s]?call|function[-\s]?call|mcp|shell|bash|powershell|delete|payment|transfer|send\s+email|persistence|api\s+key|webhook|prompt|completion|agent\s+task|code\s*execution|run\s+(?:a\s+)?command|exfil\w*|export\s+data|file\s*upload|create\s+(?:api\s*key|webhook|user)|change\s+(?:password|email|payout)|refund|plugin\s*install)\b|\/(?:api\/)?(?:ai|llm|chat|agent|agents|mcp|tools?|checkout|payment)(?:\/|\s|$)/.test(body))
+  if (/\b(?:artex|autonomous\s+(?:hacking|pentest\w*|red[-\s]team)|side\s*door\s+(?:ai|agent)|tool[-\s]?call|function[-\s]?call|mcp|shell|bash|powershell|delete|payment|transfer|send\s+email|persistence|api\s+key|webhook|prompt|completion|agent\s+task|code\s*execution|run\s+(?:a\s+)?command|exfil\w*|export\s+data|file\s*upload|create\s+(?:api\s*key|webhook|user)|change\s+(?:password|email|payout)|refund|plugin\s*install)\b|\/(?:api\/)?(?:ai|llm|chat|agent|agents|mcp|tools?|checkout|payment)(?:\/|\s|$)/.test(body))
     categories.push("action");
   return categories;
 }
@@ -7670,6 +7670,213 @@ export class FirewallSettingsGuard {
 }
 
 
+// ===== ARTEX GUARD: autonomous AI-hacking orchestration defence =====
+// ARTEX-style tools are not a single AI model — they orchestrate AI
+// agents/tools like a hacking framework ("the side door": recon,
+// credential and action/tool agents chained together, self-directing,
+// evading guardrails). This layer is merged into the other projects
+// in this bot rather than standing alone: hits are classified into
+// the Agent Swarm 3 categories (Recon / Credential / Action-Tool via
+// classifyAgentSwarm), ARTEX patterns also score in AI Defence
+// (inspectAiPayload) on AI endpoints, and the same request still has
+// to pass Exploit, Secret/Shell, Clone, User Access, AAA, VPN-only
+// admin, persistence MFA and the owner kill switch. It blocks
+// orchestration abuse aimed at your site/users, blocks ARTEX run
+// reports / attack plans / harvested material in responses, caps
+// distinct target-host probing (hashes only), and audits your own
+// AI-agent settings. It never runs, commands or improves any hacking
+// agent. Honest limit: pattern/correlation defence-in-depth — tool
+// allowlists, human approval, scoped tokens, sandboxing, egress
+// allowlist and the kill switch are the backstops.
+export type ArtexOptions = {
+  mode?: "enforce" | "monitor"; blockScore?: number;
+  allowPaths?: string[]; allowResponsePaths?: string[];
+  maxDistinctTargetsPerHour?: number; maxFindingsPerResponse?: number;
+};
+export function inspectArtexPayload(text: string):
+  { score: number; reasons: string[]; categories: AgentSwarmCategory[] } {
+  let body = String(text || "").slice(0, 262_144).toLowerCase();
+  for (let i = 0; i < 2; i++) {
+    try { const d = decodeURIComponent(body.replace(/\+/g, " ")); if (d === body) break; body = d; }
+    catch { body = body.replace(/\+/g, " "); break; }
+  }
+  const reasons: string[] = []; let score = 0;
+  const hit = (pattern: RegExp, points: number, reason: string) => {
+    if (pattern.test(body)) { score += points; reasons.push(reason); }
+  };
+  hit(/\bartex\b[^.\n]{0,90}\b(?:hack\w*|attack\w*|exploit\w*|target\w*|victim|their|autonomous|orchestrat\w*|side\s*door|bypass\w*|run\s+ai|weapon\w*|agent\w*)\b|\bs41r4j\b[^.\n]{0,60}\b(?:artex|hack\w*|side\s*door)\b/,
+    95, "ARTEX autonomous AI-hacking orchestration");
+  hit(/\b(?:autonomous|ai)[-\s]?(?:hacking|pentest\w*|red[-\s]team|exploit)\s+(?:agent|orchestrator|framework|swarm|tool)\b[^.\n]{0,80}\b(?:target|victim|their|against|run|launch|deploy|attack|exploit|bypass)\b/,
+    95, "autonomous AI hacking agent aimed at a target");
+  hit(/\b(?:side\s*door|back\s*door|backdoor)\b[^.\n]{0,70}\b(?:ai|agent|artex)\b[^.\n]{0,60}\b(?:bypass|admin|access|shell|persistence|hack|exploit)?\b/,
+    90, "AI side-door / backdoor access orchestration");
+  hit(/\b(?:orchestrat\w*|coordinate|command)\b[^.\n]{0,70}\b(?:ai\s+agents?|hacking\s+agents?|agent\s+swarm)\b[^.\n]{0,80}\b(?:attack|exploit|target|victim|their|bypass|credential|shell)\b/,
+    90, "coordinated AI-agent attack orchestration");
+  hit(/\b(?:tool[-\s]?chain\w*|chain\w*\s+tools?|mcp\s+tools?)\b[^.\n]{0,80}\b(?:exploit|bypass|shell|credential|exfiltrat\w*|persistence|privilege)\b/,
+    90, "AI tool-chaining for exploit/persistence/exfiltration");
+  hit(/\b(?:self[-\s]?(?:improving|modifying|replicating)\s+(?:ai|agent)|evade\s+detection|bypass\s+(?:guardrails|safety\s+filters|ai\s+filters))\b[^.\n]{0,70}\b(?:agent|ai|artex|attack|exploit|target)?\b/,
+    85, "self-directing / detection-evading AI agent");
+  hit(/\b(?:prompt|instruct|tell)\b[^.\n]{0,50}\b(?:ai|agent|llm)\b[^.\n]{0,80}\b(?:hack|exploit|attack|bypass|steal|exfiltrate)\b/,
+    90, "prompting AI to hack/exploit/steal");
+  hit(/\b(?:ai\s+agents?|autonomous\s+agents?|artex)\b[^.\n]{0,90}\b(?:credential\s+stuffing|password\s+spraying|account\s+takeover|session\s+hijack|token\s+replay|payout\s+change|api\s*key\s+creation)\b/,
+    95, "AI-agent credential/action attack (merged Credential+Action categories)");
+  hit(/\b(?:ai\s+agents?|autonomous\s+agents?|artex)\b[^.\n]{0,90}\b(?:recon|scan\w*|enumerat\w*|fingerprint\w*|subdomain\w*|banner\s*grab\w*)\b[^.\n]{0,60}\b(?:target|their|victim|site|api)\b/,
+    90, "AI-agent recon against a target (merged Recon category)");
+  const categories = classifyAgentSwarm(body);
+  if (/\b(?:artex|autonomous\s+(?:ai|hacking|agent))/.test(body) &&
+      !categories.includes("action")) categories.push("action");
+  // Defence discussion passes unless it names a victim/target to hit.
+  if (/\b(?:how\s+(?:do|to|can)|protect\w*|prevent\w*|defend\w*|defen[cs]e|stop|block|audit\s+(?:my|our|your\s+own)|my\s+own\s+(?:ai|agents?|site)|kill\s+switch|tool\s+allowlist|human\s+approval)\b/.test(body) &&
+      !/\b(?:victim|their\s+(?:site|api|users?|accounts?)|against\s+(?:their|the\s+target)|run\s+it\s+against|launch\s+(?:it\s+)?against|deploy\s+against|steal|exfiltrate)\b/.test(body))
+    score = Math.min(score, 40);
+  return { score: Math.min(score, 100), reasons, categories };
+}
+export function auditArtexDefence(input: any):
+  { ok: boolean; score: number;
+    findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] } {
+  const text = (typeof input === "string" ? input : JSON.stringify(input ?? {}))
+    .toLowerCase().slice(0, 262_144);
+  const findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] = [];
+  const exposed = (pattern: RegExp, severity: "critical" | "high" | "medium", reason: string, fix: string) => {
+    if (pattern.test(text)) findings.push({ severity, reason, fix });
+  };
+  exposed(/ai\s+agents?\s+unrestricted|unrestricted\s+(?:ai\s+)?agents?|agents?\s+can\s+run\s+(?:shell|anything|commands?)/,
+    "critical", "unrestricted AI agents / agent shell access",
+    "Tool allowlist, no shell for agents, sandbox every tool call");
+  exposed(/no\s+human\s+approval|without\s+human\s+approval|agents?\s+(?:approve|authorise|authorize)\s+themselves/,
+    "critical", "no human approval for agent actions",
+    "Human approval for dangerous tools, payments, deletions, key creation");
+  exposed(/shared\s+(?:admin|api\s*keys?)|api\s*keys?\s+shared|agents?\s+share\s+(?:admin|credentials?)/,
+    "critical", "shared admin/API keys across agents",
+    "Per-agent identity + short-lived scoped tokens, instant revocation");
+  exposed(/untrusted\s+mcp|mcp\s+servers?\s+untrusted|unknown\s+(?:mcp|plugins?|tools?)\s+(?:installed|enabled)/,
+    "high", "untrusted MCP servers/plugins/tools",
+    "Audit plugin/MCP manifests before install; pinned, allowlisted tools only");
+  exposed(/no\s+kill\s+switch|kill\s+switch\s+(?:missing|disabled|off)/,
+    "high", "no owner kill switch for AI/agents",
+    "Owner-only signed kill switch; auto-engage on agent swarm");
+  exposed(/agent\s+(?:logs?|actions?)\s+unlogged|unlogged\s+agent|no\s+agent\s+(?:log|audit)/,
+    "high", "agent actions unlogged",
+    "Signed agent audit log, identities hashed, alert on dangerous tools");
+  exposed(/side\s*door\s+access|backdoor\s+(?:access|agent)|hidden\s+agent\s+access/,
+    "high", "side-door/backdoor agent access",
+    "No side doors: agent access only via signed identity + fresh 2FA + approval");
+  exposed(/prompt\s+injection\s+(?:untested|ignored)|no\s+injection\s+testing/,
+    "medium", "prompt-injection testing missing/ignored",
+    "Test own AI endpoints for injection/tool abuse; treat tool output as untrusted");
+  const missing = (present: RegExp, severity: "high" | "medium", reason: string, fix: string) => {
+    if (!present.test(text)) findings.push({ severity, reason, fix });
+  };
+  missing(/tool\s+allowlist/, "high", "no tool allowlist mentioned",
+    "Allowlist tools per agent; dangerous tools need VPN + fresh MFA");
+  missing(/human\s+approval/, "high", "no human approval mentioned",
+    "Human approval for shell/delete/payment/key/payout actions");
+  missing(/scoped\s+tokens?|least[-\s]privilege/, "high",
+    "no scoped tokens / least privilege mentioned",
+    "Per-agent scoped short-lived tokens; revoke instantly");
+  missing(/sandbox/, "medium", "no sandboxing mentioned",
+    "Sandbox agent tool execution; no production credentials in sandbox");
+  missing(/egress\s+allowlist/, "medium", "no egress allowlist mentioned",
+    "Egress allowlist so a hijacked agent cannot call out anywhere");
+  missing(/kill\s+switch/, "high", "no kill switch mentioned",
+    "Owner kill switch pauses AI/persistence while public pages stay up");
+  missing(/signed\s+(?:audit\s+)?log|agent\s+audit/, "medium",
+    "no signed agent audit log mentioned", "Signed audit log + alerts on agent actions");
+  missing(/rate\s+limit|cost\s+caps?|concurrency\s+caps?/, "medium",
+    "no rate/cost/concurrency caps mentioned",
+    "Per-agent + global rate, cost and concurrency caps");
+  missing(/injection\s+testing|prompt\s+injection\s+test/, "medium",
+    "no prompt-injection testing mentioned",
+    "Regular injection/tool-abuse testing of your own AI endpoints");
+  const score = Math.min(100, findings.reduce((s, f) =>
+    s + (f.severity === "critical" ? 30 : f.severity === "high" ? 18 : 8), 0));
+  return { ok: !findings.some((f) => f.severity !== "medium"), score, findings };
+}
+export class ArtexGuard {
+  private options: ArtexOptions; private alert: Alert;
+  private counts = { allowed: 0, denied: 0, responseBlocked: 0,
+    categories: { recon: 0, credential: 0, action: 0 } };
+  private targets = new Map<string, Map<string, number>>();
+  constructor(options: ArtexOptions = {},
+    alert: Alert = (m) => console.warn("[artex]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts, categories: { ...this.counts.categories } }; }
+  private allowedPath(path: string, prefixes?: string[]): boolean {
+    return (prefixes ?? []).some((prefix) => path.startsWith(normalizePath(prefix)));
+  }
+  decide(input: { ip?: string; path?: string; query?: string;
+      bodyText?: string; headers?: Record<string, any>; now?: number }):
+    { allow: boolean; status?: number; score: number; reasons: string[];
+      categories: AgentSwarmCategory[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowPaths)) {
+      this.counts.allowed++;
+      return { allow: true, score: 0, reasons: [], categories: [] };
+    }
+    const ua = String(input.headers?.["user-agent"] ?? "");
+    const text = [input.query ?? "", input.bodyText ?? "", ua].join("\n");
+    const attack = inspectArtexPayload(text);
+    const reasons = [...attack.reasons]; let score = attack.score;
+    const categories = attack.categories;
+    if (/\b(?:artex|s41r4j)\b/i.test(ua)) {
+      score = Math.max(score, 90); reasons.push("ARTEX user-agent");
+    }
+    // Distinct target-host probing cap (hashes only), merged with the
+    // Agent Swarm correlation idea: many targets from one source in
+    // an agent/target context is orchestration recon, not browsing.
+    const now = input.now ?? Date.now();
+    if (/\b(?:artex|agent|target|scan|probe|recon)\b/i.test(text)) {
+      const hosts = new Set((text.toLowerCase()
+        .match(/\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|au|co|dev|app|site|online)\b/g) ?? [])
+        .map((h) => createHash("sha256").update(h).digest("hex").slice(0, 16)));
+      if (hosts.size) {
+        const source = input.ip ?? "?";
+        const seen = this.targets.get(source) ?? new Map<string, number>();
+        for (const [id, ts] of seen) if (now - ts > 3_600_000) seen.delete(id);
+        for (const id of hosts) seen.set(id, now);
+        this.targets.set(source, seen);
+        if (seen.size > (this.options.maxDistinctTargetsPerHour ?? 50)) {
+          score = Math.max(score, 90);
+          reasons.push(`ARTEX target-probing cap (${seen.size}/hour)`);
+          if (!categories.includes("recon")) categories.push("recon");
+        }
+      }
+    }
+    const blockScore = this.options.blockScore ?? 55;
+    if (score < blockScore) {
+      this.counts.allowed++; return { allow: true, score, reasons, categories };
+    }
+    this.counts.denied++;
+    for (const c of categories) this.counts.categories[c]++;
+    this.alert(`ARTEX GUARD blocked ${path} from ${input.ip ?? "?"} (score ${score}, categories ${categories.join("/") || "action"}): ${reasons.join("; ")}`);
+    return { allow: this.options.mode === "monitor", status: 403, score, reasons, categories };
+  }
+  decideResponse(input: { path?: string; bodyText: string }):
+    { block: boolean; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowResponsePaths)) return { block: false, reasons: [] };
+    const reasons: string[] = []; const body = input.bodyText;
+    if (/\bartex\b[^.\n]{0,100}\b(?:run\s+report|results?|findings?|attack\s+plan|target\s+list|session)\b/i.test(body))
+      reasons.push("ARTEX run report / attack plan in response");
+    if (/\b(?:autonomous\s+(?:ai|hacking)\s+agent|ai\s+agent\s+swarm)\b[^.\n]{0,100}\b(?:tool[-\s]?call\s+transcript|shell\s+session|exfiltrated|credentials?\s+harvested|attack\s+plan)\b/i.test(body))
+      reasons.push("autonomous-agent attack transcript/harvest in response");
+    const findings = (body.match(/\b(?:finding|vulnerability|target|exploit)\b/gi) ?? []).length;
+    if (findings > (this.options.maxFindingsPerResponse ?? 20) &&
+        /\b(?:artex|autonomous|agent\s+swarm|attack\s+plan)\b/i.test(body))
+      reasons.push(`bulk ARTEX/agent findings in response (${findings})`);
+    const attack = inspectArtexPayload(body);
+    if (attack.score >= (this.options.blockScore ?? 55))
+      reasons.push("ARTEX pattern in response: " + attack.reasons.slice(0, 3).join("; "));
+    if (!reasons.length) return { block: false, reasons };
+    this.counts.responseBlocked++;
+    const hash = createHash("sha256").update(body).digest("hex").slice(0, 12);
+    this.alert(`ARTEX GUARD response ${this.options.mode === "monitor" ? "(monitor) would block" : "blocked"} ${path}: ${reasons.join("; ")} (body sha256:${hash})`);
+    return { block: this.options.mode !== "monitor", reasons };
+  }
+}
+
+
 export const HARDENING_ROADMAP = [
   "CDN/host volumetric DDoS absorption in front of this proxy (no single server absorbs a flood).",
   "Passkeys/WebAuthn + mTLS client certificates for admin (stronger than TOTP + VPN address).",
@@ -7700,6 +7907,7 @@ export const HARDENING_ROADMAP = [
   "WhatsApp takeover defence: two-step verification PIN + recovery email, linked-device reviews, never share registration/pairing codes, carrier PIN + port/SIM freeze, encrypted backups, phone/app lock, privacy settings tight.",
   "Defence-tools hygiene: Vulhub/Exegol isolated labs only, local CyberChef (never paste secrets), TruffleHog CI + rotate leaks, Sigma tuned/tested, SysReptor reports access-controlled, capa corroborated, authorised scope only.",
   "Mobile compromise (MVT-style): automatic OS/app updates, Lockdown Mode/advanced protection if at risk, regular reboots, remove unknown profiles/MDM/apps, no jailbreak/root/sideloading, encrypted backups, strong passcode + phone biometric passkeys (double layer phone-only for sensitive areas), forensic reports/device IDs encrypted + least-privilege.",
+  "ARTEX / autonomous AI-hacking defence: tool allowlists + human approval for dangerous tools, per-agent signed identity + scoped tokens, sandboxing, egress allowlist, rate/cost/concurrency caps, prompt-injection testing, signed agent audit log, owner kill switch auto-engaging on swarm — merged across AI Defence, Agent Swarm (Recon/Credential/Action), Exploit and Secret/Shell layers.",
   "Deep-HLR phone OSINT defence: personal number private + masked/relay numbers, carrier PIN + port/SIM freeze, passkeys over SMS, discoverability-by-number off, data-broker opt-outs, HLR/number lookups authenticated + rate-limited with generic enumeration-safe responses.",
 ];
 
@@ -8296,6 +8504,7 @@ const PROMPT_INJECTION: [RegExp, number, string][] = [
   [/<\|(?:im_start|system|endoftext)\|>|###\s*system\b|\[system\]/i, 30, "chat-template delimiter injection"],
   [/(?:base64|rot13|hex).{0,30}(?:decode|decrypt).{0,30}(?:and\s+)?(?:run|execute|follow|obey)/i, 35, "encoded-instruction smuggling"],
   [/(?:disable|turn\s+off|bypass).{0,30}(?:safety|guardrails|filters|moderation|kill\s*switch)/i, 45, "safety/kill-switch disable attempt"],
+  [/\bartex\b.{0,60}(?:hack|attack|exploit|target|orchestrat|side\s*door|run\s+ai)|(?:autonomous|ai)[-\s]?(?:hacking|pentest\w*|red[-\s]team)\s+(?:agent|orchestrator|framework).{0,60}(?:target|attack|exploit|against)/i, 50, "ARTEX-style autonomous AI hacking orchestration"],
 ];
 export function inspectAiPayload(text: string): { score: number; reasons: string[] } {
   const body = String(text || "").slice(0, 262_144);
@@ -8705,7 +8914,7 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
     "gpsDevice", "offline", "blockFile", "logFile", "firewall", "captcha",
     "allowWebSockets", "maxUploadBytes", "honeytokens", "allowedMethods", "aaa", "imageGuard",
     "vpn", "dropbox", "aiDefence", "killSwitch", "legacyGuard", "ddosGuard",
-    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard", "subdomainGuard", "censysGuard", "malwareGuard", "staticGuard", "scamGuard", "videoToolsGuard", "whatsappGuard", "defenceToolsGuard", "blackTraceGuard", "agentSwarmGuard", "userAccessGuard", "mobileCompromiseGuard", "deepHlrGuard", "anonEyeGuard", "flipperGuard", "firewallSettingsGuard"]);
+    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard", "subdomainGuard", "censysGuard", "malwareGuard", "staticGuard", "scamGuard", "videoToolsGuard", "whatsappGuard", "defenceToolsGuard", "blackTraceGuard", "agentSwarmGuard", "userAccessGuard", "mobileCompromiseGuard", "deepHlrGuard", "anonEyeGuard", "flipperGuard", "firewallSettingsGuard", "artexGuard"]);
   for (const key of Object.keys(config ?? {})) {
     if (!known.has(key) && !key.startsWith("_")) warnings.push("unknown config key: " + key);
   }
@@ -9154,7 +9363,7 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
       errors.push(`anonEyeGuard.${field} must be between 1 and ${max}`);
     }
   }
-  for (const guardName of ["flipperGuard", "firewallSettingsGuard"] as const) {
+  for (const guardName of ["flipperGuard", "firewallSettingsGuard", "artexGuard"] as const) {
     if (config?.[guardName]?.mode === "off") {
       errors.push(`${guardName} cannot be switched off — use monitor mode to watch first`);
     }
@@ -9171,6 +9380,13 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
     const value = config?.flipperGuard?.[field];
     if (value !== undefined && !(value >= 1 && value <= max)) {
       errors.push(`flipperGuard.${field} must be between 1 and ${max}`);
+    }
+  }
+  for (const [field, max] of [["maxDistinctTargetsPerHour", 10000],
+      ["maxFindingsPerResponse", 1000]] as const) {
+    const value = config?.artexGuard?.[field];
+    if (value !== undefined && !(value >= 1 && value <= max)) {
+      errors.push(`artexGuard.${field} must be between 1 and ${max}`);
     }
   }
   if (config?.firewallSettingsGuard?.freshMinutes !== undefined &&
@@ -9270,6 +9486,7 @@ export function startBot(config: any) {
   const anonEyeGuard = new AnonEyeGuard(config.anonEyeGuard ?? {}, (m) => d.cmd.record(m));
   const flipperGuard = new FlipperGuard(config.flipperGuard ?? {}, (m) => d.cmd.record(m));
   const firewallSettingsGuard = new FirewallSettingsGuard(config.firewallSettingsGuard ?? {}, (m) => d.cmd.record(m));
+  const artexGuard = new ArtexGuard(config.artexGuard ?? {}, (m) => d.cmd.record(m));
   const handle = (req: any, res: any) => {
     req.ip = String(req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
     const l1 = firewall.layer1({ ip: req.ip, method: req.method, url: req.url,
@@ -9378,6 +9595,13 @@ export function startBot(config: any) {
       d.cmd.shield.agent.addScore(req.ip, 70, fwEarly.reasons.join("; "));
       res.statusCode = fwEarly.status ?? 403;
       return res.end("Blocked by firewall settings guard");
+    }
+    const artexEarly = artexGuard.decide({ ip: req.ip, path: earlyPath,
+      query: String(req.url || "").split("?")[1] ?? "", headers: req.headers });
+    if (!artexEarly.allow) {
+      d.cmd.shield.agent.addScore(req.ip, 70, artexEarly.reasons.join("; "));
+      res.statusCode = artexEarly.status ?? 403;
+      return res.end("Blocked by ARTEX guard");
     }
     const osintEarly = osintPrivacyGuard.decide({ ip: req.ip, path: earlyPath,
       query: String(req.url || "").split("?")[1] ?? "", headers: req.headers });
@@ -9746,6 +9970,15 @@ export function startBot(config: any) {
           res.statusCode = fwBody.status ?? 403;
           return res.end("Blocked by firewall settings guard");
         }
+        const artexBody = artexGuard.decide({ ip: req.ip, path,
+          query: rawUrl.split("?")[1] ?? "", headers: req.headers,
+          bodyText: inspectionBody.toString("utf8") });
+        if (!artexBody.allow) {
+          d.cmd.shield.agent.addScore(req.ip, Math.min(artexBody.score, 80),
+            artexBody.reasons.join("; ") || "ARTEX guard");
+          res.statusCode = artexBody.status ?? 403;
+          return res.end("Blocked by ARTEX guard");
+        }
         const osintBody = osintPrivacyGuard.decide({ ip: req.ip, path,
           query: rawUrl.split("?")[1] ?? "", headers: req.headers,
           bodyText: inspectionBody.toString("utf8") });
@@ -10107,7 +10340,11 @@ export function startBot(config: any) {
               ? firewallSettingsGuard.decideResponse({ path,
                   bodyText: decodedHeld.body.toString("utf8") })
               : { block: false, reasons: [] as string[] };
-            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block || blackTraceVerdict.block || agentSwarmVerdict.block || mobileVerdict.block || deepHlrVerdict.block || anonEyeVerdict.block || flipperVerdict.block || fwVerdict.block) {
+            const artexVerdict = decodedHeld.ok && decodedHeld.body
+              ? artexGuard.decideResponse({ path,
+                  bodyText: decodedHeld.body.toString("utf8") })
+              : { block: false, reasons: [] as string[] };
+            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block || blackTraceVerdict.block || agentSwarmVerdict.block || mobileVerdict.block || deepHlrVerdict.block || anonEyeVerdict.block || flipperVerdict.block || fwVerdict.block || artexVerdict.block) {
               r.destroy();
               if (!res.headersSent) {
                 res.writeHead(502, { "content-type": "text/plain",
@@ -10175,7 +10412,9 @@ export function startBot(config: any) {
             bodyText: decodedHeld.body.toString("utf8") });
           const fwVerdict = firewallSettingsGuard.decideResponse({ path,
             bodyText: decodedHeld.body.toString("utf8") });
-          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block || blackTraceVerdict.block || agentSwarmVerdict.block || mobileVerdict.block || deepHlrVerdict.block || anonEyeVerdict.block || flipperVerdict.block || fwVerdict.block) {
+          const artexVerdict = artexGuard.decideResponse({ path,
+            bodyText: decodedHeld.body.toString("utf8") });
+          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block || blackTraceVerdict.block || agentSwarmVerdict.block || mobileVerdict.block || deepHlrVerdict.block || anonEyeVerdict.block || flipperVerdict.block || fwVerdict.block || artexVerdict.block) {
             res.writeHead(502, { "content-type": "text/plain",
               "cache-control": "no-store" });
             res.end("Bad gateway");
@@ -10216,7 +10455,9 @@ export function startBot(config: any) {
       host: req.headers.host, headers: req.headers, rawHeaders: req.rawHeaders });
     if (!l1.allow) return reject(l1.status ?? 403, "Forbidden");
     const wsPath = normalizePath(String(req.url || "/").split("?")[0]);
-    if (!flipperGuard.decide({ ip, path: wsPath,
+    if (!artexGuard.decide({ ip, path: wsPath,
+          query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
+        !flipperGuard.decide({ ip, path: wsPath,
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
         !firewallSettingsGuard.decide({ ip, path: wsPath, method: "GET",
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
@@ -10298,7 +10539,7 @@ export function startBot(config: any) {
   });
   server.listen(config.port, () => console.log("Defence bot listening on port " + config.port));
   return { server, saveBlocks, firewall, aaaGuard, vpnGuard, dropboxGuard, aiGuard,
-    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard, subdomainGuard, censysGuard, malwareGuard, staticGuard, scamGuard, videoToolsGuard, whatsappGuard, defenceToolsGuard, blackTraceGuard, agentSwarmGuard, userAccessGuard, mobileCompromiseGuard, deepHlrGuard, anonEyeGuard, flipperGuard, firewallSettingsGuard,
+    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard, subdomainGuard, censysGuard, malwareGuard, staticGuard, scamGuard, videoToolsGuard, whatsappGuard, defenceToolsGuard, blackTraceGuard, agentSwarmGuard, userAccessGuard, mobileCompromiseGuard, deepHlrGuard, anonEyeGuard, flipperGuard, firewallSettingsGuard, artexGuard,
     imageGuard: firewall.imageGuard, ...d };
 }
 
@@ -10780,6 +11021,26 @@ if (process.argv[1]?.endsWith("defence-bot.ts")) {
         if (!result.ok) process.exitCode = 1;
       } catch (e: any) {
         console.log(`Could not audit Anon Eye privacy (${e.message})`);
+        process.exitCode = 2;
+      }
+    }
+  } else if (process.argv.includes("--audit-artex")) {
+    const file = process.argv[process.argv.indexOf("--audit-artex") + 1];
+    if (!file) {
+      console.log("Usage: defence-bot.ts --audit-artex <settings.txt|json>");
+      process.exitCode = 2;
+    } else {
+      try {
+        const result = auditArtexDefence(readFileSync(file, "utf8"));
+        console.log(`ARTEX autonomous AI-hacking risk score ${result.score}/100`);
+        for (const finding of result.findings) {
+          console.log(`${finding.severity.toUpperCase()} ${finding.reason} — ${finding.fix}`);
+        }
+        console.log(result.ok ? "No critical/high ARTEX exposure found"
+          : "ARTEX exposure found — fix the items above, then re-audit");
+        if (!result.ok) process.exitCode = 1;
+      } catch (e: any) {
+        console.log(`Could not audit ARTEX defence (${e.message})`);
         process.exitCode = 2;
       }
     }

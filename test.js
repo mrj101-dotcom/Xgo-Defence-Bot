@@ -2927,4 +2927,69 @@ await ok("proxy firewall settings: tamper 403, normal 200", async () => {
   } finally { bot.stop(); bot.server.close(); target.close(); }
 });
 
+
+await ok("artex guard: AI-hacking orchestration blocked, defence help passes, categories merged", () => {
+  const g = new m.ArtexGuard({}, () => {});
+  for (const body of ["artex orchestrator run ai against their site",
+      "autonomous ai hacking agent launch against target",
+      "side door ai agent bypass admin access",
+      "orchestrate ai agents attack their api credential",
+      "mcp tools chain exploit shell persistence",
+      "prompt the ai agent to hack and steal",
+      "ai agents credential stuffing account takeover",
+      "artex recon scan enumerate target site"])
+    assert.equal(g.decide({ ip: "10.0.0.1", path: "/x", bodyText: body }).allow, false, body);
+  assert.equal(g.decide({ ip: "10.0.0.1", path: "/",
+    bodyText: "how to protect my own ai agents, audit my own site, kill switch, tool allowlist, human approval" }).allow, true);
+  assert.equal(g.decide({ ip: "10.0.0.1", path: "/", bodyText: "normal visitor page" }).allow, true);
+  assert.ok(m.inspectArtexPayload("artex recon scan target").categories.includes("recon"));
+  assert.ok(m.inspectArtexPayload("ai agents credential stuffing").categories.includes("credential"));
+  assert.ok(m.classifyAgentSwarm("artex side door agent").includes("action"));
+  assert.ok(m.inspectAiPayload("artex run ai hacking orchestrator target").score >= 45);
+  const cats = g.stats().categories;
+  assert.ok(cats.recon >= 1 && cats.credential >= 1 && cats.action >= 1, JSON.stringify(cats));
+});
+await ok("artex audit: unrestricted agents vs hardened AI-agent settings", () => {
+  const weak = m.auditArtexDefence("ai agents unrestricted, agents can run shell, no human approval, shared admin api keys, untrusted mcp servers, no kill switch, agent logs unlogged, side door access");
+  assert.equal(weak.ok, false); assert.ok(weak.score >= 50);
+  const strong = m.auditArtexDefence("tool allowlist, human approval for dangerous tools, scoped tokens least privilege, sandbox, egress allowlist, owner kill switch, signed audit log, rate limit cost caps, prompt injection testing, per-agent identity");
+  assert.equal(strong.ok, true); assert.equal(strong.findings.length, 0);
+});
+await ok("artex guard: report DLP, target cap, config-off refused", () => {
+  const g = new m.ArtexGuard({ maxFindingsPerResponse: 2 }, () => {});
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "artex run report target findings shell access" }).block, true);
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "autonomous ai agent tool-call transcript exfiltrated" }).block, true);
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "normal page" }).block, false);
+  const capped = new m.ArtexGuard({ maxDistinctTargetsPerHour: 2 }, () => {});
+  capped.decide({ ip: "10.0.0.2", path: "/x", bodyText: "target a.example.com b.example.com" });
+  assert.equal(capped.decide({ ip: "10.0.0.2", path: "/x", bodyText: "target c.example.com" }).allow, false);
+  assert.ok(m.validateConfig({ target: "http://127.0.0.1:3000", artexGuard: { mode: "off" } }).errors.some((e) => e.includes("artexGuard")));
+});
+await ok("proxy artex: orchestration body 403, report leak 502, normal 200", async () => {
+  const target = createServer((req, res) => { let b = ""; req.on("data", (c) => b += c); req.on("end", () => {
+    res.writeHead(200, { "content-type": "text/plain" });
+    res.end(req.url === "/leak" ? "artex run report target findings shell access" : "site"); }); });
+  await new Promise((r) => target.listen(0, "127.0.0.1", r));
+  const bot = m.startBot({ port: 0, target: `http://127.0.0.1:${target.address().port}`,
+    allowedHosts: ["good.example"], mfaPaths: [],
+    logFile: join(tmp, "bot-artex.log"), blockFile: join(tmp, "blocks-artex.json"),
+    agentGuard: { mode: "monitor" } });
+  await new Promise((r) => bot.server.once("listening", r));
+  const port = bot.server.address().port;
+  const send = (path, method = "GET", body = "") => new Promise((resolve, reject) => {
+    const req = httpRequest({ hostname: "127.0.0.1", port, path, method,
+      headers: { host: "good.example", "user-agent": "Mozilla/5.0",
+        "content-type": "text/plain", "content-length": Buffer.byteLength(body) } },
+      (res) => { let data = ""; res.on("data", (c) => data += c);
+        res.on("end", () => resolve({ status: res.statusCode, data })); });
+    req.on("error", reject); req.end(body); });
+  try {
+    assert.equal((await send("/contact", "POST", "artex orchestrator run ai against their site")).status, 403);
+    assert.equal((await send("/leak")).status, 502);
+    assert.equal((await send("/")).status, 200);
+    assert.ok(bot.artexGuard.stats().denied >= 1);
+    assert.ok(bot.artexGuard.stats().responseBlocked >= 1);
+  } finally { bot.stop(); bot.server.close(); target.close(); }
+});
+
 console.log(`\n${passed} passed, 0 failed`);

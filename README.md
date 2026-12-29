@@ -600,6 +600,30 @@ keys, webhooks or admin users):
   `--audit-firewall-settings <file>` audits default-deny, admin
   exposure, UPnP, port forwards, IPv6 firewall, MFA, VPN-only admin,
   backups and change logging. It never changes any firewall itself.
+- **ARTEX Guard (autonomous AI-hacking defence, merged into the
+  other layers)** — ARTEX-style tools orchestrate AI agents/tools
+  like a hacking framework through the side door. This layer blocks
+  autonomous AI hacking agents aimed at a target, side-door/backdoor
+  agent access, coordinated agent swarms, AI tool-chaining (MCP) for
+  exploit/persistence/exfiltration, self-directing/detection-evading
+  agents, prompting AI to hack/steal, and AI-agent recon, credential
+  and action attacks. It is merged, not siloed: hits are classified
+  into the Agent Swarm 3 categories (Recon / Credential / Action-Tool,
+  `classifyAgentSwarm()` + `stats().categories`), ARTEX patterns also
+  score in AI Defence (`inspectAiPayload()`) on AI endpoints, and
+  requests still pass Exploit, Secret/Shell, Clone, User Access, AAA,
+  VPN-only admin, persistence MFA and the owner kill switch.
+  Response DLP blocks ARTEX run reports, attack plans, agent
+  tool-call transcripts and bulk findings; distinct target-host
+  probing is capped per source (hashes only).
+  `auditArtexDefence()` / `--audit-artex <file>` audits your own
+  AI-agent settings (unrestricted agents, human approval, shared
+  keys, untrusted MCP/plugins, kill switch, agent logging, tool
+  allowlists, scoped tokens, sandboxing, egress allowlist, rate/cost
+  caps, injection testing) with fixes. It never runs or commands any
+  hacking agent; `artexGuard.allowPaths` is for own authorised
+  AI-defence/training endpoints, monitor mode logs first, and it
+  cannot be switched off.
 - **User Access Agent Guard (extra security for agents in user areas)**
   — agent-like requests (agent/bot/tool user-agents, agent/MCP identity
   headers, headless/automation signals) to `/account`, `/settings`,
@@ -799,7 +823,7 @@ node --experimental-strip-types defence-bot.ts --mfa-setup  # prints your MFA se
 2. Set secrets as environment variables — never in code or Git:
    `LOG_KEY` and `MFA_SECRET`, each 32+ characters. Optional: `KILL_SWITCH_KEY` (owner kill switch), `VPN_DEVICE_KEY` (device assertions), `DROPBOX_APP_SECRET` (Dropbox webhooks), `AAA_KEY` (role assertions).
 3. `npm start` — then test on staging before real traffic.
-4. `npm test` — 175 test groups, including live proxy + MFA/2FA + every
+4. `npm test` — 194 test groups, including live proxy + MFA/2FA + every
    guard (Agent, Credential, Image, VPN, Dropbox, AI/kill switch,
    Legacy/DDoS, Sentinel, Clone, Secret/Shell, AD Paths, Exploit, SQL,
    OSINT Privacy, Subdomains, Censys, Malware, Static, Scam, Video Tools, WhatsApp, Defence Tools, BlackTrace, Agent Swarm, User Access, Mobile Compromise, Deep-HLR)
