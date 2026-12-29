@@ -2775,6 +2775,12 @@ await ok("preview: compact bottom icons slide left and loop from the right", () 
     "hidden handle content clearance");
   assert.ok(html.includes("body.wheel-hidden .cat,body.wheel-hidden .wheel-hint,body.wheel-hidden .wheel-wrap{opacity:0;pointer-events:none}"),
     "only the handle shows when hidden");
+  // Professional front: badge, gradient title, tagline, stats, working CTAs.
+  for (const marker of ["Xgo Australia · Defensive Security", 'class="tagline"',
+      "checking every request before it ever reaches you", 'class="hero-stats"',
+      "<b>37</b> defence pages", "<b>200</b> tests passing",
+      'data-goto="guide"', 'data-goto="setup"', "button[data-goto]"])
+    assert.ok(html.includes(marker), marker);
 });
 
 await ok("anon-eye guard: deanonymisation/Tor/DNS abuse blocked, privacy help passes", () => {
