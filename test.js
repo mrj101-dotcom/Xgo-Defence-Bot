@@ -1387,4 +1387,75 @@ await ok("proxy 2fa: user area needs fresh assertion, recovery code opens admin"
     delete process.env.MFA_RECOVERY_HASHES; delete process.env.TWO_FACTOR_KEY; }
 });
 
+
+// SQL Guard (SQLMap-style SQL injection defence)
+await ok("sql guard: union/tautology/blind/time/error/stacked/file blocked, normal passes", () => {
+  const g = new m.SqlGuard({}, () => {});
+  assert.equal(g.decide({ path: "/item", query: "id=1 UNION SELECT username,password FROM users" }).allow, false);
+  assert.equal(g.decide({ path: "/item", query: "id=1/**/UNION/**/ALL/**/SELECT/**/null,null,null" }).allow, false);
+  assert.equal(g.decide({ path: "/login", bodyText: "user=admin' OR '1'='1'--&pass=x" }).allow, false);
+  assert.equal(g.decide({ path: "/item", query: "id=1 AND SUBSTRING((SELECT password FROM users LIMIT 1),1,1)='a'" }).allow, false);
+  assert.equal(g.decide({ path: "/item", query: "id=1; SELECT SLEEP(5)" }).allow, false);
+  assert.equal(g.decide({ path: "/item", query: "id=1 AND EXTRACTVALUE(1,CONCAT(0x7e,(SELECT version())))" }).allow, false);
+  assert.equal(g.decide({ path: "/item", query: "id=1; DROP TABLE users;--" }).allow, false);
+  assert.equal(g.decide({ path: "/item", query: "id=1 UNION SELECT table_name FROM information_schema.tables" }).allow, false);
+  assert.equal(g.decide({ path: "/item", query: "id=1 INTO OUTFILE '/var/www/shell.php'" }).allow, false);
+  assert.equal(g.decide({ path: "/item", query: "id=1", headers: { "user-agent": "sqlmap/1.8" } }).allow, false);
+  assert.equal(g.decide({ path: "/api/x", bodyText: "sqlmap -u https://example.com/item?id=1 --dbs --dump" }).allow, false);
+  assert.equal(g.decide({ path: "/search", query: "q=union jack select committee" }).allow, true);
+  assert.equal(g.decide({ path: "/api/comment", bodyText: "How do we prevent SQL injection with parameterised queries?" }).allow, true);
+  assert.equal(g.decide({ path: "/about", bodyText: "It's a lovely day; select a seat" }).allow, true);
+  const own = new m.SqlGuard({ allowPaths: ["/internal/pentest"] }, () => {});
+  assert.equal(own.decide({ path: "/internal/pentest/run", query: "id=1 UNION SELECT null" }).allow, true);
+});
+await ok("sql hardening audit: concatenation/root/exposed flagged, hardened passes", () => {
+  const weak = m.auditSqlHardening("SQL built by string concatenation with user input, app connects as root, MySQL 3306 exposed to internet, verbose database errors shown");
+  assert.equal(weak.ok, false);
+  assert.ok(weak.findings.some((f) => f.severity === "critical"));
+  assert.ok(weak.findings.length >= 6);
+  const strong = m.auditSqlHardening("parameterised queries and prepared statements everywhere, least privilege restricted db user, TLS encrypted connection, automated backups with restore drill, audit log query log, patched supported version");
+  assert.equal(strong.ok, true);
+  assert.equal(strong.findings.length, 0);
+});
+await ok("sql guard: DB error/dump responses blocked, config-off refused", () => {
+  const g = new m.SqlGuard({}, () => {});
+  assert.equal(g.decideResponse({ path: "/item", bodyText: "You have an error in your SQL syntax; check the manual" }).block, true);
+  assert.equal(g.decideResponse({ path: "/item", bodyText: "ORA-00933: SQL command not properly ended" }).block, true);
+  assert.equal(g.decideResponse({ path: "/about", bodyText: "Welcome" }).block, false);
+  assert.equal(m.validateConfig({ target: "http://127.0.0.1:3000",
+    sqlGuard: { mode: "off" } }).errors.length >= 1, true);
+});
+await ok("proxy sql: union query + tautology body + DB error leak blocked, normal passes", async () => {
+  const target = createServer((req, res) => { req.resume(); req.on("end", () => {
+    if (req.url === "/dberr") { res.writeHead(200, { "content-type": "text/plain" });
+      return res.end("You have an error in your SQL syntax near 'x'"); }
+    res.writeHead(200, { "content-type": "text/plain" }); res.end("site"); }); });
+  await new Promise((r) => target.listen(0, "127.0.0.1", r));
+  const bot = m.startBot({ port: 0, target: `http://127.0.0.1:${target.address().port}`,
+    allowedHosts: ["good.example"], logFile: join(tmp, "bot-sql.log"),
+    blockFile: join(tmp, "blocks-sql.json"), agentGuard: { mode: "monitor" } });
+  await new Promise((r) => bot.server.once("listening", r));
+  const port = bot.server.address().port;
+  const send = (path, method = "GET", body = Buffer.alloc(0)) =>
+    new Promise((resolve, reject) => {
+      const req = httpRequest({ hostname: "127.0.0.1", port, path, method,
+        headers: { host: "good.example", "user-agent": "Mozilla/5.0",
+          "content-type": "application/json", "content-length": body.length } },
+        (res) => { let data = ""; res.on("data", (c) => data += c);
+          res.on("end", () => resolve({ status: res.statusCode, data })); });
+      req.on("error", reject); req.end(body); });
+  try {
+    assert.equal((await send("/item?id=" +
+      encodeURIComponent("1 UNION SELECT username,password FROM users"))).status, 403);
+    assert.equal((await send("/login", "POST",
+      Buffer.from(JSON.stringify({ user: "admin' OR '1'='1'--" })))).status, 403);
+    const leak = await send("/dberr");
+    assert.equal(leak.status, 502);
+    assert.ok(!leak.data.includes("SQL syntax"));
+    assert.equal((await send("/search?q=hello")).status, 200);
+    assert.ok(bot.sqlGuard.stats().denied >= 2);
+    assert.ok(bot.sqlGuard.stats().responseBlocked >= 1);
+  } finally { bot.stop(); bot.server.close(); target.close(); }
+});
+
 console.log(`\n${passed} passed, 0 failed`);

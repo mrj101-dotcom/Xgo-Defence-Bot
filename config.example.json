@@ -159,5 +159,11 @@
     "userPaths": [],
     "freshMinutes": 10,
     "sessionMinutes": 60
+  },
+  "sqlGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": []
   }
 }

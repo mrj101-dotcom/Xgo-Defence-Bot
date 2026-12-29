@@ -1470,7 +1470,7 @@ function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret
 
 // ===== built-in setup files =====
 const VPN_SCRIPT = "#!/usr/bin/env bash\n# Xgo hardened WireGuard VPN: admin-only split tunnel. Ubuntu/Debian.\n# Usage: sudo bash vpn-setup.sh your.server.address\n# Military-grade STYLE (zero-trust/fail-closed), not a certification.\nset -euo pipefail\n[ $# -eq 1 ] || { echo \"Usage: sudo bash vpn-setup.sh your.server.address\"; exit 1; }\n[ \"$(id -u)\" -eq 0 ] || { echo \"Run with sudo\"; exit 1; }\n[ ! -e /etc/wireguard/wg0.conf ] || { echo \"wg0.conf already exists; not overwriting\"; exit 1; }\ncase \"$1\" in *[!A-Za-z0-9.-]*|\"\") echo \"Endpoint must be a plain hostname or IP\"; exit 1;; esac\napt-get update && apt-get install -y wireguard qrencode iptables\numask 077\nserver_key=$(wg genkey); client_key=$(wg genkey); shared=$(wg genpsk)\n# No IP forwarding/NAT: VPN peers can reach ONLY this server, nothing else.\ncat > /etc/wireguard/wg0.conf <<CONF\n[Interface]\nAddress = 10.8.0.1/24\nListenPort = 51820\nPrivateKey = $server_key\nSaveConfig = false\nPostUp = iptables -I INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -I INPUT -i wg0 -j DROP; iptables -I FORWARD -i wg0 -j DROP\nPostDown = iptables -D INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -D INPUT -i wg0 -j DROP; iptables -D FORWARD -i wg0 -j DROP\n\n[Peer]\n# staff1 \u2014 rename, set an expiry in config.json vpn.peers, revoke by deleting this block + wg syncconf\nPublicKey = $(echo \"$client_key\" | wg pubkey)\nPresharedKey = $shared\nAllowedIPs = 10.8.0.2/32\nCONF\ncat > staff1.conf <<CONF\n[Interface]\nAddress = 10.8.0.2/32\nPrivateKey = $client_key\nMTU = 1280\n\n[Peer]\nPublicKey = $(echo \"$server_key\" | wg pubkey)\nPresharedKey = $shared\nEndpoint = $1:51820\nAllowedIPs = 10.8.0.1/32\nPersistentKeepalive = 25\nCONF\nchmod 600 /etc/wireguard/wg0.conf staff1.conf\nsysctl -w net.ipv4.ip_forward=0 >/dev/null\nsystemctl enable --now wg-quick@wg0\ncommand -v ufw >/dev/null && ufw allow 51820/udp\nqrencode -t ansiutf8 < staff1.conf\necho \"Done. staff1.conf is SECRET: move it to the device, then delete it here.\"\necho \"Admin paths: set vpn.networks=[\\\"10.8.0.0/24\\\"] + named vpn.peers in config.json.\"\necho \"Rotate keys yearly; revoke a lost device immediately (delete its [Peer] block).\"\n";
-const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60 }\n}\n";
+const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60 },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] }\n}\n";
 
 // Upgrade: blocked IPs are saved to disk, so a restart no longer frees attackers.
 function keepBlocks(shield: any, file: string) {
@@ -3702,6 +3702,246 @@ export class ExploitGuard {
 }
 
 
+// ===== SQL GUARD: SQLMap-style SQL injection defence =====
+// SQLMap automates SQL injection: it probes parameters, fingerprints the
+// database, then extracts data (union / boolean-blind / time-blind /
+// error-based / stacked queries) and can reach files or OS commands on a
+// vulnerable app. This layer defends your OWN site at the proxy: tool
+// commands/user-agents and injection payload families are blocked in path,
+// query, headers and body (after decoding/normalising obfuscation), database
+// error/dump leakage is blocked in responses, and an audit checks your own
+// database-hardening settings. It never injects, scans or extracts anything.
+// Honest limit: the real fix is parameterised queries in the app — a proxy
+// pattern layer is defence in depth, not a substitute. Military-grade
+// *style* only — not a certification.
+export type SqlOptions = {
+  mode?: "enforce" | "monitor";
+  blockScore?: number;
+  allowPaths?: string[];          // own authorised-testing/audit endpoints
+  allowResponsePaths?: string[];  // genuine DB-report endpoints
+};
+// Normalise obfuscation SQLMap/tamper scripts use so patterns see through it:
+// repeated URL-decoding, + as space, SQL comments as space (MySQL /*!...*/
+// executable comments keep their content), char()/chr() code lists decoded,
+// hex literals decoded when printable, whitespace collapsed.
+export function normalizeSqlText(text: string): string {
+  let out = String(text || "").slice(0, 262_144);
+  for (let i = 0; i < 3; i++) {
+    try { const d = decodeURIComponent(out.replace(/\+/g, " ")); if (d === out) break; out = d; }
+    catch { out = out.replace(/\+/g, " "); break; }
+  }
+  out = out.replace(/\/\*!\d*\s?([\s\S]*?)\*\//g, " $1 ")
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/--(?=\s|$)[^\n]*/g, " -- ")
+    .replace(/\b(?:char|chr)\s*\(\s*([0-9,\s]+)\)/gi, (_m, list) => {
+      const chars = String(list).split(",").map((n) => Number(n.trim()))
+        .filter((n) => n >= 32 && n < 127).map((n) => String.fromCharCode(n)).join("");
+      return chars ? " '" + chars + "' " : " ";
+    })
+    .replace(/0x([0-9a-f]{8,})/gi, (m, hex) => {
+      let decoded = "";
+      for (let i = 0; i + 1 < hex.length; i += 2) {
+        const c = parseInt(hex.slice(i, i + 2), 16);
+        if (c < 32 || c >= 127) return m;
+        decoded += String.fromCharCode(c);
+      }
+      return " '" + decoded + "' ";
+    });
+  return out.replace(/\s+/g, " ").toLowerCase();
+}
+export function inspectSqlPayload(text: string):
+  { score: number; reasons: string[] } {
+  const body = normalizeSqlText(text);
+  const reasons: string[] = [];
+  let score = 0;
+  const hit = (pattern: RegExp, points: number, reason: string) => {
+    if (pattern.test(body)) { score += points; reasons.push(reason); }
+  };
+  // SQLMap tool itself: command lines with extraction options.
+  hit(/\bsqlmap(?:\.py)?\b[^\n]{0,240}(?:-u\s|--url|--dbs|--tables|--columns|--dump|--os-shell|--os-pwn|--file-read|--file-write|--sql-shell|--passwords|--privileges|--roles|--is-dba|--tamper|--technique|--level|--risk|--batch|-r\s|--data|--cookie|--random-agent)/,
+    95, "sqlmap extraction command");
+  hit(/\bsqlmap\b/, 25, "sqlmap terminology");
+  // Union-based extraction.
+  hit(/\bunion\s+(?:all\s+)?select\b/, 75, "UNION SELECT extraction");
+  hit(/\bunion\s+(?:all\s+)?(?:select\s+)?(?:null\s*,\s*){2,}null\b/, 70,
+    "UNION column-count probing");
+  // Tautology / auth bypass.
+  hit(/(?:'|\")\s*(?:or|and)\s+(?:'|\")?\s*[\w@.]+\s*(?:'|\")?\s*=\s*(?:'|\")?\s*[\w@.]+\s*(?:'|\")?(?:\s*(?:--|#|\/\*))?/,
+    65, "quoted tautology (auth-bypass) pattern");
+  hit(/\b(?:or|and)\s+(\d+)\s*=\s*\1\b/, 60, "numeric tautology (1=1) pattern");
+  hit(/(?:^|[\s=(:,])'(?:\s*(?:--|#)|\s*\/\*)/, 45,
+    "quote + comment truncation probe");
+  // Boolean-blind extraction.
+  hit(/\b(?:and|or)\s+(?:\(?\s*select\b|substring\s*\(|substr\s*\(|mid\s*\(|ascii\s*\(|ord\s*\(|length\s*\(\s*\(?\s*select|exists\s*\(\s*select)/,
+    80, "boolean-blind subquery extraction");
+  hit(/\bcase\s+when\s+\(?\s*select\b/, 75, "CASE-WHEN blind extraction");
+  // Time-blind extraction.
+  hit(/\b(?:sleep|pg_sleep|dbms_lock\.sleep)\s*\(\s*\d/, 80, "time-blind SLEEP delay");
+  hit(/\bbenchmark\s*\(\s*\d+\s*,/, 80, "time-blind BENCHMARK delay");
+  hit(/\bwaitfor\s+delay\b/, 80, "time-blind WAITFOR DELAY");
+  hit(/\bdbms_pipe\.receive_message\s*\(/, 80, "time-blind Oracle delay");
+  hit(/\bif\s*\(\s*\(?\s*select\b[^)]{0,160}(?:sleep|benchmark)\s*\(/, 85,
+    "conditional time-blind extraction");
+  // Error-based extraction.
+  hit(/\b(?:extractvalue|updatexml)\s*\(/, 80, "error-based extraction function");
+  hit(/\bexp\s*\(\s*~\s*\(\s*select\b/, 80, "error-based EXP extraction");
+  hit(/\bconvert\s*\(\s*(?:int|varchar)[^)]{0,80}\(\s*select\b/, 75,
+    "error-based CONVERT extraction");
+  hit(/\bgtid_subset\s*\(|\bgeometrycollection\s*\(\s*\(?\s*select\b/, 75,
+    "error-based extraction function");
+  // Stacked queries / destructive writes.
+  hit(/;\s*(?:drop\s+(?:table|database|user)|truncate\s+table|delete\s+from|insert\s+into|update\s+\w+\s+set|alter\s+(?:table|user)|create\s+(?:table|user)|grant\s+\w+\s+on|exec(?:ute)?\s+\w)/,
+    80, "stacked-query write/destructive statement");
+  // Schema enumeration.
+  hit(/\b(?:information_schema|pg_catalog|sys\.(?:tables|columns|databases|objects)|all_tables|all_tab_columns|sqlite_master|sqlite_schema|mysql\.(?:user|db))\b/,
+    65, "database schema enumeration");
+  hit(/\b(?:database|schema|user|current_user|session_user|version)\s*\(\s*\)\s*(?:,|from|\)|\s*(?:--|#))/,
+    40, "database fingerprint function in payload position");
+  // File / OS reach.
+  hit(/\binto\s+(?:out|dump)file\b|\bload_file\s*\(/, 90,
+    "SQL file read/write (INTO OUTFILE / LOAD_FILE)");
+  hit(/\bxp_cmdshell\b|\bsp_oacreate\b|\bopenrowset\s*\(/, 90,
+    "SQL Server OS-command procedure");
+  hit(/\bcopy\s+\w+\s+(?:from|to)\s+(?:program|'[^']*')/, 85,
+    "PostgreSQL COPY file/program access");
+  hit(/\bpg_(?:read_file|ls_dir|stat_file)\s*\(|\butl_file\./, 85,
+    "database file-access function");
+  hit(/\bload\s+data\s+(?:local\s+)?infile\b/, 85, "LOAD DATA INFILE file read");
+  // Probing behaviour.
+  hit(/\border\s+by\s+\d{1,3}\s*(?:--|#|;|$|\s+(?:union|into)\b)/, 40,
+    "ORDER BY column-count probing");
+  hit(/(?:'|\")\s*\)?\s*;\s*(?:--|#)/, 45, "quote/semicolon probe sequence");
+  hit(/\b(?:having|group\s+by)\s+\d+\s*=\s*\d+/, 45, "GROUP BY/HAVING probing");
+  return { score: Math.min(score, 100), reasons };
+}
+// Audit database-hardening settings OF YOUR OWN app that you hand in
+// (settings summary text — never credentials or connection strings with
+// passwords). Flags the gaps SQLMap walks through, with a fix for each.
+export function auditSqlHardening(input: any):
+  { ok: boolean; score: number;
+    findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] } {
+  const text = (typeof input === "string" ? input : JSON.stringify(input ?? {}))
+    .toLowerCase().slice(0, 262_144);
+  const findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] = [];
+  const exposed = (pattern: RegExp, severity: "critical" | "high" | "medium",
+    reason: string, fix: string) => {
+    if (pattern.test(text)) findings.push({ severity, reason, fix });
+  };
+  exposed(/string\s+concatenation|concatenat\w*\s+(?:sql|quer)|interpolat\w*\s+(?:sql|quer)|raw\s+sql\s+with\s+(?:user|input)|f-string\s+sql|format!\s*\(\s*\"select/,
+    "critical", "SQL built by string concatenation/interpolation (the injection itself)",
+    "Parameterised queries / prepared statements for every value, no exceptions");
+  exposed(/(?:db|database)\s+(?:user|account)[^.]{0,60}(?:root|sa\b|admin|superuser|dba|all privileges)|connect\w*\s+as\s+(?:root|sa|postgres|sys)\b/,
+    "critical", "app connects to the database as root/sa/admin (injection = full takeover)",
+    "Least-privilege DB account: only the tables/operations the app needs, no FILE/SUPER/GRANT");
+  exposed(/(?:mysql|postgres|mssql|oracle|mariadb|3306|5432|1433|1521)[^.]{0,60}(?:internet|public|exposed|0\.0\.0\.0)/,
+    "critical", "database port exposed to the internet",
+    "Database on localhost/private network only; app server is the only client");
+  exposed(/xp_cmdshell\s+(?:enabled|on)|secure_file_priv\s*=\s*(?:''|""|empty|disabled)|file\s+privilege\s+granted/,
+    "high", "database file/OS features enabled (xp_cmdshell / FILE privilege)",
+    "Disable xp_cmdshell; set secure_file_priv to a locked folder; revoke FILE");
+  exposed(/verbose\s+(?:db|database|sql)\s+errors|stack\s+trace\w*\s+(?:shown|returned|to\s+users)|display_errors\s*=\s*on/,
+    "high", "verbose database errors shown to users (error-based extraction roadmap)",
+    "Generic error pages; log detail server-side only");
+  exposed(/default\s+(?:db|database)\s+(?:password|credential)|db\s+password\s*=\s*(?:password|changeme|admin|root)/,
+    "critical", "default/weak database password",
+    "Long unique DB password in a secrets manager, rotated");
+  const missing = (present: RegExp, severity: "high" | "medium",
+    reason: string, fix: string) => {
+    if (!present.test(text)) findings.push({ severity, reason, fix });
+  };
+  missing(/parameteri[sz]ed|prepared statement|bind variable|placeholder|orm with parameters/,
+    "high", "no parameterised queries/prepared statements mentioned",
+    "Parameterise every query; allowlist sort/order identifiers separately");
+  missing(/least privilege|restricted (?:db|database) (?:user|account)|read-only (?:db|database) user|limited privileges/,
+    "high", "no least-privilege database account mentioned",
+    "App DB user gets only needed table rights; separate read/write users");
+  missing(/tls|ssl|encrypted connection|require_secure_transport/,
+    "medium", "no encrypted app-to-database connection mentioned",
+    "TLS for DB connections, especially across hosts");
+  missing(/backup|point.in.time|restore drill/,
+    "medium", "no database backups mentioned (injection can drop data)",
+    "Automated backups + restore drills, immutable copies");
+  missing(/audit log|query log|slow query|db monitoring|database activity/,
+    "medium", "no database audit/query logging mentioned",
+    "Log DDL/privilege changes and alert on schema enumeration");
+  missing(/patch|update|supported version/,
+    "medium", "no database patching/version support mentioned",
+    "Supported DB version, patched; remove unused DB features/users");
+  const score = Math.min(100, findings.reduce((sum, f) =>
+    sum + (f.severity === "critical" ? 30 : f.severity === "high" ? 18 : 8), 0));
+  return { ok: !findings.some((f) => f.severity !== "medium"), score, findings };
+}
+const SQL_LEAK = [
+  [/you have an error in your sql syntax|mysql_fetch|mysqli?_query\(\)|warning:\s*mysql/i,
+    "MySQL error leakage"],
+  [/pg_query\(\)|psql:\s*error|postgresql.*error:\s*syntax|syntax error at or near/i,
+    "PostgreSQL error leakage"],
+  [/ora-\d{5}|oracle.*error/i, "Oracle error leakage"],
+  [/microsoft ole db|odbc sql server|unclosed quotation mark|incorrect syntax near/i,
+    "SQL Server error leakage"],
+  [/sqlite3?::|sqlite error|near "[^"]*": syntax error/i, "SQLite error leakage"],
+  [/sqlstate\[[0-9a-z]{5}\]/i, "SQLSTATE error leakage"],
+  [/information_schema\.(?:tables|columns|schemata)/i, "schema dump in response"],
+  [/\btable_name\b[^\n]{0,120}\bcolumn_name\b/i, "schema column dump in response"],
+] as [RegExp, string][];
+export class SqlGuard {
+  private options: SqlOptions;
+  private alert: Alert;
+  private counts = { allowed: 0, denied: 0, responseBlocked: 0 };
+  constructor(options: SqlOptions = {},
+    alert: Alert = (m) => console.warn("[sql]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts }; }
+  private allowedPath(path: string, prefixes?: string[]): boolean {
+    return (prefixes ?? []).some((prefix) =>
+      path.startsWith(normalizePath(prefix)));
+  }
+  decide(input: { ip?: string; path?: string; query?: string;
+      bodyText?: string; headers?: Record<string, any> }):
+    { allow: boolean; status?: number; score: number; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowPaths)) {
+      this.counts.allowed++;
+      return { allow: true, score: 0, reasons: [] };
+    }
+    const attack = inspectSqlPayload(
+      [input.query ?? "", input.bodyText ?? ""].join("\n"));
+    const reasons = [...attack.reasons];
+    let score = attack.score;
+    const ua = String(input.headers?.["user-agent"] ?? "").toLowerCase();
+    if (/\bsqlmap\b/.test(ua)) {
+      score = Math.max(score, 90);
+      reasons.push("sqlmap user-agent");
+    }
+    const blockScore = this.options.blockScore ?? 55;
+    if (score < blockScore) {
+      this.counts.allowed++;
+      return { allow: true, score, reasons };
+    }
+    this.counts.denied++;
+    this.alert(`SQL GUARD blocked ${path} from ${input.ip ?? "?"} ` +
+      `(score ${score}): ${reasons.join("; ")}`);
+    return { allow: this.options.mode === "monitor", status: 403, score, reasons };
+  }
+  decideResponse(input: { path?: string; bodyText: string }):
+    { block: boolean; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowResponsePaths)) {
+      return { block: false, reasons: [] };
+    }
+    const reasons = SQL_LEAK.filter(([pattern]) => pattern.test(input.bodyText))
+      .map(([, reason]) => reason + " in response");
+    if (!reasons.length) return { block: false, reasons };
+    this.counts.responseBlocked++;
+    const hash = createHash("sha256").update(input.bodyText).digest("hex").slice(0, 12);
+    this.alert(`SQL GUARD response ${this.options.mode === "monitor" ? "(monitor) would block" : "blocked"} ` +
+      `${path}: ${reasons.join("; ")} (body sha256:${hash})`);
+    return { block: this.options.mode !== "monitor", reasons };
+  }
+}
+
+
 export const HARDENING_ROADMAP = [
   "CDN/host volumetric DDoS absorption in front of this proxy (no single server absorbs a flood).",
   "Passkeys/WebAuthn + mTLS client certificates for admin (stronger than TOTP + VPN address).",
@@ -3715,6 +3955,7 @@ export const HARDENING_ROADMAP = [
   "Run a secret scanner (e.g. TruffleHog/gitleaks) in CI + pre-commit on your own repos, rotate any secret ever committed, and enable GitHub secret scanning/push protection.",
   "Active Directory tiering: audit your own privilege paths to Tier 0, remove standing Domain Admins, LAPS + Protected Users + gMSA, LDAP/SMB signing, just-in-time elevation.",
   "Egress firewall on the app server: deny outbound connections except named services, so a reverse shell has nowhere to connect.",
+  "SQL injection defence: parameterised queries everywhere, least-privilege DB account, database never internet-facing, generic DB errors, backups + audit logging.",
   "Exploit-exposure management: patch criticals in days, EDR everywhere, disable SMBv1, RDP/database/management ports never internet-facing, retire end-of-life software.",
 ];
 
@@ -4532,7 +4773,7 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
     "gpsDevice", "offline", "blockFile", "logFile", "firewall", "captcha",
     "allowWebSockets", "maxUploadBytes", "honeytokens", "allowedMethods", "aaa", "imageGuard",
     "vpn", "dropbox", "aiDefence", "killSwitch", "legacyGuard", "ddosGuard",
-    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor"]);
+    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard"]);
   for (const key of Object.keys(config ?? {})) {
     if (!known.has(key) && !key.startsWith("_")) warnings.push("unknown config key: " + key);
   }
@@ -4668,6 +4909,16 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
       errors.push(`twoFactor.${field} must be between 1 and ${max}`);
     }
   }
+  if (config?.sqlGuard?.mode === "off") {
+    errors.push("sqlGuard cannot be switched off — use monitor mode to watch first");
+  }
+  if (config?.sqlGuard?.mode === "monitor") {
+    warnings.push("sqlGuard is in monitor mode — SQL injection hits are logged, not blocked");
+  }
+  if (config?.sqlGuard?.blockScore !== undefined &&
+      !(config.sqlGuard.blockScore >= 10 && config.sqlGuard.blockScore <= 100)) {
+    errors.push("sqlGuard.blockScore must be between 10 and 100");
+  }
   for (const token of config?.honeytokens ?? []) {
     if (String(token).length < 12) errors.push("honeytokens must be at least 12 characters");
   }
@@ -4741,6 +4992,7 @@ export function startBot(config: any) {
   const adPathGuard = new AdPathGuard(config.adPathGuard ?? {}, (m) => d.cmd.record(m));
   const exploitGuard = new ExploitGuard(config.exploitGuard ?? {}, (m) => d.cmd.record(m));
   const twoFactorGuard = new TwoFactorGuard(config.twoFactor ?? {}, (m) => d.cmd.record(m));
+  const sqlGuard = new SqlGuard(config.sqlGuard ?? {}, (m) => d.cmd.record(m));
   const handle = (req: any, res: any) => {
     req.ip = String(req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
     const l1 = firewall.layer1({ ip: req.ip, method: req.method, url: req.url,
@@ -4813,6 +5065,13 @@ export function startBot(config: any) {
       d.cmd.shield.agent.addScore(req.ip, 70, exploitEarly.reasons.join("; "));
       res.statusCode = exploitEarly.status ?? 403;
       return res.end("Blocked by exploit guard");
+    }
+    const sqlEarly = sqlGuard.decide({ ip: req.ip, path: earlyPath,
+      query: String(req.url || "").split("?")[1] ?? "", headers: req.headers });
+    if (!sqlEarly.allow) {
+      d.cmd.shield.agent.addScore(req.ip, 70, sqlEarly.reasons.join("; "));
+      res.statusCode = sqlEarly.status ?? 403;
+      return res.end("Blocked by SQL guard");
     }
     const twoFactor = twoFactorGuard.decide({ ip: req.ip, path: earlyPath,
       headers: req.headers });
@@ -5044,6 +5303,15 @@ export function startBot(config: any) {
           res.statusCode = exploitBody.status ?? 403;
           return res.end("Blocked by exploit guard");
         }
+        const sqlBody = sqlGuard.decide({ ip: req.ip, path,
+          query: rawUrl.split("?")[1] ?? "", headers: req.headers,
+          bodyText: inspectionBody.toString("utf8") });
+        if (!sqlBody.allow) {
+          d.cmd.shield.agent.addScore(req.ip, Math.min(sqlBody.score, 80),
+            sqlBody.reasons.join("; ") || "SQL guard");
+          res.statusCode = sqlBody.status ?? 403;
+          return res.end("Blocked by SQL guard");
+        }
         if (!ai.allow) {
           if (ai.retryAfterSeconds) res.setHeader("Retry-After", String(ai.retryAfterSeconds));
           d.cmd.shield.agent.addScore(req.ip, Math.min(ai.score, 60),
@@ -5228,7 +5496,11 @@ export function startBot(config: any) {
               ? exploitGuard.decideResponse({ path,
                   bodyText: decodedHeld.body.toString("utf8") })
               : { block: false, reasons: [] as string[] };
-            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block) {
+            const sqlVerdict = decodedHeld.ok && decodedHeld.body
+              ? sqlGuard.decideResponse({ path,
+                  bodyText: decodedHeld.body.toString("utf8") })
+              : { block: false, reasons: [] as string[] };
+            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block) {
               r.destroy();
               if (!res.headersSent) {
                 res.writeHead(502, { "content-type": "text/plain",
@@ -5262,7 +5534,9 @@ export function startBot(config: any) {
             bodyText: decodedHeld.body.toString("utf8") });
           const exploitVerdict = exploitGuard.decideResponse({ path,
             bodyText: decodedHeld.body.toString("utf8") });
-          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block) {
+          const sqlVerdict = sqlGuard.decideResponse({ path,
+            bodyText: decodedHeld.body.toString("utf8") });
+          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block) {
             res.writeHead(502, { "content-type": "text/plain",
               "cache-control": "no-store" });
             res.end("Bad gateway");
@@ -5303,7 +5577,9 @@ export function startBot(config: any) {
       host: req.headers.host, headers: req.headers, rawHeaders: req.rawHeaders });
     if (!l1.allow) return reject(l1.status ?? 403, "Forbidden");
     const wsPath = normalizePath(String(req.url || "/").split("?")[0]);
-    if (!exploitGuard.decide({ ip, path: wsPath,
+    if (!sqlGuard.decide({ ip, path: wsPath,
+          query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
+        !exploitGuard.decide({ ip, path: wsPath,
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
         !legacyGuard.decide({ ip, method: "GET", path: wsPath, headers: req.headers }).allow ||
         !vpnGuard.decide({ ip, method: "GET", path: wsPath, headers: req.headers,
@@ -5349,7 +5625,7 @@ export function startBot(config: any) {
   });
   server.listen(config.port, () => console.log("Defence bot listening on port " + config.port));
   return { server, saveBlocks, firewall, aaaGuard, vpnGuard, dropboxGuard, aiGuard,
-    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard,
+    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard,
     imageGuard: firewall.imageGuard, ...d };
 }
 
@@ -5443,6 +5719,28 @@ if (process.argv[1]?.endsWith("defence-bot.ts")) {
         if (!result.ok) process.exitCode = 1;
       } catch (e: any) {
         console.log(`Could not audit exposure (${e.message})`);
+        process.exitCode = 2;
+      }
+    }
+  } else if (process.argv.includes("--audit-sql")) {
+    // Audit database-hardening settings of YOUR OWN app (text/JSON file,
+    // never credentials or connection strings with passwords).
+    const file = process.argv[process.argv.indexOf("--audit-sql") + 1];
+    if (!file) {
+      console.log("Usage: defence-bot.ts --audit-sql <settings.txt|json>");
+      process.exitCode = 2;
+    } else {
+      try {
+        const result = auditSqlHardening(readFileSync(file, "utf8"));
+        console.log(`SQL-hardening risk score ${result.score}/100`);
+        for (const finding of result.findings) {
+          console.log(`${finding.severity.toUpperCase()} ${finding.reason} — ${finding.fix}`);
+        }
+        console.log(result.ok ? "No critical/high SQL hardening gaps found"
+          : "SQL hardening gaps found — fix the items above, then re-audit");
+        if (!result.ok) process.exitCode = 1;
+      } catch (e: any) {
+        console.log(`Could not audit SQL hardening (${e.message})`);
         process.exitCode = 2;
       }
     }

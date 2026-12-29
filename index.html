@@ -125,6 +125,12 @@ svg{width:100%;height:auto}figcaption{color:#a9c6e8;font-size:13px;text-align:ce
 <li><b>Exposure audit</b> — hand it an inventory of your own systems: SMBv1, internet RDP/database/management ports, end-of-life software, unpatched criticals, default passwords and missing EDR/patching/egress controls flagged with fixes.</li>
 <li><b>Leak DLP</b> — responses carrying Meterpreter/msfconsole session output are blocked; only a hash is logged.</li></ul>
 <p>Honest limits: pattern-based — a novel exploit with no known signature needs patching, EDR and egress filtering behind this layer. Patch criticals in days; retire end-of-life software.</p></div></section>
+<section class="page" id="sql"><div class="card"><h2>💉 SQL Guard — SQLMap defence</h2>
+<p>SQLMap automates SQL injection: it probes parameters, fingerprints the database, then extracts data. This layer defends your <b>own</b> site — it never injects or scans. Military-grade <em>style</em> only; not a certification.</p><ul>
+<li><b>Injection blocking</b> — sqlmap commands/user-agents, UNION extraction, tautology auth-bypass, boolean/time/error-based blind extraction, stacked destructive statements, schema enumeration and file/OS reach (INTO OUTFILE, xp_cmdshell) blocked in query, body and headers — after decoding comment/char()/hex obfuscation.</li>
+<li><b>Leak DLP</b> — responses carrying database errors or schema dumps are blocked; only a hash is logged.</li>
+<li><b>Hardening audit</b> — hand it your own DB settings: string-concatenated SQL, root/sa app accounts, exposed DB ports, verbose errors and missing parameterised queries/least-privilege/TLS/backups flagged with fixes.</li></ul>
+<p>Honest limits: the real fix is parameterised queries in your app — this layer is defence in depth, not a substitute.</p></div></section>
 <section class="page" id="twofactor"><div class="card"><h2>🔑 2FA Security — for the user</h2>
 <p>Two-factor authentication so a stolen password or session cookie is not enough. Military-grade <em>style</em> only; not a certification.</p><ul>
 <li><b>Owner/admin step-up</b> — authenticator (TOTP) gate on admin areas; sensitive changes (API keys, webhooks, roles, backups) need a <b>fresh</b> code within 10 minutes, not just an old session cookie. Codes work once; guessing is capped per-IP and globally.</li>
@@ -182,7 +188,7 @@ node --experimental-strip-types defence-bot.ts --mfa-setup</pre>
 <p>Permission rules: ask first before coding, pull request only, at least one approval from moelzy, moelzy merges himself. All Rights Reserved — Copyright © Joel Garland / Xgo.</p></div></section>
 </main>
 <nav aria-label="Pages"><div class="cat">START · DEFEND · SET UP · SAFETY</div><div class="wheel" id="wheel">
-<button class="on" data-p="guide">🛡️ Guide</button><button data-p="agent">🤖 Agent</button><button data-p="accounts">🔐 Accounts</button><button data-p="image">🖼️ Image</button><button data-p="vpn">🔒 VPN</button><button data-p="cloud">☁️ Dropbox</button><button data-p="ai">🧠 AI + Kill Switch</button><button data-p="legacy">🧱 Legacy/DDoS</button><button data-p="sentinel">🛰️ Sentinel</button><button data-p="secretshell">🐷 Secret/Shell</button><button data-p="adpath">🩸 AD Paths</button><button data-p="exploit">💥 Exploit</button><button data-p="twofactor">🔑 2FA</button><button data-p="layers">🧱 Layers</button>
+<button class="on" data-p="guide">🛡️ Guide</button><button data-p="agent">🤖 Agent</button><button data-p="accounts">🔐 Accounts</button><button data-p="image">🖼️ Image</button><button data-p="vpn">🔒 VPN</button><button data-p="cloud">☁️ Dropbox</button><button data-p="ai">🧠 AI + Kill Switch</button><button data-p="legacy">🧱 Legacy/DDoS</button><button data-p="sentinel">🛰️ Sentinel</button><button data-p="secretshell">🐷 Secret/Shell</button><button data-p="adpath">🩸 AD Paths</button><button data-p="exploit">💥 Exploit</button><button data-p="sql">💉 SQL</button><button data-p="twofactor">🔑 2FA</button><button data-p="layers">🧱 Layers</button>
 <button data-p="setup">⚙️ Setup</button><button data-p="safety">⚠️ Safety</button><button data-p="limits">📏 Limits</button>
 </div></nav>
 <script>

@@ -229,6 +229,27 @@ keys, webhooks or admin users):
   and never scans anyone. `exploitGuard.allowPaths` is for your own
   authorised-testing endpoints; monitor mode logs first; it cannot be
   switched off.
+- **SQL Guard (SQLMap-style SQL injection defence)** — SQLMap automates
+  SQL injection: probing parameters, fingerprinting the database, then
+  extracting data. This layer blocks sqlmap commands/user-agents and the
+  injection families at the proxy — UNION extraction, quoted/numeric
+  tautologies, boolean-blind subqueries, time-blind `SLEEP`/`BENCHMARK`/
+  `WAITFOR`, error-based `EXTRACTVALUE`/`UPDATEXML`, stacked destructive
+  statements, schema enumeration (`information_schema`…), and file/OS
+  reach (`INTO OUTFILE`, `LOAD_FILE`, `xp_cmdshell`, `COPY … PROGRAM`) —
+  in path, query, headers and body, after decoding URL/comment/`char()`/
+  hex obfuscation, including on WebSocket upgrades. Responses leaking
+  database errors (MySQL/PostgreSQL/Oracle/SQL Server/SQLite/SQLSTATE) or
+  schema dumps are blocked (hash-only logging). `auditSqlHardening()` /
+  `--audit-sql <file>` audits your own database settings: string-
+  concatenated SQL, root/sa app accounts, internet-exposed DB ports,
+  xp_cmdshell/FILE privilege, verbose DB errors, and missing
+  parameterised queries / least-privilege account / TLS / backups /
+  audit logging / patching, with a fix for each. It never injects, scans
+  or extracts anything. Honest limit: the real fix is parameterised
+  queries in the app; this is defence in depth. `sqlGuard.allowPaths` is
+  for your own authorised-testing endpoints; monitor mode logs first; it
+  cannot be switched off.
 - **2FA security (for the user)** — two parts. (1) Owner/admin: the TOTP
   authenticator gate now does **step-up** — sensitive/persistence changes
   (API keys, webhooks, roles, backups…) need a *fresh* 2FA pass within
