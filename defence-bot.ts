@@ -1246,6 +1246,143 @@ export function totp(secret: string, step: number): string {
   return String((h.readUInt32BE(h[19] & 15) & 0x7fffffff) % 1_000_000).padStart(6, "0");
 }
 
+
+// ===== 2FA SECURITY: step-up, recovery codes, per-user assertions =====
+// The MFA gate below is the owner's authenticator (TOTP) for admin areas.
+// Per-user 2FA lives in your app (each user enrols their own authenticator
+// or passkey); this layer lets your app *assert* "this user just passed
+// 2FA" with an HMAC signature the proxy verifies, so a stolen session
+// cookie alone cannot reach account/settings or plant persistence.
+// TOTP is not phishing-resistant — passkeys/WebAuthn in the app are
+// stronger; the assertion records which method was used.
+export type TwoFactorOptions = {
+  mode?: "enforce" | "monitor";
+  userPaths?: string[];        // user areas requiring a fresh 2FA assertion
+  freshMinutes?: number;       // step-up freshness window (default 10)
+  sessionMinutes?: number;     // owner MFA cookie lifetime (default 60)
+  assertionKeyEnv?: string;    // env var with assertion HMAC key
+  methods?: string[];          // accepted methods (default totp/webauthn/recovery)
+};
+export function signTwoFactorAssertion(key: string, userHash: string,
+  method: string, ts: number): string {
+  return createHmac("sha256", key)
+    .update(`2fa.${userHash}.${method}.${ts}`).digest("hex");
+}
+export function verifyTwoFactorAssertion(key: string, input: {
+  userHash?: string; method?: string; ts?: number; sig?: string;
+  freshMinutes?: number; methods?: string[]; now?: number }): boolean {
+  const now = input.now ?? Date.now();
+  const freshMs = (input.freshMinutes ?? 10) * 60_000;
+  if (!key || !input.userHash || !input.method || !input.ts || !input.sig) return false;
+  if (!(input.methods ?? ["totp", "webauthn", "recovery"]).includes(input.method)) return false;
+  if (Math.abs(now - input.ts) > freshMs) return false;
+  const expected = signTwoFactorAssertion(key, input.userHash, input.method, input.ts);
+  return input.sig.length === expected.length &&
+    timingSafeEqual(Buffer.from(input.sig), Buffer.from(expected));
+}
+// One-time recovery codes: generate once, show the user once, store only
+// SHA-256 hashes (env MFA_RECOVERY_HASHES, comma-separated). Each code
+// works exactly once per process; rotate the set after any use.
+export function generateRecoveryCodes(count = 8):
+  { codes: string[]; hashes: string[] } {
+  const codes: string[] = [], hashes: string[] = [];
+  for (let i = 0; i < Math.min(Math.max(count, 1), 20); i++) {
+    const raw = randomBytes(8).toString("hex").toUpperCase();
+    const code = raw.slice(0, 4) + "-" + raw.slice(4, 8) + "-" +
+      raw.slice(8, 12) + "-" + raw.slice(12, 16);
+    codes.push(code);
+    hashes.push(createHash("sha256")
+      .update(code.replace(/-/g, "")).digest("hex"));
+  }
+  return { codes, hashes };
+}
+export class RecoveryCodeStore {
+  private hashes: Set<string>;
+  private used = new Set<string>();
+  constructor(hashes: string[] = []) {
+    this.hashes = new Set(hashes.map((h) => h.trim().toLowerCase()).filter(Boolean));
+  }
+  get remaining() { return this.hashes.size - this.used.size; }
+  verify(code: string): boolean {
+    const normalised = String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (normalised.length !== 16) return false;
+    const hash = createHash("sha256").update(normalised).digest("hex");
+    if (!this.hashes.has(hash) || this.used.has(hash)) return false;
+    this.used.add(hash); // one-time: replay refused
+    return true;
+  }
+}
+// Checklist audit of 2FA settings you paste (own app settings, no secrets).
+export function auditTwoFactorSettings(input: any):
+  { ok: boolean; score: number;
+    findings: { severity: "high" | "medium"; reason: string; fix: string }[] } {
+  const text = (typeof input === "string" ? input : JSON.stringify(input ?? {}))
+    .toLowerCase().slice(0, 262_144);
+  const findings: { severity: "high" | "medium"; reason: string; fix: string }[] = [];
+  const check = (present: RegExp, severity: "high" | "medium",
+    reason: string, fix: string) => {
+    if (!present.test(text)) findings.push({ severity, reason, fix });
+  };
+  if (/sms|text message/.test(text) && !/totp|authenticator|passkey|webauthn|security key/.test(text)) {
+    findings.push({ severity: "high",
+      reason: "SMS-only 2FA (SIM-swap / interception risk)",
+      fix: "Offer authenticator app (TOTP) and passkeys; SMS only as last resort" });
+  }
+  check(/totp|authenticator|passkey|webauthn|security key/, "high",
+    "no authenticator/passkey 2FA mentioned",
+    "Enable TOTP and passkeys/WebAuthn for every user, mandatory for admins");
+  check(/recovery code|backup code/, "high",
+    "no recovery/backup codes (lost phone = locked out or weak reset)",
+    "Issue one-time recovery codes, store only hashes, show once");
+  check(/step[- ]?up|fresh|re-?auth|recent.*(?:2fa|mfa|auth)/, "medium",
+    "no step-up re-authentication for sensitive changes",
+    "Require fresh 2FA (minutes, not hours) for password/email/payout/API-key changes");
+  check(/rate limit|lockout|attempt/, "medium",
+    "no 2FA attempt rate limiting mentioned",
+    "Cap code guesses per account + IP; alert on bursts");
+  check(/admin.*(?:2fa|mfa|passkey)|mandatory|required for/, "medium",
+    "2FA not stated mandatory for admins",
+    "Make 2FA mandatory for admin/staff accounts, no exceptions");
+  const score = Math.min(100, findings.reduce((sum, f) =>
+    sum + (f.severity === "high" ? 25 : 12), 0));
+  return { ok: !findings.some((f) => f.severity === "high"), score, findings };
+}
+export class TwoFactorGuard {
+  private options: TwoFactorOptions;
+  private alert: Alert;
+  private counts = { allowed: 0, denied: 0 };
+  constructor(options: TwoFactorOptions = {},
+    alert: Alert = (m) => console.warn("[2fa]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts }; }
+  configured() { return (this.options.userPaths ?? []).length > 0; }
+  decide(input: { ip?: string; path?: string;
+      headers?: Record<string, any> }):
+    { allow: boolean; status?: number; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    const userPaths = this.options.userPaths ?? [];
+    if (!userPaths.some((prefix) => path.startsWith(normalizePath(prefix)))) {
+      this.counts.allowed++;
+      return { allow: true, reasons: [] };
+    }
+    const key = process.env[this.options.assertionKeyEnv ?? "TWO_FACTOR_KEY"] ?? "";
+    const ok = verifyTwoFactorAssertion(key, {
+      userHash: String(input.headers?.["x-xgo-2fa-user"] ?? ""),
+      method: String(input.headers?.["x-xgo-2fa-method"] ?? ""),
+      ts: Number(input.headers?.["x-xgo-2fa-ts"] ?? 0),
+      sig: String(input.headers?.["x-xgo-2fa-sig"] ?? ""),
+      freshMinutes: this.options.freshMinutes,
+      methods: this.options.methods });
+    if (ok) { this.counts.allowed++; return { allow: true, reasons: [] }; }
+    this.counts.denied++;
+    this.alert(`2FA GUARD blocked ${path} from ${input.ip ?? "?"} — ` +
+      "no fresh signed 2FA assertion issued by the app");
+    return { allow: this.options.mode === "monitor", status: 403,
+      reasons: ["fresh user 2FA required"] };
+  }
+}
+
 function isAdminPath(url: string, paths: string[]): boolean {
   let path: string;
   try {
@@ -1256,12 +1393,18 @@ function isAdminPath(url: string, paths: string[]): boolean {
 }
 
 function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret = false,
-  bindToIp = false) {
+  bindToIp = false, twoFactor: TwoFactorOptions = {}) {
   const secret = process.env.MFA_SECRET ?? "";
   if ((paths.length || requireSecret) && secret.length < 32) throw new Error("Set MFA_SECRET (run: defence-bot.ts --mfa-setup)");
   const signingKey = randomBytes(32); // sessions end when the bot restarts
-  const token = (expires: number, ip = "") => expires + "." +
-    createHmac("sha256", signingKey).update(String(expires) + "|" + (bindToIp ? ip : "")).digest("hex");
+  const sessionMs = (twoFactor.sessionMinutes ?? 60) * 60_000;
+  const freshMs = (twoFactor.freshMinutes ?? 10) * 60_000;
+  const recovery = new RecoveryCodeStore(
+    (process.env.MFA_RECOVERY_HASHES ?? "").split(","));
+  const token = (expires: number, issued: number, ip = "") =>
+    expires + "." + issued + "." +
+    createHmac("sha256", signingKey)
+      .update(expires + "|" + issued + "|" + (bindToIp ? ip : "")).digest("hex");
   let usedStep = 0, globalTries = 0, windowStart = 0;
   const triesByIp = new Map<string, number>();
 
@@ -1270,14 +1413,20 @@ function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret
     if (!force && !isAdminPath(req.url, paths)) return false;
 
     const now = Date.now();
-    const cookie = /(?:^|;\s*)mfa=(\d+)\.([0-9a-f]+)/.exec(req.headers.cookie ?? "");
+    const cookie = /(?:^|;\s*)mfa=(\d+)\.(\d+)\.([0-9a-f]+)/.exec(req.headers.cookie ?? "");
     if (cookie && Number(cookie[1]) > now) {
-      const expected = token(Number(cookie[1]), String(req.ip || "")).split(".")[1];
-      if (cookie[2].length === expected.length &&
-        timingSafeEqual(Buffer.from(cookie[2]), Buffer.from(expected))) return false;
+      const expected = token(Number(cookie[1]), Number(cookie[2]),
+        String(req.ip || "")).split(".")[2];
+      const valid = cookie[3].length === expected.length &&
+        timingSafeEqual(Buffer.from(cookie[3]), Buffer.from(expected));
+      // Step-up: sensitive/persistence changes need a *fresh* 2FA pass,
+      // not just any unexpired session cookie.
+      if (valid && (!force || now - Number(cookie[2]) <= freshMs)) return false;
     }
 
-    let message = "Enter the code from your authenticator app.";
+    let message = force
+      ? "Fresh 2FA required for this change. Enter the code from your authenticator app (or a one-time recovery code)."
+      : "Enter the code from your authenticator app (or a one-time recovery code).";
     if (req.method === "POST") {
       let body = "";
       try {
@@ -1294,14 +1443,17 @@ function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret
       const step = Math.floor(now / 30_000);
       // Per-IP cap stops one source guessing; the higher global cap stops a
       // distributed guess without letting one attacker lock the owner out.
-      const match = ipTries <= 10 && ++globalTries <= 50
+      const withinCaps = ipTries <= 10 && ++globalTries <= 50;
+      const match = withinCaps
         ? [step - 1, step, step + 1].find((t) => t > usedStep && code.length === 6 &&
             timingSafeEqual(Buffer.from(totp(secret, t)), Buffer.from(code)))
         : undefined;
-      if (match !== undefined) {
-        usedStep = match; triesByIp.delete(String(req.ip || "unknown")); // each code works once
+      const recoveryOk = match === undefined && withinCaps && recovery.verify(code);
+      if (match !== undefined || recoveryOk) {
+        if (match !== undefined) usedStep = match;
+        triesByIp.delete(String(req.ip || "unknown")); // each code works once
         res.writeHead(303, {
-          "Set-Cookie": `mfa=${token(now + 3_600_000, String(req.ip || ""))}; Path=/; HttpOnly; SameSite=Strict; Max-Age=3600${secure ? "; Secure" : ""}`,
+          "Set-Cookie": `mfa=${token(now + sessionMs, now, String(req.ip || ""))}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(sessionMs / 1000)}${secure ? "; Secure" : ""}`,
           Location: "/" + String(req.url).replace(/^\/+/, ""),
         });
         res.end();
@@ -1311,14 +1463,14 @@ function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret
       message = "Wrong or used code. Wait for the next one.";
     }
     res.writeHead(401, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
-    res.end(`<meta name="viewport" content="width=device-width"><form method="post"><p>${message}</p><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required><button>Verify</button></form>`);
+    res.end(`<meta name="viewport" content="width=device-width"><form method="post"><p>${message}</p><input name="code" inputmode="text" autocomplete="one-time-code" maxlength="20" required><button>Verify</button></form>`);
     return true;
   };
 }
 
 // ===== built-in setup files =====
 const VPN_SCRIPT = "#!/usr/bin/env bash\n# Xgo hardened WireGuard VPN: admin-only split tunnel. Ubuntu/Debian.\n# Usage: sudo bash vpn-setup.sh your.server.address\n# Military-grade STYLE (zero-trust/fail-closed), not a certification.\nset -euo pipefail\n[ $# -eq 1 ] || { echo \"Usage: sudo bash vpn-setup.sh your.server.address\"; exit 1; }\n[ \"$(id -u)\" -eq 0 ] || { echo \"Run with sudo\"; exit 1; }\n[ ! -e /etc/wireguard/wg0.conf ] || { echo \"wg0.conf already exists; not overwriting\"; exit 1; }\ncase \"$1\" in *[!A-Za-z0-9.-]*|\"\") echo \"Endpoint must be a plain hostname or IP\"; exit 1;; esac\napt-get update && apt-get install -y wireguard qrencode iptables\numask 077\nserver_key=$(wg genkey); client_key=$(wg genkey); shared=$(wg genpsk)\n# No IP forwarding/NAT: VPN peers can reach ONLY this server, nothing else.\ncat > /etc/wireguard/wg0.conf <<CONF\n[Interface]\nAddress = 10.8.0.1/24\nListenPort = 51820\nPrivateKey = $server_key\nSaveConfig = false\nPostUp = iptables -I INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -I INPUT -i wg0 -j DROP; iptables -I FORWARD -i wg0 -j DROP\nPostDown = iptables -D INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -D INPUT -i wg0 -j DROP; iptables -D FORWARD -i wg0 -j DROP\n\n[Peer]\n# staff1 \u2014 rename, set an expiry in config.json vpn.peers, revoke by deleting this block + wg syncconf\nPublicKey = $(echo \"$client_key\" | wg pubkey)\nPresharedKey = $shared\nAllowedIPs = 10.8.0.2/32\nCONF\ncat > staff1.conf <<CONF\n[Interface]\nAddress = 10.8.0.2/32\nPrivateKey = $client_key\nMTU = 1280\n\n[Peer]\nPublicKey = $(echo \"$server_key\" | wg pubkey)\nPresharedKey = $shared\nEndpoint = $1:51820\nAllowedIPs = 10.8.0.1/32\nPersistentKeepalive = 25\nCONF\nchmod 600 /etc/wireguard/wg0.conf staff1.conf\nsysctl -w net.ipv4.ip_forward=0 >/dev/null\nsystemctl enable --now wg-quick@wg0\ncommand -v ufw >/dev/null && ufw allow 51820/udp\nqrencode -t ansiutf8 < staff1.conf\necho \"Done. staff1.conf is SECRET: move it to the device, then delete it here.\"\necho \"Admin paths: set vpn.networks=[\\\"10.8.0.0/24\\\"] + named vpn.peers in config.json.\"\necho \"Rotate keys yearly; revoke a lost device immediately (delete its [Peer] block).\"\n";
-const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] }\n}\n";
+const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60 }\n}\n";
 
 // Upgrade: blocked IPs are saved to disk, so a restart no longer frees attackers.
 function keepBlocks(shield: any, file: string) {
@@ -4380,7 +4532,7 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
     "gpsDevice", "offline", "blockFile", "logFile", "firewall", "captcha",
     "allowWebSockets", "maxUploadBytes", "honeytokens", "allowedMethods", "aaa", "imageGuard",
     "vpn", "dropbox", "aiDefence", "killSwitch", "legacyGuard", "ddosGuard",
-    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard"]);
+    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor"]);
   for (const key of Object.keys(config ?? {})) {
     if (!known.has(key) && !key.startsWith("_")) warnings.push("unknown config key: " + key);
   }
@@ -4499,6 +4651,23 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
       !(config.exploitGuard.blockScore >= 10 && config.exploitGuard.blockScore <= 100)) {
     errors.push("exploitGuard.blockScore must be between 10 and 100");
   }
+  if (config?.twoFactor?.mode === "off") {
+    errors.push("twoFactor cannot be switched off — use monitor mode to watch first");
+  }
+  if (config?.twoFactor?.mode === "monitor") {
+    warnings.push("twoFactor is in monitor mode — user areas are NOT 2FA-gated yet");
+  }
+  if ((config?.twoFactor?.userPaths?.length ?? 0) > 0 &&
+      !process.env[config.twoFactor.assertionKeyEnv ?? "TWO_FACTOR_KEY"]) {
+    errors.push("twoFactor.userPaths configured but " +
+      (config.twoFactor.assertionKeyEnv ?? "TWO_FACTOR_KEY") + " is not set");
+  }
+  for (const [field, max] of [["freshMinutes", 120], ["sessionMinutes", 1440]] as const) {
+    const value = config?.twoFactor?.[field];
+    if (value !== undefined && !(value >= 1 && value <= max)) {
+      errors.push(`twoFactor.${field} must be between 1 and ${max}`);
+    }
+  }
   for (const token of config?.honeytokens ?? []) {
     if (String(token).length < 12) errors.push("honeytokens must be at least 12 characters");
   }
@@ -4521,7 +4690,7 @@ export function startBot(config: any) {
   const mfaPaths = config.mfaPaths ?? ["/admin", "/api/admin"];
   const persistenceMfa = config.persistenceMfa !== false;
   const gate = mfaGate(mfaPaths, Boolean(config.cert), d.cmd.shield, persistenceMfa,
-    config.bindMfaToIp === true);
+    config.bindMfaToIp === true, config.twoFactor ?? {});
   const allowedHosts = new Set((config.allowedHosts ?? []).map((h: string) => String(h).toLowerCase()));
   const hopByHop = new Set(["connection", "keep-alive", "proxy-connection",
     "proxy-authenticate", "proxy-authorization", "te", "trailer",
@@ -4534,6 +4703,7 @@ export function startBot(config: any) {
     "x-xgo-vpn-peer", "x-xgo-vpn-ts", "x-xgo-vpn-nonce", "x-xgo-vpn-sig",
     "x-xgo-kill-action", "x-xgo-kill-ts", "x-xgo-kill-nonce", "x-xgo-kill-sig",
     "x-xgo-role", "x-xgo-role-ts", "x-xgo-role-sig",
+    "x-xgo-2fa-user", "x-xgo-2fa-method", "x-xgo-2fa-ts", "x-xgo-2fa-sig",
     "dropbox-api-select-user", "dropbox-api-select-admin", "dropbox-api-path-root",
     // Cache-poisoning + spoofable identity/host override headers: the app
     // must only ever see the real client IP/host this proxy verified.
@@ -4570,6 +4740,7 @@ export function startBot(config: any) {
   const secretShellGuard = new SecretShellGuard(config.secretShellGuard ?? {}, (m) => d.cmd.record(m));
   const adPathGuard = new AdPathGuard(config.adPathGuard ?? {}, (m) => d.cmd.record(m));
   const exploitGuard = new ExploitGuard(config.exploitGuard ?? {}, (m) => d.cmd.record(m));
+  const twoFactorGuard = new TwoFactorGuard(config.twoFactor ?? {}, (m) => d.cmd.record(m));
   const handle = (req: any, res: any) => {
     req.ip = String(req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
     const l1 = firewall.layer1({ ip: req.ip, method: req.method, url: req.url,
@@ -4642,6 +4813,12 @@ export function startBot(config: any) {
       d.cmd.shield.agent.addScore(req.ip, 70, exploitEarly.reasons.join("; "));
       res.statusCode = exploitEarly.status ?? 403;
       return res.end("Blocked by exploit guard");
+    }
+    const twoFactor = twoFactorGuard.decide({ ip: req.ip, path: earlyPath,
+      headers: req.headers });
+    if (!twoFactor.allow) {
+      res.statusCode = twoFactor.status ?? 403;
+      return res.end("Fresh 2FA required");
     }
     const legacy = legacyGuard.decide({ ip: req.ip, method: req.method,
       path: earlyPath, headers: req.headers });
@@ -5172,7 +5349,7 @@ export function startBot(config: any) {
   });
   server.listen(config.port, () => console.log("Defence bot listening on port " + config.port));
   return { server, saveBlocks, firewall, aaaGuard, vpnGuard, dropboxGuard, aiGuard,
-    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard,
+    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard,
     imageGuard: firewall.imageGuard, ...d };
 }
 
@@ -5269,6 +5446,14 @@ if (process.argv[1]?.endsWith("defence-bot.ts")) {
         process.exitCode = 2;
       }
     }
+  } else if (process.argv.includes("--2fa-setup")) {
+    // One-time recovery codes for the owner MFA gate. Codes are shown once
+    // here; only their hashes go in the environment. Store codes offline.
+    const { codes, hashes } = generateRecoveryCodes(8);
+    console.log("Recovery codes (store offline, each works once):");
+    for (const code of codes) console.log("  " + code);
+    console.log("MFA_RECOVERY_HASHES=" + hashes.join(","));
+    console.log("Also set TWO_FACTOR_KEY (32+ random chars) if twoFactor.userPaths is used.");
   } else if (process.argv.includes("--mfa-setup")) {
     const secret = [...randomBytes(32)].map((b) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"[b & 31]).join("");
     console.log("MFA_SECRET=" + secret + "\nAdd it to your authenticator app as a time-based key.");

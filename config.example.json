@@ -153,5 +153,11 @@
     "blockScore": 55,
     "allowPaths": [],
     "allowResponsePaths": []
+  },
+  "twoFactor": {
+    "mode": "enforce",
+    "userPaths": [],
+    "freshMinutes": 10,
+    "sessionMinutes": 60
   }
 }

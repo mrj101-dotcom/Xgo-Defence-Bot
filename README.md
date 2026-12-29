@@ -229,6 +229,31 @@ keys, webhooks or admin users):
   and never scans anyone. `exploitGuard.allowPaths` is for your own
   authorised-testing endpoints; monitor mode logs first; it cannot be
   switched off.
+- **2FA security (for the user)** — two parts. (1) Owner/admin: the TOTP
+  authenticator gate now does **step-up** — sensitive/persistence changes
+  (API keys, webhooks, roles, backups…) need a *fresh* 2FA pass within
+  `twoFactor.freshMinutes` (default 10), not just any unexpired session
+  cookie (`twoFactor.sessionMinutes`, default 60); codes are one-use with
+  per-IP + global guess caps. **One-time recovery codes**:
+  `node --experimental-strip-types defence-bot.ts --2fa-setup` prints 8
+  codes once (store offline) plus `MFA_RECOVERY_HASHES` for the
+  environment — only hashes are stored, each code works exactly once,
+  rotate the set after any use. (2) Per-user: each user enrols 2FA in
+  your app (authenticator or, stronger, passkey/WebAuthn); after the app
+  verifies it, the app issues a short-lived HMAC-signed assertion
+  (`signTwoFactorAssertion`, key in `TWO_FACTOR_KEY`) that the user
+  presents as `x-xgo-2fa-*` headers. Set `twoFactor.userPaths` (e.g.
+  `["/account", "/settings"]`) and the proxy refuses those areas without
+  a fresh (default 10-minute), correctly-signed assertion recording the
+  method (`totp`/`webauthn`/`recovery` — SMS is refused by default);
+  assertion headers are stripped before reaching your app, so clients
+  cannot forge or replay beyond the freshness window. A stolen session
+  cookie alone no longer opens user account areas. `auditTwoFactorSettings()`
+  checklists your own 2FA settings (SMS-only, missing recovery codes,
+  no step-up, no rate limiting, admins not mandatory). Honest limit:
+  TOTP is not phishing-resistant; passkeys in the app are. The proxy
+  cannot enrol users for you — enrolment/recovery UX is the app's job.
+  `twoFactor` cannot be switched off; monitor mode logs first.
 - **Agent Guard** — behavioural scoring of every request: rapid endpoint
   enumeration, sensitive-endpoint probing, error harvesting, sequential
   record-ID walking, query fuzzing, write-operation spread, machine-regular

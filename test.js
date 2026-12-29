@@ -1304,4 +1304,87 @@ await ok("proxy exploit: msfvenom body + log4shell query + session leak blocked,
   } finally { bot.stop(); bot.server.close(); target.close(); }
 });
 
+// 2FA security: user assertions, recovery codes, step-up
+await ok("2fa assertion: fresh signed passes, tampered/stale/wrong-method fails", () => {
+  const key = "test-two-factor-key-32-chars-long!!";
+  const now = Date.now();
+  const sig = m.signTwoFactorAssertion(key, "userhash1", "totp", now);
+  assert.equal(m.verifyTwoFactorAssertion(key,
+    { userHash: "userhash1", method: "totp", ts: now, sig, now }), true);
+  assert.equal(m.verifyTwoFactorAssertion(key,
+    { userHash: "userhash2", method: "totp", ts: now, sig, now }), false);
+  assert.equal(m.verifyTwoFactorAssertion(key,
+    { userHash: "userhash1", method: "totp", ts: now - 11 * 60_000, sig:
+      m.signTwoFactorAssertion(key, "userhash1", "totp", now - 11 * 60_000), now }), false);
+  assert.equal(m.verifyTwoFactorAssertion(key,
+    { userHash: "userhash1", method: "sms", ts: now, sig:
+      m.signTwoFactorAssertion(key, "userhash1", "sms", now), now }), false);
+});
+await ok("2fa recovery codes: generated hashed, each works once only", () => {
+  const { codes, hashes } = m.generateRecoveryCodes(4);
+  assert.equal(codes.length, 4);
+  assert.ok(hashes.every((h) => /^[0-9a-f]{64}$/.test(h)));
+  const store = new m.RecoveryCodeStore(hashes);
+  assert.equal(store.verify(codes[0]), true);
+  assert.equal(store.verify(codes[0]), false); // replay refused
+  assert.equal(store.verify(codes[1].toLowerCase().replace(/-/g, "")), true);
+  assert.equal(store.verify("AAAA-BBBB-CCCC-DDDD"), false);
+  assert.equal(store.remaining, 2);
+});
+await ok("2fa settings audit: sms-only flagged, strong set passes", () => {
+  const weak = m.auditTwoFactorSettings("SMS text message codes for users");
+  assert.equal(weak.ok, false);
+  assert.ok(weak.findings.length >= 4);
+  const strong = m.auditTwoFactorSettings("TOTP authenticator + passkeys WebAuthn, recovery codes hashed, step-up fresh re-auth for sensitive changes, rate limit attempts with lockout, mandatory 2FA required for admins");
+  assert.equal(strong.ok, true);
+  assert.equal(strong.findings.length, 0);
+});
+await ok("proxy 2fa: user area needs fresh assertion, recovery code opens admin", async () => {
+  const { codes, hashes } = m.generateRecoveryCodes(2);
+  process.env.MFA_RECOVERY_HASHES = hashes.join(",");
+  process.env.TWO_FACTOR_KEY = "test-two-factor-key-32-chars-long!!";
+  const target = createServer((req, res) => { req.resume(); req.on("end", () => {
+    res.writeHead(200, { "content-type": "text/plain" }); res.end("site"); }); });
+  await new Promise((r) => target.listen(0, "127.0.0.1", r));
+  const bot = m.startBot({ port: 0, target: `http://127.0.0.1:${target.address().port}`,
+    allowedHosts: ["good.example"], mfaPaths: ["/admin"],
+    logFile: join(tmp, "bot-2fa.log"), blockFile: join(tmp, "blocks-2fa.json"),
+    agentGuard: { mode: "monitor" },
+    twoFactor: { userPaths: ["/my-account"], freshMinutes: 10 } });
+  await new Promise((r) => bot.server.once("listening", r));
+  const port = bot.server.address().port;
+  const send = (path, method = "GET", body = Buffer.alloc(0), extra = {}) =>
+    new Promise((resolve, reject) => {
+      const req = httpRequest({ hostname: "127.0.0.1", port, path, method,
+        headers: { host: "good.example", "user-agent": "Mozilla/5.0",
+          "content-type": "application/x-www-form-urlencoded",
+          "content-length": body.length, ...extra } },
+        (res) => { let data = ""; res.on("data", (c) => data += c);
+          res.on("end", () => resolve({ status: res.statusCode, data,
+            headers: res.headers })); });
+      req.on("error", reject); req.end(body); });
+  try {
+    assert.equal((await send("/my-account")).status, 403); // no assertion
+    const now = Date.now();
+    const sig = m.signTwoFactorAssertion(process.env.TWO_FACTOR_KEY,
+      "userhash1", "webauthn", now);
+    assert.equal((await send("/my-account", "GET", Buffer.alloc(0), {
+      "x-xgo-2fa-user": "userhash1", "x-xgo-2fa-method": "webauthn",
+      "x-xgo-2fa-ts": String(now), "x-xgo-2fa-sig": sig })).status, 200);
+    assert.equal((await send("/")).status, 200); // public page unaffected
+    // Recovery code opens the owner MFA gate exactly once.
+    const first = await send("/admin", "POST",
+      Buffer.from("code=" + encodeURIComponent(codes[0])));
+    assert.equal(first.status, 303);
+    assert.ok(String(first.headers["set-cookie"]).includes("mfa="));
+    const replay = await send("/admin", "POST",
+      Buffer.from("code=" + encodeURIComponent(codes[0])));
+    assert.equal(replay.status, 401);
+    assert.ok(bot.twoFactorGuard.stats().denied >= 1);
+    assert.equal(m.validateConfig({ target: "http://127.0.0.1:3000",
+      twoFactor: { mode: "off" } }).errors.length >= 1, true);
+  } finally { bot.stop(); bot.server.close(); target.close();
+    delete process.env.MFA_RECOVERY_HASHES; delete process.env.TWO_FACTOR_KEY; }
+});
+
 console.log(`\n${passed} passed, 0 failed`);
