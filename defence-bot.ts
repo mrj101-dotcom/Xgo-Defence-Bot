@@ -1801,7 +1801,7 @@ function parseSvg(b: Uint8Array): ImageParse {
   if (/<script|<foreignObject|<iframe|<object|<embed|<form/i.test(text)) {
     reasons.push("active content element in SVG");
   }
-  if (/\bon\w+\s*=|javascript:|vbscript:|data:text\/html/i.test(text)) {
+  if (/\bon\w+\s*=|j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t\s*:|vbscript:|data:text\/html/i.test(text)) {
     reasons.push("event handler / script URL in SVG");
   }
   if (/<!ENTITY|<!DOCTYPE[^>]*(?:SYSTEM|PUBLIC)/i.test(text)) {
@@ -1810,6 +1810,9 @@ function parseSvg(b: Uint8Array): ImageParse {
   if (/(?:href|xlink:href|src)\s*=\s*["']\s*(?:https?:)?\/\//i.test(text) ||
       /url\(\s*["']?\s*(?:https?:)?\/\//i.test(text) || /@import/i.test(text)) {
     reasons.push("external reference in SVG (remote payload fetch)");
+  }
+  if (/<\?xml-stylesheet|expression\s*\(|-moz-binding/i.test(text)) {
+    reasons.push("stylesheet/binding payload in SVG");
   }
   if (/<animate|<set\b[^>]*\battributeName\s*=\s*["'](?:href|xlink:href)/i.test(text)) {
     reasons.push("SMIL animation retargeting links in SVG");
@@ -1852,6 +1855,9 @@ export function inspectImage(bytes: Uint8Array, input: {
     "jar", "ps1", "bat", "cmd", "js", "html", "htm", "svgz", "htaccess"];
   if (parts.slice(1).some((p) => dangerous.includes(p))) {
     hit("B1", 100, "executable extension disguised in image filename");
+  }
+  if (/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/.test(lower)) {
+    hit("B1", 85, "Windows reserved device name as image filename");
   }
   if ([".htaccess", "web.config", "index.php", "config.php"].includes(lower)) {
     hit("B5", 100, "image upload named as a server config/entry file");

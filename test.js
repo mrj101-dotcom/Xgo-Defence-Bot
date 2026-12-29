@@ -605,6 +605,9 @@ await ok("image guard B2/B3: JPEG/GIF/WebP/SVG structure and appended payloads",
     { filename: "a.svg", contentType: "image/svg+xml" }).allow, false);
   assert.equal(m.inspectImage(Buffer.from('<svg><image href="https://evil.example/x.png"/></svg>'),
     { filename: "a.svg", contentType: "image/svg+xml" }).allow, false);
+  assert.equal(m.inspectImage(Buffer.from('<svg><a href="java\tscript:alert(1)"><rect/></a></svg>'),
+    { filename: "a.svg", contentType: "image/svg+xml" }).allow, false);
+  assert.equal(m.inspectImage(cleanPng, { filename: "CON.png", contentType: "image/png" }).allow, false);
 });
 await ok("image guard B4/B5/B6: mirror, repeat rejects, destination, monitor, oversize", () => {
   const guard = new m.BackdoorImageFirewall({ mirrorIpThreshold: 3 }, () => {});
