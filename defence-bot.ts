@@ -1688,6 +1688,106 @@ export class DoubleFirewall {
   }
 }
 
+
+// ===== AAA TOP LAYER: Authentication, Authorization, Accounting =====
+// Sits on top of the six firewall layers, military-grade *style* defence:
+// zero-trust (verify every request), fail-closed, least-privilege, and a
+// signed accounting record of every AAA decision. Honest limit: this is a
+// style of engineering, NOT a military certification, accreditation or
+// government approval — no such claim is made anywhere in this package.
+export type AaaRoleRule = { pathPrefix: string; methods?: string[]; roles: string[] };
+export type AaaOptions = {
+  protectedPaths?: string[];          // require an authenticated identity
+  roleRules?: AaaRoleRule[];          // least-privilege role gates
+  roleKeyEnv?: string;                // env var holding the assertion HMAC key
+  mode?: "enforce" | "monitor";
+};
+export type AaaDecision = { allow: boolean; status?: number; identityHash: string;
+  authenticated: boolean; role?: string; reasons: string[] };
+
+// Your app (after it verifies the user's session) asserts the role with an
+// HMAC signature so clients cannot forge it:
+//   x-xgo-role: admin
+//   x-xgo-role-ts: <unix ms>
+//   x-xgo-role-sig: signRoleAssertion(key, role, ts, identityHash)
+export function signRoleAssertion(key: string, role: string, ts: number,
+  identityHash: string): string {
+  return createHmac("sha256", key).update(`${role}.${ts}.${identityHash}`).digest("hex");
+}
+
+export class AaaGuard {
+  private options: AaaOptions;
+  private alert: Alert;
+  private counts = { allowed: 0, denied: 0, unauthenticated: 0, unauthorized: 0 };
+  constructor(options: AaaOptions = {}, alert: Alert = (m) => console.warn("[aaa]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts }; }
+  private identity(headers: Record<string, string | string[] | undefined>): string {
+    const auth = String(headers.authorization ?? "");
+    const cookie = String(headers.cookie ?? "");
+    const session = /(?:session|sid|auth|token|mfa)[^=;]*=([^;]+)/i.exec(cookie)?.[1] ?? "";
+    const material = auth || session;
+    // Only a short hash is ever kept/logged — never the credential itself.
+    return material ? createHash("sha256").update(material).digest("hex").slice(0, 16) : "";
+  }
+  decide(input: { ip?: string; method?: string; path?: string;
+    headers?: Record<string, string | string[] | undefined>; now?: number;
+    skipAuthentication?: boolean }): AaaDecision {
+    const headers = input.headers ?? {};
+    const method = String(input.method || "GET").toUpperCase();
+    const path = normalizePath(input.path || "/");
+    const identityHash = this.identity(headers);
+    const authenticated = Boolean(identityHash);
+    const reasons: string[] = [];
+    let status: number | undefined;
+    // Authentication: protected areas require an identity, fail closed.
+    const protectedPaths = this.options.protectedPaths ??
+      ["/admin", "/api/admin", "/account", "/settings", "/api/account", "/api/settings"];
+    const isProtected = protectedPaths.some((prefix) =>
+      path === normalizePath(prefix) || path.startsWith(normalizePath(prefix) + "/"));
+    if (isProtected && !authenticated && !input.skipAuthentication) {
+      reasons.push("unauthenticated access to protected area"); status = 401;
+      this.counts.unauthenticated++;
+    }
+    // Authorization: least-privilege role rules, role proven by HMAC
+    // assertion from your own app — never trusted from the client alone.
+    let role: string | undefined;
+    const rules = (this.options.roleRules ?? []).filter((rule) =>
+      (path === normalizePath(rule.pathPrefix) ||
+       path.startsWith(normalizePath(rule.pathPrefix) + "/")) &&
+      (!rule.methods || rule.methods.map((m) => m.toUpperCase()).includes(method)));
+    if (rules.length && !status) {
+      const key = process.env[this.options.roleKeyEnv ?? "AAA_KEY"] ?? "";
+      const claimed = String(headers["x-xgo-role"] ?? "");
+      const ts = Number(headers["x-xgo-role-ts"] ?? 0);
+      const sig = String(headers["x-xgo-role-sig"] ?? "");
+      const now = input.now ?? Date.now();
+      const expected = key && claimed && identityHash
+        ? signRoleAssertion(key, claimed, ts, identityHash) : "";
+      const sigOk = Boolean(expected && sig.length === expected.length &&
+        timingSafeEqual(Buffer.from(sig), Buffer.from(expected)));
+      if (!key) { reasons.push("role rules configured but AAA key missing"); status = 503; }
+      else if (!sigOk || Math.abs(now - ts) > 300_000) {
+        reasons.push("missing, forged or stale role assertion"); status = 403;
+      } else if (!rules.some((rule) => rule.roles.includes(claimed))) {
+        reasons.push("role " + claimed + " not authorised for this area"); status = 403;
+      } else role = claimed;
+      if (status === 403) this.counts.unauthorized++;
+    }
+    const allow = !status || this.options.mode === "monitor";
+    // Accounting: every denial, and every protected-area access, is recorded
+    // (identity as hash only) into the signed audit log via the alert hook.
+    if (!allow || isProtected || rules.length) {
+      this.alert(`AAA ${allow ? "ALLOW" : "DENY"} ${method} ${path} from ${input.ip ?? "?"} ` +
+        `identity ${identityHash || "anonymous"}${role ? " role " + role : ""}` +
+        (reasons.length ? ": " + reasons.join("; ") : ""));
+    }
+    if (allow) this.counts.allowed++; else this.counts.denied++;
+    return { allow, status: allow ? undefined : status, identityHash, authenticated, role, reasons };
+  }
+}
+
 // Optional CAPTCHA step-up (Turnstile / hCaptcha) for credential routes.
 // Secret comes from an environment variable, never from config files/Git.
 export async function verifyCaptcha(input: { provider: "turnstile" | "hcaptcha";
@@ -1721,7 +1821,7 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
     "minPasswordLength", "leakedPasswordFailClosed", "bindMfaToIp", "persistenceMfa",
     "agentGuard", "credentialGuard", "adminNetwork", "contentSecurityPolicy",
     "gpsDevice", "offline", "blockFile", "logFile", "firewall", "captcha",
-    "allowWebSockets", "maxUploadBytes", "honeytokens", "allowedMethods"]);
+    "allowWebSockets", "maxUploadBytes", "honeytokens", "allowedMethods", "aaa"]);
   for (const key of Object.keys(config ?? {})) {
     if (!known.has(key) && !key.startsWith("_")) warnings.push("unknown config key: " + key);
   }
@@ -1750,6 +1850,11 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
     if (!["turnstile", "hcaptcha"].includes(config.captcha.provider)) {
       errors.push("captcha.provider must be turnstile or hcaptcha");
     }
+  }
+  if (config?.aaa?.roleRules?.length &&
+      !process.env[config.aaa.roleKeyEnv ?? "AAA_KEY"]) {
+    errors.push("aaa.roleRules configured but " +
+      (config.aaa.roleKeyEnv ?? "AAA_KEY") + " is not set");
   }
   for (const token of config?.honeytokens ?? []) {
     if (String(token).length < 12) errors.push("honeytokens must be at least 12 characters");
@@ -1791,6 +1896,7 @@ export function startBot(config: any) {
     blockedNetworks: config.blockedNetworks, trustedNetworks: config.trustedNetworks,
     honeytokens: config.honeytokens, ...(config.firewall ?? {}),
   }, (m) => d.cmd.record(m));
+  const aaaGuard = new AaaGuard(config.aaa ?? {}, (m) => d.cmd.record(m));
   const handle = (req: any, res: any) => {
     req.ip = String(req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
     const l1 = firewall.layer1({ ip: req.ip, method: req.method, url: req.url,
@@ -1804,6 +1910,13 @@ export function startBot(config: any) {
     if (!l3.allow) {
       res.statusCode = l3.status ?? 403;
       return res.end("Blocked by firewall layer 3");
+    }
+    const aaa = aaaGuard.decide({ ip: req.ip, method: req.method,
+      path: String(req.url || "/").split("?")[0], headers: req.headers,
+      skipAuthentication: isAdminPath(String(req.url || "/"), mfaPaths) });
+    if (!aaa.allow) {
+      res.statusCode = aaa.status ?? 403;
+      return res.end(aaa.status === 401 ? "Authentication required" : "Not authorised");
     }
     if (!firewall.acquire(req.ip)) {
       res.setHeader("Retry-After", "5");
@@ -2106,7 +2219,7 @@ export function startBot(config: any) {
     up.end();
   });
   server.listen(config.port, () => console.log("Defence bot listening on port " + config.port));
-  return { server, saveBlocks, firewall, ...d };
+  return { server, saveBlocks, firewall, aaaGuard, ...d };
 }
 
 if (process.argv[1]?.endsWith("defence-bot.ts")) {

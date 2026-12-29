@@ -504,4 +504,40 @@ await ok("proxy refuses WebSocket upgrade by default and L3 query credentials", 
   } finally { bot.stop(); bot.server.close(); target.close(); }
 });
 
+
+await ok("AAA top layer: authentication, authorization, accounting", () => {
+  const log = [];
+  process.env.AAA_KEY = "test-aaa-key-0123456789abcdef0123456789";
+  const aaa = new m.AaaGuard({ roleRules: [{ pathPrefix: "/admin", roles: ["admin"] }] },
+    (msg) => log.push(msg));
+  // Authentication: anonymous into protected area fails closed.
+  assert.equal(aaa.decide({ ip: "198.51.100.1", method: "GET", path: "/account", headers: {} }).status, 401);
+  assert.equal(aaa.decide({ ip: "198.51.100.1", method: "GET", path: "/home", headers: {} }).allow, true);
+  const headers = { cookie: "session=abc123" };
+  assert.equal(aaa.decide({ ip: "198.51.100.1", method: "GET", path: "/account", headers }).allow, true);
+  // Authorization: forged role assertion refused, signed admin assertion passes.
+  assert.equal(aaa.decide({ ip: "198.51.100.1", method: "GET", path: "/admin",
+    headers: { ...headers, "x-xgo-role": "admin", "x-xgo-role-ts": String(Date.now()),
+      "x-xgo-role-sig": "0".repeat(64) } }).status, 403);
+  const probe = aaa.decide({ ip: "198.51.100.1", method: "GET", path: "/account", headers });
+  const ts = Date.now();
+  const sig = m.signRoleAssertion(process.env.AAA_KEY, "admin", ts, probe.identityHash);
+  const granted = aaa.decide({ ip: "198.51.100.1", method: "GET", path: "/admin",
+    headers: { ...headers, "x-xgo-role": "admin", "x-xgo-role-ts": String(ts),
+      "x-xgo-role-sig": sig }, now: ts });
+  assert.equal(granted.allow, true);
+  assert.equal(granted.role, "admin");
+  // Least privilege: signed non-admin role still refused.
+  const userSig = m.signRoleAssertion(process.env.AAA_KEY, "user", ts, probe.identityHash);
+  assert.equal(aaa.decide({ ip: "198.51.100.1", method: "GET", path: "/admin",
+    headers: { ...headers, "x-xgo-role": "user", "x-xgo-role-ts": String(ts),
+      "x-xgo-role-sig": userSig }, now: ts }).status, 403);
+  // Accounting: decisions recorded, identity hashed, stats counted.
+  assert.ok(log.some((line) => line.startsWith("AAA DENY")));
+  assert.ok(log.some((line) => line.startsWith("AAA ALLOW")));
+  assert.ok(!log.join(" ").includes("abc123"));
+  assert.ok(aaa.stats().denied >= 3 && aaa.stats().allowed >= 3);
+  delete process.env.AAA_KEY;
+});
+
 console.log(`\n${passed} passed, 0 failed`);

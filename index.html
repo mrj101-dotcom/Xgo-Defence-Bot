@@ -37,7 +37,7 @@ svg{width:100%;height:auto}figcaption{color:#a9c6e8;font-size:13px;text-align:ce
 <path d="M165 85h72" stroke="#f5c542" stroke-width="3" marker-end="url(#a)"/>
 <path d="M400 85h72" stroke="#f5c542" stroke-width="3" marker-end="url(#a)"/></g></svg>
 <figcaption>Educational diagram: the bot filters traffic before it reaches your site. It defends your own site only — it never attacks anyone.</figcaption></figure>
-<p>Tested: <b>44/52 test groups passing</b>, including live proxy, MFA, Agent Guard, Credential Guard, cross-site and cookie-hardening tests.</p></div></section>
+<p>Tested: <b>44/53 test groups passing</b>, including live proxy, MFA, Agent Guard, Credential Guard, cross-site and cookie-hardening tests.</p></div></section>
 
 <section class="page" id="agent"><div class="card"><h2>🤖 Agent Guard — stops autonomous agents</h2>
 <p>Built for the attack in the video: an agent that probes your site by itself, gets inside, then tries to stay there. Defence only — it watches traffic arriving at <b>your</b> site and never attacks anyone.</p><ul>
@@ -67,6 +67,8 @@ svg{width:100%;height:auto}figcaption{color:#a9c6e8;font-size:13px;text-align:ce
 <strong>L4 Response:</strong> CORS wildcard+credentials stripped, open redirects rewritten, banners removed, secrets no-store.<br>
 <strong>L5 Behaviour:</strong> Agent Guard scoring, Credential Guard velocity, swarm lockdown.<br>
 <strong>L6 Integrity:</strong> signed audit log, file/folder watch, persistence MFA, RED lockdown. Plus optional CAPTCHA step-up and fail-closed config checks.</p>
+<h2>🎖️ AAA top layer — Authentication · Authorization · Accounting</h2>
+<p>Military-grade <em>style</em> on top of all six layers: zero-trust, fail-closed, least-privilege. Protected areas need an authenticated identity, role gates accept only signed role assertions from your own app (clients cannot forge a role), and every AAA decision is accounted into the signed audit log. Honest limit: this is an engineering style, <strong>not</strong> a military certification or government approval.</p>
 <h2>Defence layers</h2><ul>
 <li><b>Credential Guard</b> — sliding-window login/reset/sign-up/checkout velocity by IP, subnet, fingerprint and hashed account vs credential stuffing (see the Accounts page).</li>
 <li><b>Agent Guard</b> — behavioural scoring vs autonomous probing agents (see the Agent page).</li>

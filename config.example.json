@@ -40,5 +40,14 @@
     "maxConcurrentPerIp": 32,
     "maxConcurrentTotal": 512,
     "maxQueryParams": 100
+  },
+  "aaa": {
+    "protectedPaths": [
+      "/admin",
+      "/api/admin",
+      "/account",
+      "/settings"
+    ],
+    "roleRules": []
   }
 }

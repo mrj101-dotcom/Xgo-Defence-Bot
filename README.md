@@ -22,6 +22,16 @@ keys, webhooks or admin users):
   lockdown). Optional CAPTCHA step-up (Turnstile/hCaptcha, secret via env
   var) on login/sign-up/reset, strict start-up config validation that
   fails closed, and an upload size cap.
+- **AAA top layer** — Authentication, Authorization, Accounting on top of
+  all six layers, military-grade *style*: zero-trust, fail-closed,
+  least-privilege. Protected areas require an authenticated identity
+  (401 otherwise); role gates accept only HMAC-signed role assertions from
+  your own app (`signRoleAssertion`, key via `AAA_KEY` env var, 5-minute
+  freshness) so clients cannot forge a role; every AAA denial and
+  protected-area access is accounted into the signed audit log with the
+  identity as a hash only. **Honest limit: military-grade style is an
+  engineering approach, not a military certification, accreditation or
+  government approval — no such claim is made.**
 - **Agent Guard** — behavioural scoring of every request: rapid endpoint
   enumeration, sensitive-endpoint probing, error harvesting, sequential
   record-ID walking, query fuzzing, write-operation spread, machine-regular
@@ -81,7 +91,7 @@ node --experimental-strip-types defence-bot.ts --mfa-setup  # prints your MFA se
 2. Set secrets as environment variables — never in code or Git:
    `LOG_KEY` and `MFA_SECRET`, each 32+ characters.
 3. `npm start` — then test on staging before real traffic.
-4. `npm test` — 52 test groups, including live proxy + MFA + Agent Guard +
+4. `npm test` — 53 test groups, including live proxy + MFA + Agent Guard +
    Credential Guard + cross-site/cookie tests.
 
 Optional config: `adminNetwork` (admin only from your VPN range, CIDR
@@ -99,7 +109,7 @@ none imposed by default), `persistenceMfa`
 as your web root — new files are reported), `firewall` (`mode`, `maxConcurrentPerIp`, `maxConcurrentTotal`,
 `maxQueryParams`), `honeytokens` (decoy secrets — any use blocks + alerts),
 `allowWebSockets` (default `false`; when `true`, upgrades still pass L1/L3
-+ same-origin checks), `maxUploadBytes` (default 25 MB), `captcha`
++ same-origin checks), `maxUploadBytes` (default 25 MB), `aaa` (`protectedPaths`, `roleRules`, `roleKeyEnv`), `captcha`
 (`provider`: `turnstile`/`hcaptcha`, `secretEnv`, `kinds` — secret stays in
 an environment variable), `gpsDevice` (NMEA serial feed),
 `offline` (known USB/hosts), `blockFile`, `logFile`.
