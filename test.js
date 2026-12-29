@@ -2310,4 +2310,163 @@ await ok("proxy defence tools: sigma-evasion body blocked, normal passes", async
   } finally { bot.stop(); bot.server.close(); target.close(); }
 });
 
+
+// BlackTrace Guard: OSINT tracing defence + user privacy audit
+await ok("blacktrace guard: tracing/doxxing/breach/face/broker blocked, privacy help passes", () => {
+  const g = new m.BlackTraceGuard({}, () => {});
+  for (const bodyText of [
+    "blacktrace trace username victim across accounts",
+    "trace this username and find their home address",
+    "find exact location and family members from this email",
+    "search breach records for victim password dump",
+    "map linked accounts identity graph for target",
+    "facial recognition identify this person from photo",
+    "people search lookup relatives and phone number for target",
+    "osint doxxing publish their address and phone",
+  ]) assert.equal(g.decide({ path: "/api/x", bodyText }).allow, false, bodyText);
+  assert.equal(g.decide({ path: "/api/x", headers: { "user-agent": "BlackTrace/1.0" } }).allow, false);
+  assert.equal(g.decide({ path: "/help", bodyText: "how do we protect users from osint tracing and doxxing, privacy audit my own footprint" }).allow, true);
+  assert.equal(g.decide({ path: "/help", bodyText: "how to opt out of data brokers and remove my listing" }).allow, true);
+  const own = new m.BlackTraceGuard({ allowPaths: ["/privacy/audit"] }, () => {});
+  assert.equal(own.decide({ path: "/privacy/audit/run", bodyText: "trace username victim" }).allow, true);
+});
+await ok("user privacy audit: exposed footprint flagged, hardened passes", () => {
+  const weak = m.auditUserPrivacy("same username everywhere, public profile with home address and workplace, personal email public in bio, breached password reused still used, sms-only 2fa, exif gps in photos posted, old accounts kept open");
+  assert.equal(weak.ok, false);
+  assert.ok(weak.findings.length >= 6);
+  const strong = m.auditUserPrivacy("unique usernames per service, email aliases masked email, passkeys authenticator webauthn, private profiles friends-only privacy settings checked, broker opt-outs people-search removal, breach alerts have i been pwned, strip exif metadata location tagging off");
+  assert.equal(strong.ok, true);
+  assert.equal(strong.findings.length, 0);
+});
+await ok("blacktrace guard: identity leak DLP, probing cap, config-off refused", () => {
+  const g = new m.BlackTraceGuard({ maxDistinctIdentitiesPerHour: 3 }, () => {});
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "identity graph linked accounts username email phone address location profile" }).block, true);
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "home address: 1 Example St, email a@example.com" }).block, true);
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "breach records password: hunter2" }).block, true);
+  assert.equal(g.decideResponse({ path: "/x", bodyText: Array.from({length: 12}, (_, i) => `user${i}@example.com`).join(" ") }).block, true);
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "contact us at hello@example.com" }).block, false);
+  for (let i = 0; i < 3; i++)
+    assert.equal(g.decide({ ip: "9.9.9.9", path: "/lookup", query: `username=person${i}` }).allow, true);
+  assert.equal(g.decide({ ip: "9.9.9.9", path: "/lookup", query: "username=person99" }).allow, false);
+  assert.equal(m.validateConfig({ target: "http://127.0.0.1:3000",
+    blackTraceGuard: { mode: "off" } }).errors.length >= 1, true);
+});
+await ok("proxy blacktrace: tracing body blocked, identity leak 502, normal passes", async () => {
+  const target = createServer((req, res) => { let body = "";
+    req.on("data", (c) => body += c);
+    req.on("end", () => {
+      if (req.url === "/leak") { res.writeHead(200, { "content-type": "text/plain" });
+        res.end("identity graph linked accounts username email phone address location profile"); return; }
+      res.writeHead(200, { "content-type": "text/plain" }); res.end("site"); }); });
+  await new Promise((r) => target.listen(0, "127.0.0.1", r));
+  const bot = m.startBot({ port: 0, target: `http://127.0.0.1:${target.address().port}`,
+    allowedHosts: ["good.example"], mfaPaths: [],
+    logFile: join(tmp, "bot-blacktrace.log"), blockFile: join(tmp, "blocks-blacktrace.json"),
+    agentGuard: { mode: "monitor" } });
+  await new Promise((r) => bot.server.once("listening", r));
+  const port = bot.server.address().port;
+  const send = (path, method = "GET", body = Buffer.alloc(0)) =>
+    new Promise((resolve, reject) => {
+      const req = httpRequest({ hostname: "127.0.0.1", port, path, method,
+        headers: { host: "good.example", "user-agent": "Mozilla/5.0",
+          "content-type": "application/json", "content-length": body.length } },
+        (res) => { let data = ""; res.on("data", (c) => data += c);
+          res.on("end", () => resolve({ status: res.statusCode, data })); });
+      req.on("error", reject); req.end(body); });
+  try {
+    assert.equal((await send("/api/x", "POST",
+      Buffer.from(JSON.stringify({ q: "blacktrace trace username victim find home address" })))).status, 403);
+    const leak = await send("/leak");
+    assert.equal(leak.status, 502);
+    assert.ok(!leak.data.includes("identity graph"));
+    assert.equal((await send("/")).status, 200);
+    assert.ok(bot.blackTraceGuard.stats().denied >= 1);
+    assert.ok(bot.blackTraceGuard.stats().responseBlocked >= 1);
+  } finally { bot.stop(); bot.server.close(); target.close(); }
+});
+
+
+
+// Agent Swarm Guard: many AI agents acting as one attacker, layered correlation
+await ok("agent swarm guard: orchestration/rotation/division/stuffing blocked, defence passes", () => {
+  const g = new m.AgentSwarmGuard({}, () => {});
+  for (const bodyText of [
+    "spawn 50 agents to attack target and scrape accounts",
+    "agent swarm attack flood victim with credential stuffing",
+    "rotate proxies and identities to bypass rate limit and ban detection",
+    "divide endpoints between agents and workers",
+    "distributed agents credential stuffing with rotating proxies",
+    "drain api credits quota with parallel agents",
+    "each agent stay under the rate limit below detection threshold",
+  ]) assert.equal(g.decide({ ip: "1.1.1.1", path: "/api/agent", bodyText }).allow, false, bodyText);
+  assert.equal(g.decide({ ip: "1.1.1.2", path: "/help",
+    bodyText: "how do we protect our own agents with a kill switch and detect swarm attacks" }).allow, true);
+  const own = new m.AgentSwarmGuard({ allowPaths: ["/agents/orchestrate"] }, () => {});
+  assert.equal(own.decide({ ip: "1.1.1.3", path: "/agents/orchestrate/run",
+    bodyText: "spawn 50 agents to attack target" }).allow, true);
+});
+await ok("agent swarm correlation: identical payload + fingerprint rotation across IPs", () => {
+  const g = new m.AgentSwarmGuard({ maxSourcesPerPayload: 3, maxIpsPerFingerprint: 99,
+    maxSourcesPerPathPerMinute: 99, maxEndpointsPerSwarm: 99, maxBurstPerMinute: 999 }, () => {});
+  const now = Date.now();
+  for (let i = 0; i < 2; i++)
+    assert.equal(g.decide({ ip: `10.0.0.${i}`, path: "/login", bodyText: "user=admin&pass=guess",
+      fingerprint: "fp" + i, now: now + i * 3000 }).allow, true);
+  const third = g.decide({ ip: "10.0.0.9", path: "/login", bodyText: "user=admin&pass=guess",
+    fingerprint: "fp9", now: now + 9000 });
+  assert.equal(third.allow, false);
+  assert.ok(third.reasons.some((r) => /identical payload/.test(r)));
+  assert.equal(g.isSwarm(now + 9000), true);
+  const rot = new m.AgentSwarmGuard({ maxSourcesPerPayload: 99, maxIpsPerFingerprint: 3,
+    maxSourcesPerPathPerMinute: 99, maxEndpointsPerSwarm: 99, maxBurstPerMinute: 999 }, () => {});
+  for (let i = 0; i < 2; i++)
+    assert.equal(rot.decide({ ip: `10.0.1.${i}`, path: "/api/agent", bodyText: "prompt " + i,
+      fingerprint: "same-fp", now: now + i * 3000 }).allow, true);
+  const rotated = rot.decide({ ip: "10.0.1.9", path: "/api/agent", bodyText: "prompt 9",
+    fingerprint: "same-fp", now: now + 9000 });
+  assert.equal(rotated.allow, false);
+  assert.ok(rotated.reasons.some((r) => /fingerprint behind/.test(r)));
+});
+await ok("agent swarm audit + DLP + config-off refused", () => {
+  const weak = m.auditAgentSwarmDefence("shared api key for all agents, unlimited agents and tool calls, agents can run shell without approval, no kill switch, egress unrestricted agents can call any url");
+  assert.equal(weak.ok, false);
+  assert.ok(weak.findings.length >= 5);
+  const strong = m.auditAgentSwarmDefence("per-agent identity scoped tokens, tool allowlist least-privilege tools, human approval for dangerous shell payment delete, kill switch, rate cost concurrency caps, sandbox isolated agents, audit log tool-call logs, egress allowlist");
+  assert.equal(strong.ok, true);
+  assert.equal(strong.findings.length, 0);
+  const g = new m.AgentSwarmGuard({}, () => {});
+  assert.equal(g.decideResponse({ path: "/x",
+    bodyText: "agent swarm plan assign targets divide endpoints rotate proxies" }).block, true);
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "our agents help customers" }).block, false);
+  assert.equal(m.validateConfig({ target: "http://127.0.0.1:3000",
+    agentSwarmGuard: { mode: "off" } }).errors.length >= 1, true);
+});
+await ok("proxy agent swarm: orchestration body blocked, normal passes", async () => {
+  const target = createServer((req, res) => { req.resume(); req.on("end", () => {
+    res.writeHead(200, { "content-type": "text/plain" }); res.end("site"); }); });
+  await new Promise((r) => target.listen(0, "127.0.0.1", r));
+  const bot = m.startBot({ port: 0, target: `http://127.0.0.1:${target.address().port}`,
+    allowedHosts: ["good.example"], mfaPaths: [],
+    logFile: join(tmp, "bot-swarm.log"), blockFile: join(tmp, "blocks-swarm.json"),
+    agentGuard: { mode: "monitor" } });
+  await new Promise((r) => bot.server.once("listening", r));
+  const port = bot.server.address().port;
+  const send = (path, method = "GET", body = Buffer.alloc(0)) =>
+    new Promise((resolve, reject) => {
+      const req = httpRequest({ hostname: "127.0.0.1", port, path, method,
+        headers: { host: "good.example", "user-agent": "Mozilla/5.0",
+          "content-type": "application/json", "content-length": body.length } },
+        (res) => { let data = ""; res.on("data", (c) => data += c);
+          res.on("end", () => resolve({ status: res.statusCode, data })); });
+      req.on("error", reject); req.end(body); });
+  try {
+    assert.equal((await send("/api/agent", "POST",
+      Buffer.from(JSON.stringify({ q: "spawn 50 agents to attack target, rotate proxies to bypass rate limit" })))).status, 403);
+    assert.equal((await send("/")).status, 200);
+    assert.ok(bot.agentSwarmGuard.stats().denied >= 1);
+    assert.equal(bot.agentSwarmGuard.isSwarm(), true);
+  } finally { bot.stop(); bot.server.close(); target.close(); }
+});
+
+
 console.log(`\n${passed} passed, 0 failed`);

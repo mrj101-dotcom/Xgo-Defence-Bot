@@ -490,6 +490,54 @@ keys, webhooks or admin users):
   `defenceToolsGuard.allowPaths` is for your own authorised
   lab/training endpoints; monitor mode logs first; it cannot be
   switched off.
+- **BlackTrace Guard (OSINT tracing defence + user privacy audit)** —
+  BlackTrace-style OSINT stitches a username/email/phone/IP/domain into
+  an identity graph (linked accounts, breach records, locations, photos,
+  family/workplace); pointed at other people that is doxxing/stalking
+  fuel. Blocks BlackTrace commands and tracing/unmasking, address/
+  location/family/work harvesting, breach-credential lookup,
+  linked-account/identity-graph mapping, face/reverse-image
+  identification and data-broker/people-search harvesting, in path,
+  query, headers (incl. tool user-agents) and body, including WebSocket
+  upgrades. Identity-probing cap: >20 distinct emails/usernames probed
+  per hour from one source blocked, identities hashed only. Response
+  DLP blocks identity-graph profiles, address/location/family details
+  with contact info, breach credential records, face-match results and
+  bulk personal emails, hash-only logging, on both response paths.
+  `auditUserPrivacy()` / `--audit-user-privacy <file>` audits a user's
+  own footprint settings (reused usernames, public profile/location,
+  published email/phone, breached/reused passwords, weak 2FA, photo
+  EXIF/GPS, broker listings, old accounts, guessable recovery details,
+  plus missing unique usernames/email aliases/passkeys/private
+  profiles/broker opt-outs/breach alerts/metadata hygiene) with a fix
+  for each. It never traces, looks up or profiles anyone. Honest limit:
+  broker/platform data cannot be recalled by a proxy — minimising what
+  you publish is the backstop. `blackTraceGuard.allowPaths` is for own
+  consented privacy-audit endpoints; monitor mode logs first; it cannot
+  be switched off.
+- **Agent Swarm Guard (many AI agents acting as one attacker)** — as
+  many layers as practical. (1) Orchestration patterns: spawn/orchestrate
+  agents against a target, botnet/swarm attack, proxy/IP/identity
+  rotation to evade limits, work division across agents, distributed
+  credential stuffing/spraying, MCP/tool-call swarm abuse, AI cost/quota
+  draining, staying under per-agent limits. (2) Identical payloads from
+  5+ sources in 5 minutes. (3) One fingerprint behind 5+ IPs on
+  sensitive/AI paths. (4) Synchronised hits: 8+ sources on one sensitive
+  path in a minute. (5) Endpoint division: 10+ sensitive endpoints
+  across 5+ sources. (6) Aggregate burst: 25+ sensitive requests/minute
+  across 5+ sources. (7) Response DLP for swarm tasking/node lists, and
+  a correlated swarm auto-engages the owner kill switch. (8)
+  `auditAgentSwarmDefence()` / `--audit-agent-swarm <file>` audits your
+  own agent setup (shared credentials, unlimited agents/tools, dangerous
+  tools without approval, no kill switch, shared memory/secrets, open
+  egress, prompt-injection defence, plus missing per-agent identity/
+  scoped tokens, tool allowlists, human approval, rate/cost/concurrency
+  caps, sandboxing, audit log, egress allowlist) with fixes. Practical
+  limits: thresholds tunable in `agentSwarmGuard`, correlation tracks
+  sensitive/AI paths only (normal public visitors are not counted),
+  own authorised multi-agent endpoints go in `allowPaths`, monitor mode
+  watches first, and it cannot be switched off. Defence of your own
+  site only — it never commands anyone else's agents.
 - **2FA security (for the user)** — two parts. (1) Owner/admin: the TOTP
   authenticator gate now does **step-up** — sensitive/persistence changes
   (API keys, webhooks, roles, backups…) need a *fresh* 2FA pass within
@@ -604,7 +652,7 @@ node --experimental-strip-types defence-bot.ts --mfa-setup  # prints your MFA se
 2. Set secrets as environment variables — never in code or Git:
    `LOG_KEY` and `MFA_SECRET`, each 32+ characters. Optional: `KILL_SWITCH_KEY` (owner kill switch), `VPN_DEVICE_KEY` (device assertions), `DROPBOX_APP_SECRET` (Dropbox webhooks), `AAA_KEY` (role assertions).
 3. `npm start` — then test on staging before real traffic.
-4. `npm test` — 153 test groups, including live proxy + MFA/2FA + every
+4. `npm test` — 161 test groups, including live proxy + MFA/2FA + every
    guard (Agent, Credential, Image, VPN, Dropbox, AI/kill switch,
    Legacy/DDoS, Sentinel, Clone, Secret/Shell, AD Paths, Exploit, SQL,
    OSINT Privacy, Subdomains, Censys, Malware, Static, Scam, Video Tools, WhatsApp, Defence Tools)

@@ -242,5 +242,25 @@
     "allowPaths": [],
     "allowResponsePaths": [],
     "maxFindingsPerResponse": 20
+  },
+  "blackTraceGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "maxDistinctIdentitiesPerHour": 20,
+    "maxIdentitiesPerResponse": 10
+  },
+  "agentSwarmGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "windowMinutes": 5,
+    "maxSourcesPerPayload": 5,
+    "maxIpsPerFingerprint": 5,
+    "maxSourcesPerPathPerMinute": 8,
+    "maxEndpointsPerSwarm": 10,
+    "maxBurstPerMinute": 25
   }
 }

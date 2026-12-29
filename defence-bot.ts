@@ -1665,7 +1665,7 @@ function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret
 
 // ===== built-in setup files =====
 const VPN_SCRIPT = "#!/usr/bin/env bash\n# Xgo hardened WireGuard VPN: admin-only split tunnel. Ubuntu/Debian.\n# Usage: sudo bash vpn-setup.sh your.server.address\n# Military-grade STYLE (zero-trust/fail-closed), not a certification.\nset -euo pipefail\n[ $# -eq 1 ] || { echo \"Usage: sudo bash vpn-setup.sh your.server.address\"; exit 1; }\n[ \"$(id -u)\" -eq 0 ] || { echo \"Run with sudo\"; exit 1; }\n[ ! -e /etc/wireguard/wg0.conf ] || { echo \"wg0.conf already exists; not overwriting\"; exit 1; }\ncase \"$1\" in *[!A-Za-z0-9.-]*|\"\") echo \"Endpoint must be a plain hostname or IP\"; exit 1;; esac\napt-get update && apt-get install -y wireguard qrencode iptables\numask 077\nserver_key=$(wg genkey); client_key=$(wg genkey); shared=$(wg genpsk)\n# No IP forwarding/NAT: VPN peers can reach ONLY this server, nothing else.\ncat > /etc/wireguard/wg0.conf <<CONF\n[Interface]\nAddress = 10.8.0.1/24\nListenPort = 51820\nPrivateKey = $server_key\nSaveConfig = false\nPostUp = iptables -I INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -I INPUT -i wg0 -j DROP; iptables -I FORWARD -i wg0 -j DROP\nPostDown = iptables -D INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -D INPUT -i wg0 -j DROP; iptables -D FORWARD -i wg0 -j DROP\n\n[Peer]\n# staff1 \u2014 rename, set an expiry in config.json vpn.peers, revoke by deleting this block + wg syncconf\nPublicKey = $(echo \"$client_key\" | wg pubkey)\nPresharedKey = $shared\nAllowedIPs = 10.8.0.2/32\nCONF\ncat > staff1.conf <<CONF\n[Interface]\nAddress = 10.8.0.2/32\nPrivateKey = $client_key\nMTU = 1280\n\n[Peer]\nPublicKey = $(echo \"$server_key\" | wg pubkey)\nPresharedKey = $shared\nEndpoint = $1:51820\nAllowedIPs = 10.8.0.1/32\nPersistentKeepalive = 25\nCONF\nchmod 600 /etc/wireguard/wg0.conf staff1.conf\nsysctl -w net.ipv4.ip_forward=0 >/dev/null\nsystemctl enable --now wg-quick@wg0\ncommand -v ufw >/dev/null && ufw allow 51820/udp\nqrencode -t ansiutf8 < staff1.conf\necho \"Done. staff1.conf is SECRET: move it to the device, then delete it here.\"\necho \"Admin paths: set vpn.networks=[\\\"10.8.0.0/24\\\"] + named vpn.peers in config.json.\"\necho \"Rotate keys yearly; revoke a lost device immediately (delete its [Peer] block).\"\n";
-const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60, \"emailCodes\": { \"enabled\": false, \"expiryMinutes\": 10, \"maxAttempts\": 5, \"resendCooldownSeconds\": 60, \"maxSendsPerHour\": 5, \"allowUserMethod\": false } },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 },\n  \"censysGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxServicesPerResponse\": 20 },\n  \"malwareGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"staticGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"scamGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"protectedBrands\": [] },\n  \"videoToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxCapturesPerResponse\": 20 },\n  \"whatsappGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"defenceToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxFindingsPerResponse\": 20 }\n}\n";
+const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60, \"emailCodes\": { \"enabled\": false, \"expiryMinutes\": 10, \"maxAttempts\": 5, \"resendCooldownSeconds\": 60, \"maxSendsPerHour\": 5, \"allowUserMethod\": false } },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 },\n  \"censysGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxServicesPerResponse\": 20 },\n  \"malwareGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"staticGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"scamGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"protectedBrands\": [] },\n  \"videoToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxCapturesPerResponse\": 20 },\n  \"whatsappGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"defenceToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxFindingsPerResponse\": 20 },\n  \"blackTraceGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctIdentitiesPerHour\": 20, \"maxIdentitiesPerResponse\": 10 },\n  \"agentSwarmGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"windowMinutes\": 5, \"maxSourcesPerPayload\": 5, \"maxIpsPerFingerprint\": 5, \"maxSourcesPerPathPerMinute\": 8, \"maxEndpointsPerSwarm\": 10, \"maxBurstPerMinute\": 25 }\n}\n";
 
 // Upgrade: blocked IPs are saved to disk, so a restart no longer frees attackers.
 function keepBlocks(shield: any, file: string) {
@@ -6089,6 +6089,419 @@ export class DefenceToolsGuard {
   }
 }
 
+// ===== BLACKTRACE GUARD: OSINT tracing defence + user privacy audit =====
+// BlackTrace-style OSINT tools stitch a username/email/phone/IP/domain
+// into an identity graph: linked accounts, breach records, locations,
+// photos, family/workplace and contact details. Used on other people
+// that is doxxing/stalking fuel. This layer blocks tracing/harvesting
+// patterns aimed at your site/users, blocks identity-graph and bulk
+// personal-data leaks in responses, caps identity probing per source,
+// and audits a user's own privacy footprint settings with fixes. It
+// never traces, looks up or profiles anyone. Honest limit: data already
+// held by brokers/platforms cannot be recalled by a proxy — minimising
+// what you publish, unique usernames/emails, passkeys, broker opt-outs
+// and platform privacy settings are the backstops.
+export type BlackTraceOptions = {
+  mode?: "enforce" | "monitor";
+  blockScore?: number;
+  allowPaths?: string[];            // own consented privacy-audit endpoints
+  allowResponsePaths?: string[];    // genuine consented user-data exports
+  maxDistinctIdentitiesPerHour?: number;
+  maxIdentitiesPerResponse?: number;
+};
+export function inspectBlackTracePayload(text: string):
+  { score: number; reasons: string[] } {
+  let body = String(text || "").slice(0, 262_144).toLowerCase();
+  for (let i = 0; i < 2; i++) {
+    try { const d = decodeURIComponent(body.replace(/\+/g, " ")); if (d === body) break; body = d; }
+    catch { body = body.replace(/\+/g, " "); break; }
+  }
+  const reasons: string[] = []; let score = 0;
+  const hit = (pattern: RegExp, points: number, reason: string) => {
+    if (pattern.test(body)) { score += points; reasons.push(reason); }
+  };
+  hit(/\bblack[\s_-]?trace\b[^.\n]{0,100}\b(?:trace|track|find|lookup|profile|dox|stalk|target|victim|their|username|email|phone|ip)\b|\b(?:trace|track|dox|stalk)\b[^.\n]{0,60}\bblack[\s_-]?trace\b/,
+    95, "BlackTrace-style OSINT tracing of a person");
+  hit(/\b(?:trace|track|profile|dox|stalk|identify|unmask|deanon\w*)\b[^.\n]{0,80}\b(?:username|email|phone|ip\s+address|person|user|victim|target|their\s+(?:account|identity|location|address))\b/,
+    90, "identity tracing/unmasking request");
+  hit(/\b(?:find|get|lookup|reverse[-\s]?lookup|search)\b[^.\n]{0,80}\b(?:home\s+address|exact\s+location|live\s+location|family\s+members?|workplace|employer|relatives?|phone\s+number|personal\s+email)\b[^.\n]{0,60}\b(?:username|email|phone|ip|person|victim|target|their)?\b/,
+    90, "personal detail harvesting (address/location/family/work)");
+  hit(/\b(?:breach|leaked\s+(?:records?|database|credentials?|passwords|data)|combo\s*list|dehashed|snusbase|intelx|leakcheck)\b[^.\n]{0,80}\b(?:password|credential|email|username|victim|target|their|dump|lookup|search)\b|\bsearch\b[^.\n]{0,60}\bbreach(?:es)?\b[^.\n]{0,60}\b(?:password|credential|victim|target)\b/,
+    95, "breach-record credential harvesting");
+  hit(/\b(?:linked\s+accounts?|account\s+linkage|identity\s+graph|social\s+graph|username\s+(?:reuse|across|on\s+all)|same\s+username)\b[^.\n]{0,80}\b(?:find|trace|map|list|victim|target|their|person)?\b/,
+    85, "linked-account/identity-graph mapping");
+  hit(/\b(?:facial\s+recognition|face\s+search|reverse\s+image|pimeyes|clearview)\b[^.\n]{0,80}\b(?:identify|find|trace|who|person|victim|target|their)\b/,
+    95, "face/reverse-image identification of a person");
+  hit(/\b(?:data\s+broker|people\s+search|spokeo|beenverified|truepeoplesearch|fastpeoplesearch|whitepages)\b[^.\n]{0,80}\b(?:lookup|search|find|address|phone|relatives?|victim|target|their)\b/,
+    85, "data-broker/people-search harvesting");
+  hit(/\b(?:osint|recon)\b[^.\n]{0,60}\b(?:victim|target|person|employee|their\s+(?:account|identity|family|address))\b|\b(?:dox{1,2}ing|dox\s+drop|publish\s+(?:their|his|her)\s+(?:address|phone|location))\b/,
+    95, "OSINT doxxing/stalking pattern");
+  if (/\b(?:how\s+(?:do|to|can)|protect\w*|prevent\w*|defend\w*|defen[cs]e|stop|block|privacy\s+audit|audit\s+(?:my|our|your\s+own)|my\s+own\s+(?:privacy|footprint|username|email)|consent|opt[-\s]?out|remove\s+my\s+(?:data|listing))\b/.test(body) &&
+      !/\b(?:victim|target|their|home\s+address|exact\s+location|live\s+location)\b/.test(body))
+    score = Math.min(score, 40);
+  return { score: Math.min(score, 100), reasons };
+}
+export function auditUserPrivacy(input: any):
+  { ok: boolean; score: number;
+    findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] } {
+  const text = (typeof input === "string" ? input : JSON.stringify(input ?? {}))
+    .toLowerCase().slice(0, 262_144);
+  const findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] = [];
+  const exposed = (pattern: RegExp, severity: "critical" | "high" | "medium", reason: string, fix: string) => {
+    if (pattern.test(text)) findings.push({ severity, reason, fix });
+  };
+  exposed(/same\s+username\s+(?:everywhere|all|across)|username\s+reused\s+(?:everywhere|across)/,
+    "high", "same username reused everywhere (easy account linkage)",
+    "Unique usernames per service; never reuse your main handle on sensitive accounts");
+  exposed(/public\s+(?:profile|posts?|photos?|friends?\s+list|followers?)[^.\n]{0,60}(?:address|location|workplace|family|school)|(?:home\s+address|exact\s+location|live\s+location)\s+(?:public|posted|shared)/,
+    "critical", "public profile exposes address/location/family/workplace",
+    "Private profiles, friends-only posts, no home/work/school location details");
+  exposed(/real\s+name\s+(?:and|\+)\s+(?:suburb|city|workplace|employer)|full\s+name\s+public[^.\n]{0,40}(?:work|employer|location)/,
+    "high", "real name linked publicly to place/workplace",
+    "Separate public handle from real name + workplace/location where possible");
+  exposed(/email\s+(?:public|posted|in\s+(?:profile|bio|git\s+commits?))|phone\s+number\s+(?:public|posted|in\s+(?:profile|bio))/,
+    "high", "personal email/phone published",
+    "Masked/alias email for signups, number discoverability off, never publish personal contacts");
+  exposed(/(?:breach|leaked)\s+password\s+(?:reused|still\s+used|not\s+changed)|password\s+reused\s+(?:everywhere|across|all)/,
+    "critical", "breached/reused password still in use",
+    "Unique password per site in a password manager; rotate breached ones now");
+  exposed(/sms[-\s]?only\s+(?:2fa|otp)|no\s+(?:2fa|mfa|passkey)/,
+    "high", "weak/no 2FA on key accounts",
+    "Passkeys/authenticator 2FA on email, banking, social and cloud accounts");
+  exposed(/(?:exif|gps\s+(?:in|on)\s+photos?)[^.\n]{0,40}(?:kept|public|posted|shared|exposed)|original\s+photos?\s+(?:posted|shared)|location\s+tagging\s+on|geotag(?:ging)?\s+(?:on|enabled)/,
+    "high", "photo location metadata/tagging exposed",
+    "Strip EXIF/GPS, location tagging off, post after leaving, check backgrounds");
+  exposed(/data\s+broker\s+listings?\s+(?:kept|ignored)|never\s+(?:opted\s+out|removed)\s+(?:from\s+)?(?:brokers?|people\s+search)/,
+    "medium", "data-broker/people-search listings left up",
+    "Opt out of people-search/data brokers and re-check quarterly");
+  exposed(/old\s+accounts?\s+(?:kept|forgotten|still\s+open)|unused\s+accounts?\s+(?:kept|open)/,
+    "medium", "old/unused accounts still open",
+    "Delete or lock down old accounts; each is a linkage + takeover point");
+  exposed(/recovery\s+(?:email|phone)\s+(?:public|old|shared)|security\s+questions?\s+(?:real|true|public\s+answers?)/,
+    "high", "recovery details guessable/public",
+    "Private recovery email, random security-question answers stored in password manager");
+  const missing = (present: RegExp, severity: "high" | "medium", reason: string, fix: string) => {
+    if (!present.test(text)) findings.push({ severity, reason, fix });
+  };
+  missing(/unique\s+usernames?|different\s+(?:handle|username)s?/, "medium",
+    "no unique-username habit mentioned", "Different usernames/handles per service");
+  missing(/alias|masked\s+email|email\s+aliases?|plus\s+addressing/, "medium",
+    "no email alias/masking mentioned", "Email aliases per signup so breaches cannot link accounts");
+  missing(/passkey|authenticator|webauthn/, "high",
+    "no passkey/authenticator 2FA mentioned", "Passkeys/authenticator on email + key accounts");
+  missing(/private\s+profiles?|friends[-\s]?only|privacy\s+settings?\s+(?:checked|reviewed|tight)/, "medium",
+    "no private-profile/privacy-settings review mentioned",
+    "Private profiles + review platform privacy settings regularly");
+  missing(/broker\s+opt[-\s]?outs?|people[-\s]?search\s+(?:removal|opt[-\s]?out)|remove\s+(?:my\s+)?listings?/, "medium",
+    "no data-broker opt-outs mentioned", "People-search/data-broker opt-outs, re-checked");
+  missing(/breach\s+(?:alerts?|monitoring|check)|have\s+i\s+been\s+pwned|hibp/, "medium",
+    "no breach monitoring mentioned", "Breach alerts for your emails; rotate fast when hit");
+  missing(/strip\s+(?:exif|metadata)|metadata\s+(?:stripped|removed)|location\s+tagging\s+off/, "medium",
+    "no photo metadata hygiene mentioned", "Strip EXIF/GPS and keep location tagging off");
+  const score = Math.min(100, findings.reduce((s, f) =>
+    s + (f.severity === "critical" ? 30 : f.severity === "high" ? 18 : 8), 0));
+  return { ok: !findings.some((f) => f.severity !== "medium"), score, findings };
+}
+export class BlackTraceGuard {
+  private options: BlackTraceOptions;
+  private alert: Alert;
+  private counts = { allowed: 0, denied: 0, responseBlocked: 0 };
+  private probes = new Map<string, Map<string, number>>();
+  constructor(options: BlackTraceOptions = {},
+    alert: Alert = (m) => console.warn("[blacktrace]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts }; }
+  private allowedPath(path: string, prefixes?: string[]): boolean {
+    return (prefixes ?? []).some((prefix) => path.startsWith(normalizePath(prefix)));
+  }
+  decide(input: { ip?: string; path?: string; query?: string;
+      bodyText?: string; headers?: Record<string, any>; now?: number }):
+    { allow: boolean; status?: number; score: number; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowPaths)) {
+      this.counts.allowed++; return { allow: true, score: 0, reasons: [] };
+    }
+    const ua = String(input.headers?.["user-agent"] ?? "");
+    const text = [input.query ?? "", input.bodyText ?? "", ua].join("\n");
+    const attack = inspectBlackTracePayload(text);
+    const reasons = [...attack.reasons]; let score = attack.score;
+    if (/black[\s_-]?trace|dehashed|snusbase|intelx|pimeyes|clearview/i.test(ua)) {
+      score = Math.max(score, 90); reasons.push("OSINT tracing tool user-agent");
+    }
+    // Identity-probing cap: many distinct emails/usernames probed by one
+    // source in an hour is tracing/enumeration. Identities hashed only.
+    const identities = new Set<string>();
+    for (const m of text.matchAll(/[\w.+-]+@[\w-]+\.[\w.]+/g)) identities.add(m[0].toLowerCase());
+    for (const m of text.matchAll(/(?:username|user|handle|target|email|phone)\s*[=:]\s*([\w.@+-]{3,64})/gi))
+      identities.add(m[1].toLowerCase());
+    if (identities.size) {
+      const now = input.now ?? Date.now();
+      const source = String(input.ip ?? "unknown");
+      const seen = this.probes.get(source) ?? new Map<string, number>();
+      for (const [hash, at] of seen) if (now - at > 3_600_000) seen.delete(hash);
+      for (const id of identities) {
+        seen.set(createHash("sha256").update(id).digest("hex").slice(0, 16), now);
+      }
+      this.probes.set(source, seen);
+      const cap = this.options.maxDistinctIdentitiesPerHour ?? 20;
+      if (seen.size > cap) {
+        score = Math.max(score, 90);
+        reasons.push(`identity probing cap exceeded (${seen.size} distinct identities/hour)`);
+      }
+    }
+    const blockScore = this.options.blockScore ?? 55;
+    if (score < blockScore) { this.counts.allowed++; return { allow: true, score, reasons }; }
+    this.counts.denied++;
+    this.alert(`BLACKTRACE GUARD blocked ${path} from ${input.ip ?? "?"} (score ${score}): ${reasons.join("; ")}`);
+    return { allow: this.options.mode === "monitor", status: 403, score, reasons };
+  }
+  decideResponse(input: { path?: string; bodyText: string }):
+    { block: boolean; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowResponsePaths)) return { block: false, reasons: [] };
+    const reasons: string[] = [];
+    const body = input.bodyText;
+    if (/\b(?:identity\s+graph|linked\s+accounts?|black[\s_-]?trace\s+(?:report|result|profile))\b/i.test(body) &&
+        (body.match(/\b(?:username|email|phone|address|location|account|profile)\b/gi) ?? []).length >= 4)
+      reasons.push("identity-graph/linked-account profile in response");
+    if (/\b(?:home\s+address|exact\s+location|live\s+location|family\s+members?|relatives?|workplace|employer)\s*[:=]/i.test(body) &&
+        /[\w.+-]+@[\w-]+\.[\w.]+|(?:\+?\d[\d\s-]{7,}\d)/.test(body))
+      reasons.push("personal address/location/family details with contact info in response");
+    if (/\b(?:breach|leaked|combo\s*list)\b[^.\n]{0,100}\b(?:password|credential|hash)\s*[:=]/i.test(body))
+      reasons.push("breach credential records in response");
+    if (/\b(?:facial\s+recognition|face\s+match|reverse\s+image)\b[^.\n]{0,100}\b(?:match|identified|identity|profile|name)\b/i.test(body))
+      reasons.push("face/reverse-image identification result in response");
+    const emails = new Set((body.match(/[\w.+-]+@[\w-]+\.[\w.]+/g) ?? [])
+      .map((e) => e.toLowerCase()));
+    const cap = this.options.maxIdentitiesPerResponse ?? 10;
+    if (emails.size > cap)
+      reasons.push(`bulk personal emails in response (${emails.size})`);
+    const attack = inspectBlackTracePayload(body);
+    if (attack.score >= (this.options.blockScore ?? 55))
+      reasons.push("OSINT tracing pattern in response: " + attack.reasons.slice(0, 3).join("; "));
+    if (!reasons.length) return { block: false, reasons };
+    this.counts.responseBlocked++;
+    const hash = createHash("sha256").update(body).digest("hex").slice(0, 12);
+    this.alert(`BLACKTRACE GUARD response ${this.options.mode === "monitor" ? "(monitor) would block" : "blocked"} ${path}: ${reasons.join("; ")} (body sha256:${hash})`);
+    return { block: this.options.mode !== "monitor", reasons };
+  }
+}
+
+// ===== AGENT SWARM GUARD: many AI agents acting as one attacker =====
+// One agent is Agent Guard's job; a swarm splits the work — many agents,
+// rotating IPs/fingerprints, each staying under per-IP limits while the
+// group enumerates endpoints, stuffs credentials, drains AI cost or
+// probes tools. Layers: (1) swarm-orchestration payload patterns,
+// (2) identical payloads arriving from many sources, (3) one fingerprint
+// behind many IPs, (4) synchronised hits on one sensitive path,
+// (5) endpoint division across sources, (6) aggregate burst velocity,
+// (7) response DLP for swarm tasking/node lists, (8) settings audit.
+// Correlated swarms also feed the owner kill switch. Defence of your
+// own site only; it never commands or attacks anyone else's agents.
+export type AgentSwarmOptions = {
+  mode?: "enforce" | "monitor";
+  blockScore?: number;
+  allowPaths?: string[];            // own authorised multi-agent endpoints
+  allowResponsePaths?: string[];
+  windowMinutes?: number;           // correlation window, default 5
+  maxSourcesPerPayload?: number;    // identical payload from N IPs, default 5
+  maxIpsPerFingerprint?: number;    // default 5
+  maxSourcesPerPathPerMinute?: number; // synchronised sensitive hits, default 8
+  maxEndpointsPerSwarm?: number;    // endpoint division, default 10
+  maxBurstPerMinute?: number;       // aggregate sensitive burst, default 25
+};
+export function inspectAgentSwarmPayload(text: string):
+  { score: number; reasons: string[] } {
+  let body = String(text || "").slice(0, 262_144).toLowerCase();
+  for (let i = 0; i < 2; i++) {
+    try { const d = decodeURIComponent(body.replace(/\+/g, " ")); if (d === body) break; body = d; }
+    catch { body = body.replace(/\+/g, " "); break; }
+  }
+  const reasons: string[] = []; let score = 0;
+  const hit = (pattern: RegExp, points: number, reason: string) => {
+    if (pattern.test(body)) { score += points; reasons.push(reason); }
+  };
+  hit(/\b(?:spawn|launch|deploy|orchestrat\w*|coordinate|command)\b[^.\n]{0,60}\b(?:\d+\s+)?(?:agents?|bots?|workers?|instances?)\b[^.\n]{0,80}\b(?:attack|scrape|probe|scan|stuff|flood|target|victim|bypass|enumerate|brute)/,
+    95, "agent swarm orchestration against a target");
+  hit(/\b(?:agent\s+swarm|botnet|swarm\s+attack|distributed\s+(?:agents?|bots?))\b[^.\n]{0,80}\b(?:attack|target|victim|flood|scrape|stuff|probe|bypass|ddos|credential)/,
+    95, "agent swarm/botnet attack pattern");
+  hit(/\b(?:rotate|rotating|pool\s+of)\b[^.\n]{0,40}\b(?:proxies|proxy|ips?|identities|fingerprints?|user[-\s]?agents?|accounts?)\b[^.\n]{0,80}\b(?:bypass|avoid|evade|rate[-\s]?limit|ban|detection|block)/,
+    90, "proxy/IP/identity rotation to evade limits");
+  hit(/\b(?:divide|split|share)\b[^.\n]{0,40}\b(?:targets?|endpoints?|wordlist|credentials?|accounts?|ranges?)\b[^.\n]{0,60}\b(?:agents?|bots?|workers?|instances?|between|among)\b/,
+    90, "work division across swarm agents");
+  hit(/\b(?:credential\s+stuffing|password\s+spraying|account\s+takeover)\b[^.\n]{0,60}\b(?:agents?|bots?|distributed|swarm|rotate|proxies)\b|\b(?:agents?|bots?)\b[^.\n]{0,60}\b(?:credential\s+stuffing|password\s+spraying)\b/,
+    95, "distributed credential stuffing/spraying swarm");
+  hit(/\b(?:mcp|tool[-\s]?call|function[-\s]?call)\b[^.\n]{0,80}\b(?:swarm|parallel\s+agents?|many\s+agents?|spawn|orchestrat\w*)\b[^.\n]{0,60}\b(?:shell|delete|transfer|payment|exfil\w*|bypass|admin)?\b/,
+    85, "MCP/tool-call swarm abuse");
+  hit(/\b(?:drain|exhaust|burn)\b[^.\n]{0,40}\b(?:api\s+credits?|tokens?|quota|budget|rate\s+limit)\b[^.\n]{0,60}\b(?:agents?|bots?|distributed|parallel|swarm)?\b/,
+    85, "AI cost/quota draining swarm");
+  hit(/\b(?:each\s+agent|every\s+agent|agents?\s+take\s+turns?|stay\s+under\s+the\s+(?:rate\s+)?limit|below\s+detection\s+threshold)\b/,
+    80, "swarm staying under per-agent detection limits");
+  if (/\b(?:how\s+(?:do|to|can)|protect\w*|prevent\w*|defend\w*|defen[cs]e|stop|block|detect|audit\s+(?:my|our|your\s+own)|my\s+own\s+agents?|authorised|authorized|kill\s+switch)\b/.test(body) &&
+      !/\b(?:victim|target\s+site|their\s+site|attack\s+them)\b/.test(body))
+    score = Math.min(score, 40);
+  return { score: Math.min(score, 100), reasons };
+}
+export function auditAgentSwarmDefence(input: any):
+  { ok: boolean; score: number;
+    findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] } {
+  const text = (typeof input === "string" ? input : JSON.stringify(input ?? {}))
+    .toLowerCase().slice(0, 262_144);
+  const findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] = [];
+  const exposed = (pattern: RegExp, severity: "critical" | "high" | "medium", reason: string, fix: string) => {
+    if (pattern.test(text)) findings.push({ severity, reason, fix });
+  };
+  exposed(/shared\s+(?:api\s+key|credential|token|account)\s+(?:for\s+)?(?:all\s+)?agents?|one\s+(?:key|token)\s+for\s+(?:every|all)\s+agents?/,
+    "critical", "one shared credential for every agent",
+    "Per-agent identity + short-lived scoped tokens; revoke one agent without breaking all");
+  exposed(/unlimited\s+(?:agents?|parallel|concurrency|tool\s+calls?)|no\s+(?:agent\s+)?(?:limit|cap|quota)/,
+    "critical", "unlimited agents/concurrency/tool calls",
+    "Cap agents, concurrency, tool calls and spend per agent + globally");
+  exposed(/agents?\s+(?:can|may)\s+(?:run\s+shell|execute\s+code|delete|pay|transfer|send\s+email)\s+without\s+(?:approval|review)|auto[-\s]?approve\s+(?:tool|agent)/,
+    "critical", "dangerous agent tools without human approval",
+    "Human approval for shell/delete/payment/email/persistence tool calls");
+  exposed(/no\s+kill\s+switch|kill\s+switch\s+(?:off|disabled|missing)/,
+    "high", "no agent kill switch",
+    "Owner kill switch that pauses agents/tools while public pages stay up");
+  exposed(/agents?\s+(?:share|pooled?)\s+(?:memory|context|secrets?)|shared\s+agent\s+memory\s+with\s+secrets?/,
+    "high", "agents share memory/secrets",
+    "Isolate agent memory/context; secrets server-side, never in shared prompts");
+  exposed(/egress\s+(?:open|unrestricted|anywhere)|agents?\s+can\s+(?:call|fetch)\s+any\s+(?:url|host|api)/,
+    "high", "agent egress unrestricted",
+    "Egress allowlist for agent/tool traffic; block metadata/internal addresses");
+  exposed(/prompt\s+injection\s+(?:ignored|not\s+handled|no\s+defence|no\s+defense)/,
+    "high", "prompt injection not defended",
+    "Treat tool/web content as untrusted; injection checks + least-privilege tools");
+  const missing = (present: RegExp, severity: "high" | "medium", reason: string, fix: string) => {
+    if (!present.test(text)) findings.push({ severity, reason, fix });
+  };
+  missing(/per[-\s]?agent\s+(?:identity|tokens?|credentials?|keys?)|scoped\s+tokens?/, "high",
+    "no per-agent identity/scoped tokens mentioned", "Per-agent identity, short-lived scoped tokens");
+  missing(/tool\s+allowlist|allowlisted\s+tools?|least[-\s]?privilege\s+tools?/, "high",
+    "no tool allowlist mentioned", "Tool allowlist per agent, least privilege by default");
+  missing(/human\s+approval|approval\s+for\s+(?:dangerous|shell|payment|delete)/, "high",
+    "no human approval for dangerous tools mentioned",
+    "Human approval for shell/delete/payment/persistence actions");
+  missing(/kill\s+switch/, "high",
+    "no kill switch mentioned", "Owner kill switch + auto-engage on swarm signals");
+  missing(/(?:rate|cost|spend|concurrency)\s+(?:caps?|limits?|quotas?)/, "medium",
+    "no rate/cost/concurrency caps mentioned", "Per-agent + global rate, cost and concurrency caps");
+  missing(/sandbox|isolated\s+(?:agents?|tools?|execution)/, "medium",
+    "no agent/tool sandboxing mentioned", "Sandbox agent execution; no host credentials inside");
+  missing(/audit\s+log|agent\s+logging|tool[-\s]?call\s+logs?/, "medium",
+    "no agent audit logging mentioned", "Signed audit log of agent + tool-call activity");
+  missing(/egress\s+allowlist|outbound\s+allowlist/, "medium",
+    "no egress allowlist mentioned", "Egress allowlist for agent/tool network calls");
+  const score = Math.min(100, findings.reduce((s, f) =>
+    s + (f.severity === "critical" ? 30 : f.severity === "high" ? 18 : 8), 0));
+  return { ok: !findings.some((f) => f.severity !== "medium"), score, findings };
+}
+const SWARM_SENSITIVE = /^\/(?:api\/)?(?:ai|llm|chat|agent|agents|mcp|admin|login|signin|signup|register|reset|account|settings|checkout|payment|tools?)(?:\/|$)/i;
+export class AgentSwarmGuard {
+  private options: AgentSwarmOptions;
+  private alert: Alert;
+  private counts = { allowed: 0, denied: 0, responseBlocked: 0, swarms: 0 };
+  private events: { at: number; ip: string; fingerprint: string; path: string;
+    payloadHash: string; sensitive: boolean }[] = [];
+  private swarmUntil = 0;
+  constructor(options: AgentSwarmOptions = {},
+    alert: Alert = (m) => console.warn("[agent-swarm]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts }; }
+  isSwarm(now = Date.now()): boolean { return now < this.swarmUntil; }
+  private allowedPath(path: string, prefixes?: string[]): boolean {
+    return (prefixes ?? []).some((prefix) => path.startsWith(normalizePath(prefix)));
+  }
+  decide(input: { ip?: string; path?: string; query?: string;
+      bodyText?: string; headers?: Record<string, any>;
+      fingerprint?: string; now?: number }):
+    { allow: boolean; status?: number; score: number; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowPaths)) {
+      this.counts.allowed++; return { allow: true, score: 0, reasons: [] };
+    }
+    const now = input.now ?? Date.now();
+    const ua = String(input.headers?.["user-agent"] ?? "");
+    const text = [input.query ?? "", input.bodyText ?? "", ua].join("\n");
+    const attack = inspectAgentSwarmPayload(text);
+    const reasons = [...attack.reasons]; let score = attack.score;
+    const sensitive = SWARM_SENSITIVE.test(path) ||
+      /\b(?:agent|mcp|tool[-\s]?call|prompt)\b/i.test(text);
+    const payload = [input.query ?? "", input.bodyText ?? ""].join("\n").trim();
+    const payloadHash = payload
+      ? createHash("sha256").update(payload.toLowerCase()).digest("hex").slice(0, 16) : "";
+    const ip = String(input.ip ?? "unknown");
+    const fingerprint = input.fingerprint ??
+      (ua ? createHash("sha256").update(ua).digest("hex").slice(0, 16) : "");
+    if (sensitive) {
+      const windowMs = Math.min(Math.max(this.options.windowMinutes ?? 5, 1), 60) * 60_000;
+      this.events = this.events.filter((e) => now - e.at < windowMs);
+      const duplicate = this.events.some((e) => e.ip === ip && e.path === path &&
+        e.payloadHash === payloadHash && now - e.at < 2_000);
+      if (!duplicate) this.events.push({ at: now, ip, fingerprint, path, payloadHash, sensitive });
+      if (this.events.length > 5_000) this.events.splice(0, this.events.length - 5_000);
+      const distinctIps = (list: typeof this.events) => new Set(list.map((e) => e.ip)).size;
+      if (payloadHash) {
+        const samePayload = this.events.filter((e) => e.payloadHash === payloadHash);
+        if (distinctIps(samePayload) >= (this.options.maxSourcesPerPayload ?? 5)) {
+          score = Math.max(score, 90);
+          reasons.push(`identical payload from ${distinctIps(samePayload)} sources (swarm)`);
+        }
+      }
+      if (fingerprint) {
+        const sameFp = this.events.filter((e) => e.fingerprint === fingerprint);
+        if (distinctIps(sameFp) >= (this.options.maxIpsPerFingerprint ?? 5)) {
+          score = Math.max(score, 90);
+          reasons.push(`one fingerprint behind ${distinctIps(sameFp)} IPs (swarm rotation)`);
+        }
+      }
+      const recentPath = this.events.filter((e) => e.path === path && now - e.at < 60_000);
+      if (distinctIps(recentPath) >= (this.options.maxSourcesPerPathPerMinute ?? 8)) {
+        score = Math.max(score, 90);
+        reasons.push(`synchronised swarm hits on ${path} from ${distinctIps(recentPath)} sources/minute`);
+      }
+      const endpoints = new Set(this.events.map((e) => e.path));
+      if (endpoints.size >= (this.options.maxEndpointsPerSwarm ?? 10) &&
+          distinctIps(this.events) >= 5) {
+        score = Math.max(score, 90);
+        reasons.push(`endpoint division across swarm (${endpoints.size} sensitive endpoints, ${distinctIps(this.events)} sources)`);
+      }
+      const burst = this.events.filter((e) => now - e.at < 60_000);
+      if (burst.length >= (this.options.maxBurstPerMinute ?? 25) && distinctIps(burst) >= 5) {
+        score = Math.max(score, 90);
+        reasons.push(`aggregate swarm burst (${burst.length} sensitive requests/minute, ${distinctIps(burst)} sources)`);
+      }
+    }
+    const blockScore = this.options.blockScore ?? 55;
+    if (score < blockScore) { this.counts.allowed++; return { allow: true, score, reasons }; }
+    this.counts.denied++; this.counts.swarms++;
+    this.swarmUntil = now + 10 * 60_000;
+    this.alert(`AGENT SWARM GUARD blocked ${path} from ${ip} (score ${score}): ${reasons.join("; ")}`);
+    return { allow: this.options.mode === "monitor", status: 403, score, reasons };
+  }
+  decideResponse(input: { path?: string; bodyText: string }):
+    { block: boolean; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowResponsePaths)) return { block: false, reasons: [] };
+    const reasons: string[] = [];
+    const body = input.bodyText;
+    if (/\b(?:agent\s+swarm|botnet|swarm\s+(?:task|plan|nodes?|agents?))\b[^.\n]{0,120}\b(?:target|attack|victim|assign|divide|rotate|proxy|credential)/i.test(body))
+      reasons.push("swarm tasking/plan in response");
+    const nodes = (body.match(/\b(?:agent|node|worker|bot)\s*(?:id)?\s*[:#]\s*[\w-]{3,}/gi) ?? []).length;
+    if (nodes > 20) reasons.push(`bulk swarm node/agent list in response (${nodes})`);
+    const attack = inspectAgentSwarmPayload(body);
+    if (attack.score >= (this.options.blockScore ?? 55))
+      reasons.push("agent swarm pattern in response: " + attack.reasons.slice(0, 3).join("; "));
+    if (!reasons.length) return { block: false, reasons };
+    this.counts.responseBlocked++;
+    const hash = createHash("sha256").update(body).digest("hex").slice(0, 12);
+    this.alert(`AGENT SWARM GUARD response ${this.options.mode === "monitor" ? "(monitor) would block" : "blocked"} ${path}: ${reasons.join("; ")} (body sha256:${hash})`);
+    return { block: this.options.mode !== "monitor", reasons };
+  }
+}
+
 
 export const HARDENING_ROADMAP = [
   "CDN/host volumetric DDoS absorption in front of this proxy (no single server absorbs a flood).",
@@ -6111,6 +6524,8 @@ export const HARDENING_ROADMAP = [
   "Safe malware analysis: disposable isolated VM/sandbox only, host-only/no network, snapshots + revert, no shared folders/credentials, hash-first, quarantine vault.",
   "Static analysis: read-only inspection (hash, headers, strings, imports, entropy, rules), macros blocked, decoded payloads never run, clean scan is not proof of safety.",
   "Scam defence: SPF/DKIM/DMARC p=reject, callback verification for bank-detail changes, dual payment approval, MFA/passkeys, scam training, report to bank/Scamwatch.",
+  "AI agent swarm defence: per-agent identity + scoped tokens, tool allowlists, human approval for dangerous tools, per-agent + global rate/cost/concurrency caps, sandboxing, egress allowlist, signed agent audit log, owner kill switch auto-engaging on swarm correlation.",
+  "User privacy (BlackTrace-style OSINT): unique usernames + email aliases, private profiles, passkeys, breach alerts + fast rotation, data-broker opt-outs, strip photo EXIF/GPS, delete old accounts, never publish personal email/phone/address.",
   "Video-tools defence: asset/service baseline + unknown-device alerts (Nmap), TLS everywhere + capture minimisation (Wireshark/mitmproxy), WPA3 + WPS off (Aircrack-ng), username/profile hygiene (Sherlock), parameterised queries (sqlmap), provenance + corroboration for media (MoneyPrinterTurbo/watermark removal), callback + code words never voice auth (Chatterbox), server-side secrets + short-lived tokens (reverse engineering).",
   "VPN defence: split-tunnel /32 peers, one named expiring peer per device, preshared keys, device assertion/mTLS, MFA behind the VPN, DNS/IPv6 leak tests, key rotation + same-day revocation.",
   "Dropbox/cloud defence: HMAC webhook verification + replay dedupe/idempotency, app-folder least-privilege scopes, shared-link audits with expiry/passwords, content-hash integrity, token rotation.",
@@ -7120,7 +7535,7 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
     "gpsDevice", "offline", "blockFile", "logFile", "firewall", "captcha",
     "allowWebSockets", "maxUploadBytes", "honeytokens", "allowedMethods", "aaa", "imageGuard",
     "vpn", "dropbox", "aiDefence", "killSwitch", "legacyGuard", "ddosGuard",
-    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard", "subdomainGuard", "censysGuard", "malwareGuard", "staticGuard", "scamGuard", "videoToolsGuard", "whatsappGuard", "defenceToolsGuard"]);
+    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard", "subdomainGuard", "censysGuard", "malwareGuard", "staticGuard", "scamGuard", "videoToolsGuard", "whatsappGuard", "defenceToolsGuard", "blackTraceGuard", "agentSwarmGuard"]);
   for (const key of Object.keys(config ?? {})) {
     if (!known.has(key) && !key.startsWith("_")) warnings.push("unknown config key: " + key);
   }
@@ -7469,6 +7884,41 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
         config.defenceToolsGuard.maxFindingsPerResponse <= 1000)) {
     errors.push("defenceToolsGuard.maxFindingsPerResponse must be between 1 and 1000");
   }
+  if (config?.blackTraceGuard?.mode === "off") {
+    errors.push("blackTraceGuard cannot be switched off — use monitor mode to watch first");
+  }
+  if (config?.blackTraceGuard?.mode === "monitor") {
+    warnings.push("blackTraceGuard is in monitor mode — OSINT tracing hits are logged, not blocked");
+  }
+  if (config?.blackTraceGuard?.blockScore !== undefined &&
+      !(config.blackTraceGuard.blockScore >= 10 && config.blackTraceGuard.blockScore <= 100)) {
+    errors.push("blackTraceGuard.blockScore must be between 10 and 100");
+  }
+  for (const [field, max] of [["maxDistinctIdentitiesPerHour", 10000],
+      ["maxIdentitiesPerResponse", 1000]] as const) {
+    const value = config?.blackTraceGuard?.[field];
+    if (value !== undefined && !(value >= 1 && value <= max)) {
+      errors.push(`blackTraceGuard.${field} must be between 1 and ${max}`);
+    }
+  }
+  if (config?.agentSwarmGuard?.mode === "off") {
+    errors.push("agentSwarmGuard cannot be switched off — use monitor mode to watch first");
+  }
+  if (config?.agentSwarmGuard?.mode === "monitor") {
+    warnings.push("agentSwarmGuard is in monitor mode — agent swarm hits are logged, not blocked");
+  }
+  if (config?.agentSwarmGuard?.blockScore !== undefined &&
+      !(config.agentSwarmGuard.blockScore >= 10 && config.agentSwarmGuard.blockScore <= 100)) {
+    errors.push("agentSwarmGuard.blockScore must be between 10 and 100");
+  }
+  for (const [field, max] of [["windowMinutes", 60], ["maxSourcesPerPayload", 1000],
+      ["maxIpsPerFingerprint", 1000], ["maxSourcesPerPathPerMinute", 10000],
+      ["maxEndpointsPerSwarm", 1000], ["maxBurstPerMinute", 100000]] as const) {
+    const value = config?.agentSwarmGuard?.[field];
+    if (value !== undefined && !(value >= 1 && value <= max)) {
+      errors.push(`agentSwarmGuard.${field} must be between 1 and ${max}`);
+    }
+  }
   for (const token of config?.honeytokens ?? []) {
     if (String(token).length < 12) errors.push("honeytokens must be at least 12 characters");
   }
@@ -7552,6 +8002,8 @@ export function startBot(config: any) {
   const videoToolsGuard = new VideoToolsGuard(config.videoToolsGuard ?? {}, (m) => d.cmd.record(m));
   const whatsappGuard = new WhatsAppGuard(config.whatsappGuard ?? {}, (m) => d.cmd.record(m));
   const defenceToolsGuard = new DefenceToolsGuard(config.defenceToolsGuard ?? {}, (m) => d.cmd.record(m));
+  const blackTraceGuard = new BlackTraceGuard(config.blackTraceGuard ?? {}, (m) => d.cmd.record(m));
+  const agentSwarmGuard = new AgentSwarmGuard(config.agentSwarmGuard ?? {}, (m) => d.cmd.record(m));
   const handle = (req: any, res: any) => {
     req.ip = String(req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
     const l1 = firewall.layer1({ ip: req.ip, method: req.method, url: req.url,
@@ -7595,7 +8047,7 @@ export function startBot(config: any) {
       return res.end(JSON.stringify(killCommand.body));
     }
     if (config.killSwitch?.autoEngageOnSwarm !== false &&
-        d.cmd.shield.agent.isSwarm()) {
+        (d.cmd.shield.agent.isSwarm() || agentSwarmGuard.isSwarm())) {
       killSwitch.engage("autonomous-agent swarm detected", "auto");
     }
     if (dropboxGuard.isWebhookPath(earlyPath) && earlyMethod === "GET") {
@@ -7694,6 +8146,21 @@ export function startBot(config: any) {
       d.cmd.shield.agent.addScore(req.ip, 60, defenceToolsEarly.reasons.join("; "));
       res.statusCode = defenceToolsEarly.status ?? 403;
       return res.end("Blocked by defence tools guard");
+    }
+    const blackTraceEarly = blackTraceGuard.decide({ ip: req.ip, path: earlyPath,
+      query: String(req.url || "").split("?")[1] ?? "", headers: req.headers });
+    if (!blackTraceEarly.allow) {
+      d.cmd.shield.agent.addScore(req.ip, 60, blackTraceEarly.reasons.join("; "));
+      res.statusCode = blackTraceEarly.status ?? 403;
+      return res.end("Blocked by BlackTrace OSINT guard");
+    }
+    const agentSwarmEarly = agentSwarmGuard.decide({ ip: req.ip, path: earlyPath,
+      query: String(req.url || "").split("?")[1] ?? "", headers: req.headers,
+      fingerprint: requestFingerprint(req.headers) });
+    if (!agentSwarmEarly.allow) {
+      d.cmd.shield.agent.addScore(req.ip, 70, agentSwarmEarly.reasons.join("; "));
+      res.statusCode = agentSwarmEarly.status ?? 403;
+      return res.end("Blocked by agent swarm guard");
     }
     const twoFactor = twoFactorGuard.decide({ ip: req.ip, path: earlyPath,
       headers: req.headers });
@@ -8015,6 +8482,25 @@ export function startBot(config: any) {
           res.statusCode = defenceToolsBody.status ?? 403;
           return res.end("Blocked by defence tools guard");
         }
+        const blackTraceBody = blackTraceGuard.decide({ ip: req.ip, path,
+          query: rawUrl.split("?")[1] ?? "", headers: req.headers,
+          bodyText: inspectionBody.toString("utf8") });
+        if (!blackTraceBody.allow) {
+          d.cmd.shield.agent.addScore(req.ip, Math.min(blackTraceBody.score, 80),
+            blackTraceBody.reasons.join("; ") || "BlackTrace OSINT guard");
+          res.statusCode = blackTraceBody.status ?? 403;
+          return res.end("Blocked by BlackTrace OSINT guard");
+        }
+        const agentSwarmBody = agentSwarmGuard.decide({ ip: req.ip, path,
+          query: rawUrl.split("?")[1] ?? "", headers: req.headers,
+          fingerprint: requestFingerprint(req.headers),
+          bodyText: inspectionBody.toString("utf8") });
+        if (!agentSwarmBody.allow) {
+          d.cmd.shield.agent.addScore(req.ip, Math.min(agentSwarmBody.score, 80),
+            agentSwarmBody.reasons.join("; ") || "agent swarm guard");
+          res.statusCode = agentSwarmBody.status ?? 403;
+          return res.end("Blocked by agent swarm guard");
+        }
         if (!ai.allow) {
           if (ai.retryAfterSeconds) res.setHeader("Retry-After", String(ai.retryAfterSeconds));
           d.cmd.shield.agent.addScore(req.ip, Math.min(ai.score, 60),
@@ -8239,7 +8725,15 @@ export function startBot(config: any) {
               ? defenceToolsGuard.decideResponse({ path,
                   bodyText: decodedHeld.body.toString("utf8") })
               : { block: false, reasons: [] as string[] };
-            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block) {
+            const blackTraceVerdict = decodedHeld.ok && decodedHeld.body
+              ? blackTraceGuard.decideResponse({ path,
+                  bodyText: decodedHeld.body.toString("utf8") })
+              : { block: false, reasons: [] as string[] };
+            const agentSwarmVerdict = decodedHeld.ok && decodedHeld.body
+              ? agentSwarmGuard.decideResponse({ path,
+                  bodyText: decodedHeld.body.toString("utf8") })
+              : { block: false, reasons: [] as string[] };
+            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block || blackTraceVerdict.block || agentSwarmVerdict.block) {
               r.destroy();
               if (!res.headersSent) {
                 res.writeHead(502, { "content-type": "text/plain",
@@ -8293,7 +8787,11 @@ export function startBot(config: any) {
             bodyText: decodedHeld.body.toString("utf8") });
           const defenceToolsVerdict = defenceToolsGuard.decideResponse({ path,
             bodyText: decodedHeld.body.toString("utf8") });
-          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block) {
+          const blackTraceVerdict = blackTraceGuard.decideResponse({ path,
+            bodyText: decodedHeld.body.toString("utf8") });
+          const agentSwarmVerdict = agentSwarmGuard.decideResponse({ path,
+            bodyText: decodedHeld.body.toString("utf8") });
+          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block || blackTraceVerdict.block || agentSwarmVerdict.block) {
             res.writeHead(502, { "content-type": "text/plain",
               "cache-control": "no-store" });
             res.end("Bad gateway");
@@ -8334,7 +8832,12 @@ export function startBot(config: any) {
       host: req.headers.host, headers: req.headers, rawHeaders: req.rawHeaders });
     if (!l1.allow) return reject(l1.status ?? 403, "Forbidden");
     const wsPath = normalizePath(String(req.url || "/").split("?")[0]);
-    if (!defenceToolsGuard.decide({ ip, path: wsPath,
+    if (!agentSwarmGuard.decide({ ip, path: wsPath,
+          query: String(req.url || "").split("?")[1] ?? "", headers: req.headers,
+          fingerprint: requestFingerprint(req.headers) }).allow ||
+        !blackTraceGuard.decide({ ip, path: wsPath,
+          query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
+        !defenceToolsGuard.decide({ ip, path: wsPath,
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
         !whatsappGuard.decide({ ip, path: wsPath,
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
@@ -8400,7 +8903,7 @@ export function startBot(config: any) {
   });
   server.listen(config.port, () => console.log("Defence bot listening on port " + config.port));
   return { server, saveBlocks, firewall, aaaGuard, vpnGuard, dropboxGuard, aiGuard,
-    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard, subdomainGuard, censysGuard, malwareGuard, staticGuard, scamGuard, videoToolsGuard, whatsappGuard, defenceToolsGuard,
+    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard, subdomainGuard, censysGuard, malwareGuard, staticGuard, scamGuard, videoToolsGuard, whatsappGuard, defenceToolsGuard, blackTraceGuard, agentSwarmGuard,
     imageGuard: firewall.imageGuard, ...d };
 }
 
@@ -8762,6 +9265,46 @@ if (process.argv[1]?.endsWith("defence-bot.ts")) {
         if (!result.ok) process.exitCode = 1;
       } catch (e: any) {
         console.log(`Could not audit defence tools (${e.message})`);
+        process.exitCode = 2;
+      }
+    }
+  } else if (process.argv.includes("--audit-user-privacy")) {
+    const file = process.argv[process.argv.indexOf("--audit-user-privacy") + 1];
+    if (!file) {
+      console.log("Usage: defence-bot.ts --audit-user-privacy <settings.txt|json>");
+      process.exitCode = 2;
+    } else {
+      try {
+        const result = auditUserPrivacy(readFileSync(file, "utf8"));
+        console.log(`User privacy risk score ${result.score}/100`);
+        for (const finding of result.findings) {
+          console.log(`${finding.severity.toUpperCase()} ${finding.reason} — ${finding.fix}`);
+        }
+        console.log(result.ok ? "No critical/high user privacy exposure found"
+          : "User privacy exposure found — fix the items above, then re-audit");
+        if (!result.ok) process.exitCode = 1;
+      } catch (e: any) {
+        console.log(`Could not audit user privacy (${e.message})`);
+        process.exitCode = 2;
+      }
+    }
+  } else if (process.argv.includes("--audit-agent-swarm")) {
+    const file = process.argv[process.argv.indexOf("--audit-agent-swarm") + 1];
+    if (!file) {
+      console.log("Usage: defence-bot.ts --audit-agent-swarm <settings.txt|json>");
+      process.exitCode = 2;
+    } else {
+      try {
+        const result = auditAgentSwarmDefence(readFileSync(file, "utf8"));
+        console.log(`Agent swarm risk score ${result.score}/100`);
+        for (const finding of result.findings) {
+          console.log(`${finding.severity.toUpperCase()} ${finding.reason} — ${finding.fix}`);
+        }
+        console.log(result.ok ? "No critical/high agent swarm exposure found"
+          : "Agent swarm exposure found — fix the items above, then re-audit");
+        if (!result.ok) process.exitCode = 1;
+      } catch (e: any) {
+        console.log(`Could not audit agent swarm defence (${e.message})`);
         process.exitCode = 2;
       }
     }
