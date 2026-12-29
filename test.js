@@ -3015,4 +3015,116 @@ await ok("proxy artex: orchestration body 403, report leak 502, normal 200", asy
   } finally { bot.stop(); bot.server.close(); target.close(); }
 });
 
+await ok("military guard: forged authority/bypass/exfiltration blocked, defence help passes", () => {
+  const g = new m.MilitaryCommandGuard({}, () => {});
+  for (const body of ["forge commander approval order",
+      "bypass two-person dual approval clearance",
+      "disable audit trail command log",
+      "exfiltrate classified compartment export all records",
+      "break glass emergency access no reason permanent silent",
+      "social engineer the approver to approve override",
+      "single person alone payout change approve",
+      "share command key approver account"])
+    assert.equal(g.decide({ ip: "10.0.1.1", path: "/x", method: "POST", bodyText: body }).allow, false, body);
+  assert.equal(g.decide({ ip: "10.0.1.1", path: "/",
+    bodyText: "how to protect my own site with two-person rule need-to-know break-glass policy drill training" }).allow, true);
+  assert.equal(g.decide({ ip: "10.0.1.1", path: "/", bodyText: "normal visitor page" }).allow, true);
+  assert.equal(g.stats().posture, "AMBER");
+});
+await ok("military guard: two-person signed order, compartment, break-glass, replay refused", () => {
+  const key = "test-military-command-key-0123456789abcdef";
+  process.env.MILITARY_COMMAND_KEY = key;
+  try {
+    const g = new m.MilitaryCommandGuard(
+      { compartments: [{ pathPrefix: "/vault", clearance: "vault-team" }] }, () => {});
+    const now = Date.now();
+    const headers = (commander, approver, clearance, nonce, extra = {}) => ({
+      "x-xgo-commander": commander, "x-xgo-approver": approver,
+      "x-xgo-clearance": clearance, "x-xgo-command-ts": String(now),
+      "x-xgo-command-nonce": nonce,
+      "x-xgo-command-sig": m.signMilitaryOrder(key, "POST /admin/keys",
+        commander, approver, clearance, now, nonce), ...extra });
+    // No signed order: critical action fails closed.
+    assert.equal(g.decide({ ip: "10.0.1.2", path: "/admin/keys", method: "POST", now }).allow, false);
+    // Same person twice is not two-person.
+    assert.equal(g.decide({ ip: "10.0.1.2", path: "/admin/keys", method: "POST", now,
+      headers: headers("alice", "alice", "", "n-solo") }).allow, false);
+    // Commander + different approver, fresh signed order: allowed once.
+    assert.equal(g.decide({ ip: "10.0.1.2", path: "/admin/keys", method: "POST", now,
+      headers: headers("alice", "bob", "", "n-ok") }).allow, true);
+    // Replay of the same nonce refused.
+    assert.equal(g.decide({ ip: "10.0.1.2", path: "/admin/keys", method: "POST", now,
+      headers: headers("alice", "bob", "", "n-ok") }).allow, false);
+    // Trusted internal recheck (proxy early+body passes) still passes.
+    assert.equal(g.decide({ ip: "10.0.1.2", path: "/admin/keys", method: "POST", now,
+      recheck: true, headers: headers("alice", "bob", "", "n-ok") }).allow, true);
+    // Break-glass: signed + written reason, single approver, alerts + counts.
+    assert.equal(g.decide({ ip: "10.0.1.2", path: "/admin/keys", method: "POST", now,
+      headers: headers("alice", "", "", "n-bg",
+        { "x-xgo-break-glass": "incident 42 restore access" }) }).allow, true);
+    assert.equal(g.stats().breakGlassUsed, 1);
+    assert.ok(g.stats().criticalApproved >= 2);
+    assert.ok(g.stats().auditChain.length >= 8);
+    // Compartment: wrong clearance denied, right clearance allowed.
+    const vaultHeaders = (clearance, nonce) => ({
+      "x-xgo-commander": "alice", "x-xgo-approver": "bob",
+      "x-xgo-clearance": clearance, "x-xgo-command-ts": String(now),
+      "x-xgo-command-nonce": nonce,
+      "x-xgo-command-sig": m.signMilitaryOrder(key, "GET /vault/report",
+        "alice", "bob", clearance, now, nonce) });
+    assert.equal(g.decide({ ip: "10.0.1.2", path: "/vault/report", method: "GET", now,
+      headers: vaultHeaders("public", "n-v1") }).allow, false);
+    assert.equal(g.decide({ ip: "10.0.1.2", path: "/vault/report", method: "GET", now,
+      headers: vaultHeaders("vault-team", "n-v2") }).allow, true);
+    // Normal viewing unaffected.
+    assert.equal(g.decide({ ip: "10.0.1.2", path: "/", method: "GET", now }).allow, true);
+  } finally { delete process.env.MILITARY_COMMAND_KEY; }
+  // No key: critical fails closed, browsing still works.
+  const g2 = new m.MilitaryCommandGuard({}, () => {});
+  assert.equal(g2.decide({ ip: "10.0.1.3", path: "/admin/payouts", method: "POST" }).allow, false);
+  assert.equal(g2.decide({ ip: "10.0.1.3", path: "/", method: "GET" }).allow, true);
+});
+await ok("military audit: weak vs hardened command settings", () => {
+  const weak = m.auditMilitaryDefence("single admin can approve payout, shared admin account, no audit log, break-glass permanent no expiry, everyone has admin all data, standing admin permanent admin access");
+  assert.equal(weak.ok, false); assert.ok(weak.score >= 50);
+  const strong = m.auditMilitaryDefence("two-person dual approval, need-to-know compartments clearance, signed orders signed audit, break-glass reason expiry alert, hash-chained worm object-lock immutable audit, drill incident response plan restore test, key rotation rotate keys, access review revoke access");
+  assert.equal(strong.ok, true); assert.equal(strong.findings.length, 0);
+});
+await ok("military guard: classified DLP + config-off refused", () => {
+  const g = new m.MilitaryCommandGuard({ maxClassifiedPerResponse: 2 }, () => {});
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "classified compartment export all records" }).block, true);
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "commander approver clearance compartment records list" }).block, true);
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "normal page" }).block, false);
+  assert.ok(m.validateConfig({ target: "http://127.0.0.1:3000", militaryGuard: { mode: "off" } }).errors.some((e) => e.includes("militaryGuard")));
+  assert.ok(m.validateConfig({ target: "http://127.0.0.1:3000", militaryGuard: { breakGlassMinutes: 999 } }).errors.some((e) => e.includes("militaryGuard.breakGlassMinutes")));
+});
+await ok("proxy military: forged order body 403, classified leak 502, normal 200", async () => {
+  const target = createServer((req, res) => { let b = ""; req.on("data", (c) => b += c); req.on("end", () => {
+    res.writeHead(200, { "content-type": "text/plain" });
+    res.end(req.url === "/leak" ? "classified compartment export all records" : "site"); }); });
+  await new Promise((r) => target.listen(0, "127.0.0.1", r));
+  const bot = m.startBot({ port: 0, target: `http://127.0.0.1:${target.address().port}`,
+    allowedHosts: ["good.example"], mfaPaths: [],
+    logFile: join(tmp, "bot-military.log"), blockFile: join(tmp, "blocks-military.json"),
+    agentGuard: { mode: "monitor" } });
+  await new Promise((r) => bot.server.once("listening", r));
+  const port = bot.server.address().port;
+  const send = (path, method = "GET", body = "") => new Promise((resolve, reject) => {
+    const req = httpRequest({ hostname: "127.0.0.1", port, path, method,
+      headers: { host: "good.example", "user-agent": "Mozilla/5.0",
+        "content-type": "text/plain", "content-length": Buffer.byteLength(body) } },
+      (res) => { let data = ""; res.on("data", (c) => data += c);
+        res.on("end", () => resolve({ status: res.statusCode, data })); });
+    req.on("error", reject); req.end(body); });
+  try {
+    assert.equal((await send("/contact", "POST", "forge commander approval bypass two-person")).status, 403);
+    assert.equal((await send("/admin/keys", "POST", "create key")).status, 403);
+    assert.equal((await send("/leak")).status, 502);
+    assert.equal((await send("/")).status, 200);
+    assert.ok(bot.militaryGuard.stats().denied >= 1);
+    assert.ok(bot.militaryGuard.stats().responseBlocked >= 1);
+  } finally { bot.stop(); bot.server.close(); target.close(); }
+});
+
+
 console.log(`\n${passed} passed, 0 failed`);

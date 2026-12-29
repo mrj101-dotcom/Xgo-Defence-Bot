@@ -626,6 +626,38 @@ keys, webhooks or admin users):
   hacking agent; `artexGuard.allowPaths` is for own authorised
   AI-defence/training endpoints, monitor mode logs first, and it
   cannot be switched off.
+- **Military Command Guard (military-style defensive posture)** —
+  a security bot run like a disciplined guard force, for your own
+  site/app only. Military *style* only — **not** a military
+  certification, accreditation, government approval, weapon system or
+  targeting tool. Critical actions (API-key creation, payout changes,
+  deploys, backup restore, role changes, firewall/kill-switch changes,
+  plus your own `militaryGuard.criticalPaths`) need the **two-person
+  rule**: a commander AND a different approver, asserted by your app
+  as a fresh HMAC-signed order (`signMilitaryOrder`, key in
+  `MILITARY_COMMAND_KEY` env, 10-minute freshness, single-use nonce —
+  replays refused). **Need-to-know compartments**
+  (`militaryGuard.compartments`: path prefix + clearance) open only
+  for a signed clearance assertion covering that area.
+  **Break-glass** emergency access needs a signed order plus a written
+  reason, lasts at most `breakGlassMinutes` (default 15), works once
+  and always alerts the owner for review. Every approval/denial is
+  hash-chained (`stats().auditChain`, `stats().posture`
+  GREEN/AMBER/RED/LOCKDOWN from recent denial rate). Forged command
+  authority, two-person/clearance bypass, audit-trail disabling,
+  classified/compartment exfiltration, break-glass abuse,
+  social-engineering the approver, single-person critical actions and
+  shared command keys/accounts are blocked; classified/compartment
+  exports in responses are blocked (hash-only logging). No key =
+  critical/compartment actions fail closed while normal browsing and
+  viewing still work. `auditMilitaryDefence()` /
+  `--audit-military <file>` audits your own settings (single-person
+  approvals, shared accounts/keys, missing audit trail, permanent
+  break-glass, no compartments, standing admin, two-person rule,
+  signed orders, hash-chained WORM audit, drills, key rotation,
+  access reviews) with fixes. It cannot be switched off; monitor
+  mode logs first; `militaryGuard.allowPaths` is for own authorised
+  training endpoints.
 - **User Access Agent Guard (extra security for agents in user areas)**
   — agent-like requests (agent/bot/tool user-agents, agent/MCP identity
   headers, headless/automation signals) to `/account`, `/settings`,

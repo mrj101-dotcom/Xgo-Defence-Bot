@@ -329,5 +329,16 @@
     "allowResponsePaths": [],
     "maxDistinctTargetsPerHour": 50,
     "maxFindingsPerResponse": 20
+  },
+  "militaryGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "criticalPaths": [],
+    "compartments": [],
+    "freshMinutes": 10,
+    "breakGlassMinutes": 15,
+    "maxClassifiedPerResponse": 20
   }
 }
