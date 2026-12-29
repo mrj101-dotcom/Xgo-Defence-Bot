@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en-AU"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xgo Defence Bot v1000.0</title>
+<meta name="description" content="Defensive protective proxy for your own website: Agent Guard vs autonomous probing agents, persistence MFA, probe blocking, signed audit log.">
+<style>
+*{box-sizing:border-box}body{margin:0;font:500 15.5px/1.55 system-ui,sans-serif;background:#07111f;color:#e8f2ff;padding-bottom:118px}
+header{position:relative;overflow:hidden;padding:28px 18px 10px;text-align:center}
+header .big{position:absolute;inset:0;display:grid;place-items:center;font-size:150px;opacity:.14;filter:drop-shadow(0 18px 30px #000)}
+h1{position:relative;margin:0;font-size:34px;letter-spacing:.5px}header p{position:relative;color:#a9c6e8;margin:6px 0}
+main{max-width:760px;margin:auto;padding:12px 16px}.page{display:none}.page.on{display:block}
+.card{background:#0d1d33;border:1px solid #1e3a5f;border-radius:16px;padding:16px;margin:12px 0;box-shadow:0 10px 24px #0008}
+h2{margin:4px 0 8px;font-size:21px}code,pre{background:#06101f;border:1px solid #1e3a5f;border-radius:8px;padding:2px 6px;color:#9fe8c1}
+pre{padding:12px;overflow:auto}li{margin:6px 0}.warn{border-color:#8a6d1f;background:#241d08}
+nav{position:fixed;left:0;right:0;bottom:0;background:#0a1830ee;backdrop-filter:blur(8px);border-top:1px solid #1e3a5f;padding:10px 8px calc(10px + env(safe-area-inset-bottom))}
+.wheel{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding:2px}
+.wheel button{scroll-snap-align:center;flex:0 0 auto;min-width:92px;padding:12px 10px;border-radius:16px;border:1px solid #2a4d7a;background:linear-gradient(160deg,#16325a,#0b1c36);color:#e8f2ff;font:700 14px system-ui;box-shadow:0 8px 16px #0009}
+.wheel button.on{background:linear-gradient(160deg,#f5c542,#d99a16);color:#1a1200}
+.cat{font-size:11px;letter-spacing:2px;color:#7fa6d4;text-align:center;margin-bottom:6px}
+svg{width:100%;height:auto}figcaption{color:#a9c6e8;font-size:13px;text-align:center}
+</style></head><body>
+<header><div class="big" aria-hidden="true">🛡️</div><h1>Xgo Defence Bot</h1>
+<p>v1000.0 · By Joel Garland · US$19</p>
+<p>A protective proxy that stands in front of <b>your own</b> website.</p></header>
+<main>
+<section class="page on" id="guide"><div class="card"><h2>How it works — picture guide</h2>
+<figure><svg viewBox="0 0 640 170" role="img" aria-label="Visitor to Defence Bot to your website diagram">
+<defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto"><path d="M0 0L8 3L0 6z" fill="#f5c542"/></marker></defs>
+<g font-family="system-ui" font-size="15" fill="#e8f2ff" text-anchor="middle">
+<rect x="10" y="45" width="150" height="80" rx="14" fill="#16325a"/><text x="85" y="80">🌐 Visitors</text><text x="85" y="104" font-size="12" fill="#a9c6e8">good + bad traffic</text>
+<rect x="245" y="30" width="150" height="110" rx="14" fill="#7a5a10"/><text x="320" y="72">🛡️ Defence Bot</text><text x="320" y="96" font-size="12">checks every request</text><text x="320" y="116" font-size="12">blocks probes &amp; floods</text>
+<rect x="480" y="45" width="150" height="80" rx="14" fill="#14532d"/><text x="555" y="80">🖥️ Your website</text><text x="555" y="104" font-size="12" fill="#a9c6e8">only clean traffic</text>
+<path d="M165 85h72" stroke="#f5c542" stroke-width="3" marker-end="url(#a)"/>
+<path d="M400 85h72" stroke="#f5c542" stroke-width="3" marker-end="url(#a)"/></g></svg>
+<figcaption>Educational diagram: the bot filters traffic before it reaches your site. It defends your own site only — it never attacks anyone.</figcaption></figure>
+<p>Tested: <b>35/35 test groups passing</b>, including live proxy, MFA and Agent Guard tests.</p></div></section>
+
+<section class="page" id="agent"><div class="card"><h2>🤖 Agent Guard — stops autonomous agents</h2>
+<p>Built for the attack in the video: an agent that probes your site by itself, gets inside, then tries to stay there. Defence only — it watches traffic arriving at <b>your</b> site and never attacks anyone.</p><ul>
+<li><b>Behaviour scoring</b> — rapid endpoint enumeration, sensitive-endpoint probing, error harvesting, sequential record-ID walking, query fuzzing, machine-regular timing, scanner user-agents.</li>
+<li><b>Slow then block</b> — score 50+ slows the source, 80+ blocks it for 1–24 hours (saved to disk). Probing through a slow-down escalates to a block.</li>
+<li><b>IP rotation caught</b> — one fingerprint or subnet spread across many IPs, and sessions used from many IPs, are scored together.</li>
+<li><b>Persistence MFA</b> — creating API keys, webhooks, roles, users or backups needs a fresh authenticator code first, so a stolen session cannot plant a back door.</li>
+<li><b>Payload inspection</b> — SSRF callbacks to internal/cloud-metadata addresses, injection patterns and executable uploads are blocked before your site sees them.</li>
+<li><b>Swarm lockdown</b> — five sources slowed/blocked at once raises RED: sign-ups, password resets, checkout and persistence changes pause.</li>
+<li><b>Folder watch</b> — a new file dropped in your web root is reported and triggers lockdown.</li></ul>
+<p>Honest limit: a slow agent that behaves exactly like a normal visitor is hard for any proxy to spot. This raises the cost and catches the noisy majority — keep your app patched and MFA on.</p></div></section>
+
+<section class="page" id="layers"><div class="card"><h2>Defence layers</h2><ul>
+<li><b>Agent Guard</b> — behavioural scoring vs autonomous probing agents (see the Agent page).</li>
+<li><b>Defender</b> — rate limits, attack-probe blocking (.env, .git, traversal…), login lockout, repeat-offender bans, trusted-IP allowlist.</li>
+<li><b>Shield</b> — trap URLs, credential-stuffing detection, Tor exit checks on sensitive pages, leaked-password rejection at sign-up (only 5 hash characters leave your server), security headers.</li>
+<li><b>Command</b> — GREEN/AMBER/RED threat levels, lockdown, tamper-evident signed audit log, file-integrity watch.</li>
+<li><b>MFA gate</b> — authenticator-app codes (TOTP) on admin pages, one-use codes, rate-limited tries.</li>
+<li><b>Offline monitor</b> — unknown USB devices and network neighbours on isolated Linux machines (alerts only).</li>
+<li><b>SatNav guard</b> — GPS jamming/spoofing signs from NMEA sentences.</li>
+<li><b>Quantum-ready HTTPS</b> — X25519MLKEM768 hybrid key exchange where Node/OpenSSL support it.</li>
+<li><b>Safe checkout example</b> — server-side pricing, pending-until-webhook orders, redirect allowlist.</li>
+<li><b>WireGuard setup</b> — generated VPN script for admin-only access.</li></ul></div></section>
+
+<section class="page" id="setup"><div class="card"><h2>Set it up (your server)</h2>
+<pre>node --experimental-strip-types defence-bot.ts --init
+node --experimental-strip-types defence-bot.ts --mfa-setup</pre>
+<ol><li>Edit <code>config.json</code>: your site address, port, certificate files, trusted IPs.</li>
+<li>Set secret environment variables <code>LOG_KEY</code> and <code>MFA_SECRET</code> (32+ characters) — never put them in code or GitHub.</li>
+<li>Set <code>allowedHosts</code> to your real hostnames. Agent Guard can start in <code>"monitor"</code> mode for a day, then switch to <code>"enforce"</code>.</li>
+<li>Run <code>npm start</code>. Test on a staging copy first and allowlist your own IP so you cannot lock yourself out.</li>
+<li>Run the tests any time: <code>npm test</code></li></ol></div></section>
+
+<section class="page" id="safety"><div class="card warn"><h2>Safety first</h2><ul>
+<li>Only protect websites and machines <b>you own</b> or have clear written permission to protect.</li>
+<li>Allowlist your own IP before going live — bans are real and saved to disk.</li>
+<li>Secrets stay in environment variables. <code>config.json</code>, keys, logs and VPN staff configs are git-ignored — keep it that way.</li>
+<li>Behind another proxy/CDN, client IPs need correct trusted-proxy handling or bans may hit the proxy instead of attackers.</li></ul></div></section>
+
+<section class="page" id="limits"><div class="card"><h2>Honest limits</h2><ul>
+<li>Defensive only. No scanning, attacking, password guessing or exploits.</li>
+<li>Not an antivirus, penetration test, audit or guarantee — one layer, not the whole wall.</li>
+<li>Single-server memory state (blocks saved to disk); multi-server setups need shared storage such as Redis.</li>
+<li>Leaked-password and Tor checks need internet; both fail open so sign-ups keep working offline.</li>
+<li>Quantum-ready key exchange needs Node with OpenSSL 3.5+; other visitors still connect classically.</li></ul>
+<p>Permission rules: ask first before coding, pull request only, at least one approval from moelzy, moelzy merges himself. All Rights Reserved — Copyright © Joel Garland / Xgo.</p></div></section>
+</main>
+<nav aria-label="Pages"><div class="cat">START · DEFEND · SET UP · SAFETY</div><div class="wheel" id="wheel">
+<button class="on" data-p="guide">🛡️ Guide</button><button data-p="agent">🤖 Agent</button><button data-p="layers">🧱 Layers</button>
+<button data-p="setup">⚙️ Setup</button><button data-p="safety">⚠️ Safety</button><button data-p="limits">📏 Limits</button>
+</div></nav>
+<script>
+document.getElementById('wheel').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+document.querySelectorAll('.page').forEach(p=>p.classList.toggle('on',p.id===b.dataset.p));
+document.querySelectorAll('.wheel button').forEach(x=>x.classList.toggle('on',x===b));window.scrollTo({top:0});});
+</script></body></html>

@@ -1,0 +1,13 @@
+{
+  "port": 443,
+  "target": "http://127.0.0.1:3000",
+  "key": "key.pem",
+  "cert": "cert.pem",
+  "trustedIps": [],
+  "watchFiles": [],
+  "watchDirectories": [],
+  "mfaPaths": ["/admin", "/api/admin"],
+  "allowedHosts": ["example.com", "www.example.com"],
+  "persistenceMfa": true,
+  "agentGuard": { "mode": "enforce", "slowScore": 50, "blockScore": 80, "slowMinutes": 5 }
+}

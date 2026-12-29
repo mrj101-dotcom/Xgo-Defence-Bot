@@ -1,0 +1,257 @@
+import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
+import { createServer, request as httpRequest } from "node:http";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+process.env.LOG_KEY = randomBytes(32).toString("hex"); // throwaway test key
+process.env.MFA_SECRET = [...randomBytes(32)].map((b) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"[b & 31]).join("");
+const m = await import("./defence-bot.ts");
+let passed = 0;
+const ok = (name, fn) => Promise.resolve().then(fn).then(() => { passed++; console.log("ok -", name); });
+const tmp = mkdtempSync(join(tmpdir(), "xgo-defence-"));
+
+// Defender
+await ok("normal request allowed", () => assert.equal(new m.Defender(() => {}).allow("1.2.3.4", "/home"), true));
+await ok("probe blocked and banned", () => { const d = new m.Defender(() => {}); assert.equal(d.allow("1.2.3.4", "/.env"), false); assert.equal(d.isBanned("1.2.3.4"), true); });
+await ok("encoded traversal blocked", () => assert.equal(new m.Defender(() => {}).allow("1.2.3.4", "/%2e%2e/secret"), false));
+await ok("allowlist never blocked", () => { const d = new m.Defender(() => {}); d.allowlist.add("9.9.9.9"); assert.equal(d.allow("9.9.9.9", "/.env"), true); });
+await ok("flood blocked after 120/min", () => { const d = new m.Defender(() => {}); let last; for (let i = 0; i < 121; i++) last = d.allow("1.2.3.4", "/x", 1000); assert.equal(last, false); });
+await ok("5 failed logins ban IP", () => { const d = new m.Defender(() => {}); for (let i = 0; i < 5; i++) d.loginFailed("1.2.3.4", "a@b.c", 1000); assert.equal(d.isBanned("1.2.3.4", 1000), true); });
+
+// Shield
+await ok("trap URL blocks for a day", () => { const s = new m.Shield(() => {}); assert.equal(s.check("1.2.3.4", "/backup.zip", 1000), false); assert.equal(s.check("1.2.3.4", "/home", 2000), false); });
+await ok("credential stuffing traps IP", () => { const s = new m.Shield(() => {}); for (const a of ["a", "b", "c", "d"]) s.failedLogin("1.2.3.4", a, 1000); assert.equal(s.check("1.2.3.4", "/home", 2000), false); });
+await ok("leaked password detected via k-anonymity mock", async () => {
+  const hash = createHash("sha1").update("hunter2").digest("hex").toUpperCase();
+  const s = new m.Shield(() => {}, async (url) => { assert.ok(String(url).endsWith(hash.slice(0, 5))); return { ok: true, text: async () => hash.slice(5) + ":42" }; });
+  assert.equal(await s.isLeakedPassword("hunter2"), true);
+});
+await ok("leaked check fails open offline", async () => {
+  const s = new m.Shield(() => {}, async () => { throw new Error("offline"); });
+  assert.equal(await s.isLeakedPassword("anything"), false);
+});
+
+// Command / signed log / integrity
+await ok("signed log verifies and tamper is caught", () => {
+  const log = join(tmp, "defence.log"); const c = new m.Command(log);
+  c.record("first", 1000); c.record("second", 2000);
+  assert.equal(m.verifyLog(log), true);
+  writeFileSync(log, readFileSync(log, "utf8").replace("first", "edited"));
+  assert.equal(m.verifyLog(log), false);
+});
+await ok("threat levels rise with events", () => {
+  const c = new m.Command(join(tmp, "levels.log")); const now = Date.now();
+  assert.equal(c.level(now), "GREEN");
+  for (let i = 0; i < 5; i++) c.record("e" + i, now);
+  assert.equal(c.level(now), "AMBER");
+  for (let i = 0; i < 15; i++) c.record("x" + i, now);
+  assert.equal(c.level(now), "RED");
+});
+await ok("file tamper detected", () => {
+  const f = join(tmp, "watched.txt"); writeFileSync(f, "clean");
+  const c = new m.Command(join(tmp, "files.log")); c.snapshot([f]);
+  assert.deepEqual(c.verifyFiles(), []);
+  writeFileSync(f, "tampered");
+  assert.deepEqual(c.verifyFiles(), [f]);
+});
+
+await ok("new file in watched folder detected", () => {
+  const dir = join(tmp, "webroot"); mkdirSync(dir);
+  writeFileSync(join(dir, "index.html"), "clean");
+  const c = new m.Command(join(tmp, "dirwatch.log")); c.snapshotDirectory(dir);
+  assert.deepEqual(c.verifyFiles(), []);
+  writeFileSync(join(dir, "shell.php"), "dropped");
+  assert.ok(c.verifyFiles().some((f) => f.includes("new file")));
+});
+
+// Offline + SatNav
+await ok("ARP parse + audit alerts", () => {
+  const arp = m.parseArp("IP address HW type Flags HW address Mask Device\n192.168.1.1 0x1 0x2 aa:bb:cc:dd:ee:ff * eth0\n192.168.1.9 0x1 0x2 00:00:00:00:00:00 * eth0");
+  assert.deepEqual(arp, [["192.168.1.1", "aa:bb:cc:dd:ee:ff"]]);
+  const alerts = m.audit(["1234:5678"], arp, new Set(), new Map([["192.168.1.1", "00:11:22:33:44:55"]]));
+  assert.equal(alerts.length, 2);
+});
+const gga = (time, lat, ns, lon, ew, quality = 1, sats = 9) => {
+  const body = `GPGGA,${time},${lat},${ns},${lon},${ew},${quality},${sats},1.0,10,M,0,M,,`;
+  const sum = [...body].reduce((x, c) => x ^ c.charCodeAt(0), 0);
+  return `$${body}*${sum.toString(16).toUpperCase().padStart(2, "0")}`;
+};
+await ok("GPS good fix quiet, jump + bad checksum alert", () => {
+  const g = new m.SatNavGuard(70);
+  assert.deepEqual(g.check(gga("010000", "2628.000", "S", "15305.000", "E")), []);
+  assert.ok(g.check(gga("010001", "3728.000", "S", "15305.000", "E")).some((a) => a.includes("jump")));
+  assert.deepEqual(g.check("$GPGGA,broken*00"), ["Bad checksum"]);
+  assert.ok(new m.SatNavGuard().check(gga("010000", "2628.000", "S", "15305.000", "E", 0)).some((a) => a.includes("Fix lost")));
+});
+await ok("metres distance sane", () => { const d = m.metres({ t: 0, lat: -26.8, lon: 153.1 }, { t: 0, lat: -26.81, lon: 153.1 }); assert.ok(d > 1000 && d < 1200); });
+
+// Quantum + checkout + TOTP
+await ok("quantumReady version gate", () => { assert.equal(m.quantumReady("3.5.0"), true); assert.equal(m.quantumReady("3.4.1"), false); assert.equal(m.quantumReady("4.0.0"), true); });
+await ok("safeRedirect allowlist", () => { assert.equal(m.safeRedirect("/orders"), "/orders"); assert.equal(m.safeRedirect("https://evil.example"), "/thank-you"); assert.equal(m.safeRedirect(undefined), "/thank-you"); });
+await ok("checkout prices from server, pending status", async () => {
+  let order; const deps = { priceOf: async (id) => ({ a: 500, b: 250 })[id], createOrder: async (o) => (order = o), sendMail: async () => {} };
+  assert.equal(await m.checkout({ id: "u1", email: "u@example.com" }, { items: [{ id: "a", qty: 2 }, { id: "b", qty: 1 }], next: "//evil.example" }, deps), "/thank-you");
+  assert.equal(order.total, 1250); assert.equal(order.status, "pending"); assert.equal(order.user, "u1");
+  await assert.rejects(() => m.checkout({ id: "u1", email: "u@example.com" }, { items: [{ id: "nope", qty: 1 }] }, deps), /Unknown item/);
+  await assert.rejects(() => m.checkout({ id: "u1", email: "u@example.com" }, { items: [{ id: "a", qty: 0 }] }, deps), /Invalid quantity/);
+});
+await ok("TOTP is 6 digits and deterministic", () => { const c = m.totp(process.env.MFA_SECRET, 12345); assert.match(c, /^\d{6}$/); assert.equal(c, m.totp(process.env.MFA_SECRET, 12345)); });
+
+// Full proxy integration: target site + bot in front, MFA gate, probe block, leaked signup
+await ok("proxy + MFA + probe + leaked-password integration", async () => {
+  const target = createServer((req, res) => { res.writeHead(200, { "content-type": "text/plain" }); res.end("site:" + req.url); });
+  await new Promise((r) => target.listen(0, "127.0.0.1", r));
+  const hash = createHash("sha1").update("leaked-password").digest("hex").toUpperCase();
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => String(url).includes("pwnedpasswords")
+    ? { ok: true, text: async () => hash.slice(5) + ":7" }
+    : String(url).includes("torproject") ? { ok: true, text: async () => "" }
+    : realFetch(url, opts);
+  const bot = m.startBot({ port: 0, target: `http://127.0.0.1:${target.address().port}`, mfaPaths: ["/admin"], logFile: join(tmp, "bot.log"), blockFile: join(tmp, "blocks.json"), trustedIps: [] });
+  await new Promise((r) => bot.server.once("listening", r));
+  const base = `http://127.0.0.1:${bot.server.address().port}`;
+  try {
+    assert.equal(await (await realFetch(base + "/hello")).text(), "site:/hello");
+    const gate = await realFetch(base + "/admin");
+    assert.equal(gate.status, 401);
+    const code = m.totp(process.env.MFA_SECRET, Math.floor(Date.now() / 30000));
+    const login = await realFetch(base + "/admin", { method: "POST", body: new URLSearchParams({ code }), redirect: "manual" });
+    assert.equal(login.status, 303);
+    const cookie = login.headers.get("set-cookie").split(";")[0];
+    assert.equal(await (await realFetch(base + "/admin", { headers: { cookie } })).text(), "site:/admin");
+    const signup = await realFetch(base + "/signup", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: "leaked-password" }) });
+    assert.equal(signup.status, 400);
+    assert.equal((await realFetch(base + "/.env")).status, 403);
+  } finally { bot.stop(); bot.server.close(); target.close(); globalThis.fetch = realFetch; }
+});
+
+// Agent Guard — autonomous-agent behaviour
+const browserHeaders = { "user-agent": "Mozilla/5.0", "accept-language": "en-AU" };
+await ok("normalizePath defeats double-encoding and backslashes", () => {
+  assert.equal(m.normalizePath("/%252e%252e%255csecret"), "/../secret");
+  assert.equal(new m.Defender(() => {}).allow("1.2.3.4", "/%252e%252e/secret"), false);
+});
+await ok("scanner user-agent alone is scored, not blocked", () => {
+  const g = new m.AgentGuard(() => {});
+  const d = g.observe({ ip: "1.2.3.4", url: "/", headers: { "user-agent": "sqlmap/1.0" }, now: 1000 });
+  assert.equal(d.allow, true); assert.ok(d.score >= 18 && d.score < 50);
+});
+await ok("endpoint enumeration plus error harvesting blocks", () => {
+  const g = new m.AgentGuard(() => {}); let d; const seen = [];
+  for (let i = 0; i < 45; i++) {
+    d = g.observe({ ip: "1.2.3.4", url: `/api/admin/probe${i}`, headers: browserHeaders, now: 1000 + i });
+    seen.push(...d.reasons);
+    g.recordResponse("1.2.3.4", `/api/admin/probe${i}`, 404, 1000 + i);
+  }
+  assert.equal(d.action, "block"); assert.equal(d.allow, false);
+  assert.ok(seen.join(" ").includes("enumeration"));
+});
+await ok("sequential record-ID walking is slowed", () => {
+  const g = new m.AgentGuard(() => {}); let d;
+  for (let id = 100; id < 114; id++) {
+    d = g.observe({ ip: "1.2.3.4", url: `/api/users/${id}`, headers: { "user-agent": "python-requests/2" }, now: 1000 + id });
+  }
+  assert.notEqual(d.action, "allow");
+  assert.ok(d.reasons.join(" ").includes("record-ID"));
+});
+await ok("multiple persistence-endpoint changes are slowed", () => {
+  const g = new m.AgentGuard(() => {});
+  g.observe({ ip: "1.2.3.4", method: "POST", url: "/api/api-keys", headers: browserHeaders, now: 1000 });
+  const d = g.observe({ ip: "1.2.3.4", method: "POST", url: "/api/webhooks", headers: browserHeaders, now: 2000 });
+  assert.notEqual(d.action, "allow");
+  assert.ok(d.reasons.join(" ").includes("persistence"));
+});
+await ok("SSRF callback in URL blocks", () => {
+  const g = new m.AgentGuard(() => {});
+  const d = g.observe({ ip: "1.2.3.4", url: "/api/fetch?url=http://169.254.169.254/latest/meta-data/", headers: browserHeaders, now: 1000 });
+  assert.equal(d.action, "block");
+});
+await ok("distributed agent across IPs is caught by fingerprint", () => {
+  const g = new m.AgentGuard(() => {}); let d;
+  for (let ip = 1; ip <= 5; ip++) for (let i = 0; i < 4; i++) {
+    d = g.observe({ ip: `203.0.113.${ip}`, url: `/api/admin/item${ip}-${i}`,
+      headers: { "user-agent": "AgentX/1", "accept-language": "en" }, now: 1000 + ip * 10 + i });
+  }
+  assert.notEqual(d.action, "allow");
+  assert.ok(d.reasons.join(" ").includes("distributed"));
+});
+await ok("session hopping across IPs is scored", () => {
+  const g = new m.AgentGuard(() => {}); let d;
+  for (let ip = 1; ip <= 4; ip++) {
+    d = g.observe({ ip: `198.51.100.${ip}`, url: "/account",
+      headers: { ...browserHeaders, cookie: "session=throwaway-test-value" }, now: 1000 + ip });
+  }
+  assert.ok(d.reasons.join(" ").includes("session"));
+});
+await ok("monitor mode reports but does not block", () => {
+  const g = new m.AgentGuard(() => {}, { mode: "monitor" });
+  const d = g.observe({ ip: "1.2.3.4", method: "TRACE", url: "/", headers: browserHeaders, now: 1000 });
+  assert.equal(d.action, "block"); assert.equal(d.allow, true);
+});
+await ok("payload inspection catches SSRF, executable upload, privilege fields", () => {
+  assert.ok(m.inspectPayload('{"url":"http://169.254.169.254/latest"}').score >= 55);
+  assert.ok(m.inspectPayload('filename="shell.php" upload').score >= 55);
+  assert.ok(m.inspectPayload('{"role":"admin"}').score >= 35);
+  assert.equal(m.inspectPayload('{"name":"Joel","note":"hello"}').score, 0);
+});
+await ok("five blocked sources raise a swarm", () => {
+  const g = new m.AgentGuard(() => {});
+  for (let ip = 1; ip <= 5; ip++) g.observe({ ip: `192.0.2.${ip}`, method: "TRACE", url: "/", headers: browserHeaders, now: 1000 + ip });
+  assert.equal(g.isSwarm(2000), true);
+});
+await ok("login success after failures alerts", () => {
+  const alerts = []; const g = new m.AgentGuard((msg) => alerts.push(msg));
+  for (let i = 0; i < 3; i++) g.recordResponse("1.2.3.4", "/login", 401, 1000 + i);
+  g.recordResponse("1.2.3.4", "/login", 302, 2000);
+  assert.ok(alerts.some((a) => a.includes("login succeeded")));
+});
+
+// Proxy hardening integration: host check, header stripping, persistence MFA, payload block
+await ok("proxy host/header/persistence-MFA/payload hardening", async () => {
+  const target = createServer((req, res) => {
+    res.writeHead(200, { "content-type": "application/json", server: "secret-server" });
+    res.end(JSON.stringify({ url: req.url, forwardedFor: req.headers["x-forwarded-for"] || null,
+      realIp: req.headers["x-real-ip"] || null }));
+  });
+  await new Promise((r) => target.listen(0, "127.0.0.1", r));
+  const bot = m.startBot({ port: 0, target: `http://127.0.0.1:${target.address().port}`,
+    mfaPaths: ["/admin"], allowedHosts: ["good.example"], persistenceMfa: true,
+    logFile: join(tmp, "bot2.log"), blockFile: join(tmp, "blocks2.json"), trustedIps: [],
+    agentGuard: { slowScore: 110, blockScore: 130 } });
+  await new Promise((r) => bot.server.once("listening", r));
+  const port = bot.server.address().port;
+  const raw = (path, { method = "GET", host = "good.example", headers = {}, body } = {}) => new Promise((resolve, reject) => {
+    const req = httpRequest({ hostname: "127.0.0.1", port, path, method,
+      headers: { host, "user-agent": "Mozilla/5.0", ...headers } }, (res) => {
+      let text = ""; res.on("data", (c) => text += c);
+      res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, text }));
+    });
+    req.on("error", reject);
+    if (body) req.end(body); else req.end();
+  });
+  try {
+    assert.equal((await raw("/hello", { host: "evil.example" })).status, 400);
+    const clean = await raw("/hello", { headers: { "x-forwarded-for": "6.6.6.6", "x-real-ip": "6.6.6.6" } });
+    assert.equal(clean.status, 200);
+    const echoed = JSON.parse(clean.text);
+    assert.equal(echoed.forwardedFor, "127.0.0.1");
+    assert.equal(echoed.realIp, null);
+    assert.equal(clean.headers.server, undefined);
+    // Persistence change needs MFA first.
+    assert.equal((await raw("/api/api-keys", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status, 401);
+    const code = m.totp(process.env.MFA_SECRET, Math.floor(Date.now() / 30000));
+    const login = await raw("/api/api-keys", { method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ code }).toString() });
+    assert.equal(login.status, 303);
+    const cookie = login.headers["set-cookie"][0].split(";")[0];
+    assert.equal((await raw("/api/api-keys", { method: "POST",
+      headers: { "content-type": "application/json", cookie }, body: "{}" })).status, 200);
+    // SSRF payload is blocked before it reaches the site.
+    assert.equal((await raw("/api/fetch", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ url: "http://169.254.169.254/latest/meta-data/" }) })).status, 403);
+  } finally { bot.stop(); bot.server.close(); target.close(); }
+});
+
+console.log(`\n${passed} passed, 0 failed`);

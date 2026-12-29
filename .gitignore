@@ -1,0 +1,10 @@
+# Secrets and runtime state — never commit these
+config.json
+key.pem
+cert.pem
+*.pem
+staff1.conf
+defence.log
+blocks.json
+.env
+node_modules/
