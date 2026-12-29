@@ -131,6 +131,14 @@ svg{width:100%;height:auto}figcaption{color:#a9c6e8;font-size:13px;text-align:ce
 <li><b>Leak DLP</b> — responses carrying database errors or schema dumps are blocked; only a hash is logged.</li>
 <li><b>Hardening audit</b> — hand it your own DB settings: string-concatenated SQL, root/sa app accounts, exposed DB ports, verbose errors and missing parameterised queries/least-privilege/TLS/backups flagged with fixes.</li></ul>
 <p>Honest limits: the real fix is parameterised queries in your app — this layer is defence in depth, not a substitute.</p></div></section>
+<section class="page" id="osint"><div class="card"><h2>📍 OSINT Privacy Guard — phone + photo tracking defence</h2>
+<p>OSINT phone tracking turns one number into carrier, rough location, linked accounts, name and socials. Picarta-style AI geolocates a photo from its content — landmarks and signs — even with EXIF stripped. This layer defends your <b>own</b> site and users; it never looks up or tracks anyone. Military-grade <em>style</em> only; not a certification.</p><ul>
+<li><b>Tool + tracking blocking</b> — PhoneInfoga, Holehe, Sherlock/Maigret, SpiderFoot and Maltego commands, reverse phone/caller-ID lookup scraping, account-existence probes, IMSI/IMEI/SIM harvesting, doxxing and bulk personal-data scraping blocked in query, body and headers.</li>
+<li><b>Picarta defence</b> — photo-geolocation commands, “where was this photo taken” requests, EXIF-GPS extraction and reverse-image tracking blocked.</li>
+<li><b>Enumeration cap</b> — many distinct numbers probed from one source in an hour is blocked; numbers are stored only as hashes, never logged.</li>
+<li><b>Leak DLP</b> — responses with bulk phone numbers, phone + precise location, IMSI/IMEI, photo-geolocation results or EXIF GPS are blocked; only a hash is logged.</li>
+<li><b>Privacy audit</b> — hand it your own settings: public number, SMS-only 2FA, no carrier PIN/port freeze, public location, original photos posted live, EXIF kept and missing masking/passkeys/broker opt-outs flagged with fixes.</li></ul>
+<p>Honest limits: a proxy cannot remove data carriers, data brokers or other sites already hold. Shrink the footprint: discoverability-by-number off, carrier PIN + port freeze, passkeys over SMS, strip EXIF + re-encode uploads, check photo backgrounds, post after leaving.</p></div></section>
 <section class="page" id="twofactor"><div class="card"><h2>🔑 2FA Security — for the user</h2>
 <p>Two-factor authentication so a stolen password or session cookie is not enough. Military-grade <em>style</em> only; not a certification.</p><ul>
 <li><b>Owner/admin step-up</b> — authenticator (TOTP) gate on admin areas; sensitive changes (API keys, webhooks, roles, backups) need a <b>fresh</b> code within 10 minutes, not just an old session cookie. Codes work once; guessing is capped per-IP and globally.</li>
@@ -188,7 +196,7 @@ node --experimental-strip-types defence-bot.ts --mfa-setup</pre>
 <p>Permission rules: ask first before coding, pull request only, at least one approval from moelzy, moelzy merges himself. All Rights Reserved — Copyright © Joel Garland / Xgo.</p></div></section>
 </main>
 <nav aria-label="Pages"><div class="cat">START · DEFEND · SET UP · SAFETY</div><div class="wheel" id="wheel">
-<button class="on" data-p="guide">🛡️ Guide</button><button data-p="agent">🤖 Agent</button><button data-p="accounts">🔐 Accounts</button><button data-p="image">🖼️ Image</button><button data-p="vpn">🔒 VPN</button><button data-p="cloud">☁️ Dropbox</button><button data-p="ai">🧠 AI + Kill Switch</button><button data-p="legacy">🧱 Legacy/DDoS</button><button data-p="sentinel">🛰️ Sentinel</button><button data-p="secretshell">🐷 Secret/Shell</button><button data-p="adpath">🩸 AD Paths</button><button data-p="exploit">💥 Exploit</button><button data-p="sql">💉 SQL</button><button data-p="twofactor">🔑 2FA</button><button data-p="layers">🧱 Layers</button>
+<button class="on" data-p="guide">🛡️ Guide</button><button data-p="agent">🤖 Agent</button><button data-p="accounts">🔐 Accounts</button><button data-p="image">🖼️ Image</button><button data-p="vpn">🔒 VPN</button><button data-p="cloud">☁️ Dropbox</button><button data-p="ai">🧠 AI + Kill Switch</button><button data-p="legacy">🧱 Legacy/DDoS</button><button data-p="sentinel">🛰️ Sentinel</button><button data-p="secretshell">🐷 Secret/Shell</button><button data-p="adpath">🩸 AD Paths</button><button data-p="exploit">💥 Exploit</button><button data-p="sql">💉 SQL</button><button data-p="osint">📍 OSINT Privacy</button><button data-p="twofactor">🔑 2FA</button><button data-p="layers">🧱 Layers</button>
 <button data-p="setup">⚙️ Setup</button><button data-p="safety">⚠️ Safety</button><button data-p="limits">📏 Limits</button>
 </div></nav>
 <script>

@@ -1458,4 +1458,94 @@ await ok("proxy sql: union query + tautology body + DB error leak blocked, norma
   } finally { bot.stop(); bot.server.close(); target.close(); }
 });
 
+
+// OSINT Privacy Guard (phone tracking + Picarta photo-location defence)
+await ok("osint guard: tool/tracking/lookup/oracle/picarta blocked, normal passes", () => {
+  const g = new m.OsintPrivacyGuard({}, () => {});
+  assert.equal(g.decide({ path: "/api/x", bodyText: "phoneinfoga scan -n +61400000001" }).allow, false);
+  assert.equal(g.decide({ path: "/api/x", bodyText: "holehe --only-used person@example.com" }).allow, false);
+  assert.equal(g.decide({ path: "/search", query: "q=track phone number live location gps" }).allow, false);
+  assert.equal(g.decide({ path: "/search", query: "q=reverse phone lookup who owns this number" }).allow, false);
+  assert.equal(g.decide({ path: "/api/x", bodyText: "check if this number is registered on whatsapp" }).allow, false);
+  assert.equal(g.decide({ path: "/api/x", bodyText: "picarta locate this photo upload" }).allow, false);
+  assert.equal(g.decide({ path: "/api/x", bodyText: "where was this photo taken" }).allow, false);
+  assert.equal(g.decide({ path: "/api/x", bodyText: "extract exif gps data from photo upload" }).allow, false);
+  assert.equal(g.decide({ path: "/item", query: "id=1", headers: { "user-agent": "phoneinfoga/2.0" } }).allow, false);
+  assert.equal(g.decide({ path: "/contact", bodyText: "name=Sam&phone=+61 400 000 001&msg=hello" }).allow, true);
+  assert.equal(g.decide({ path: "/api/comment", bodyText: "How do we protect users from OSINT phone tracking and photo geolocation?" }).allow, true);
+  assert.equal(g.decide({ path: "/about", bodyText: "Call our office during business hours" }).allow, true);
+  const own = new m.OsintPrivacyGuard({ allowPaths: ["/support/lookup"] }, () => {});
+  assert.equal(own.decide({ path: "/support/lookup/run", bodyText: "reverse phone lookup" }).allow, true);
+});
+await ok("osint guard: distinct-number enumeration capped, hashes only", () => {
+  const g = new m.OsintPrivacyGuard({ maxDistinctNumbersPerHour: 5 }, () => {});
+  for (let i = 1; i <= 5; i++) {
+    assert.equal(g.decide({ ip: "203.0.113.9", path: "/check",
+      query: "phone=+6140000000" + i }).allow, true);
+  }
+  const sixth = g.decide({ ip: "203.0.113.9", path: "/check",
+    query: "phone=+61400000006" });
+  assert.equal(sixth.allow, false);
+  assert.ok(sixth.reasons.join(" ").includes("enumeration"));
+  assert.ok(!sixth.reasons.join(" ").includes("61400000006"));
+  assert.equal(g.stats().enumerationBlocked, 1);
+  // A different source is unaffected.
+  assert.equal(g.decide({ ip: "203.0.113.10", path: "/check",
+    query: "phone=+61400000006" }).allow, true);
+});
+await ok("phone privacy audit: public number/sms-only/live photos flagged, hardened passes", () => {
+  const weak = m.auditPhonePrivacy("phone number public on profile, sms 2fa only, no carrier pin, location sharing public, original photos public posted live, lookup endpoint unlimited");
+  assert.equal(weak.ok, false);
+  assert.ok(weak.findings.some((f) => f.severity === "critical"));
+  assert.ok(weak.findings.length >= 8);
+  const strong = m.auditPhonePrivacy("number masking show only last 2 digits, rate limit and captcha on lookup with generic response, passkey and authenticator 2fa, carrier pin and port freeze, data broker opt-out done, strip exif metadata and re-encode uploads, background check and blur plates, delayed posting, discoverability by number off, sync contacts off");
+  assert.equal(strong.ok, true);
+  assert.equal(strong.findings.length, 0);
+});
+await ok("osint guard: bulk/IMSI/photo-location responses blocked, config-off refused", () => {
+  const g = new m.OsintPrivacyGuard({}, () => {});
+  const bulk = Array.from({ length: 11 }, (_, i) =>
+    "+61 400 000 " + String(100 + i)).join(", ");
+  assert.equal(g.decideResponse({ path: "/export", bodyText: bulk }).block, true);
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "imsi: 505010123456789" }).block, true);
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "photo geolocation latitude: -26.123456 confidence: 0.9" }).block, true);
+  assert.equal(g.decideResponse({ path: "/about", bodyText: "Call +61 400 000 001" }).block, false);
+  assert.equal(m.validateConfig({ target: "http://127.0.0.1:3000",
+    osintPrivacyGuard: { mode: "off" } }).errors.length >= 1, true);
+});
+await ok("proxy osint: tracking query + bulk leak blocked, normal passes", async () => {
+  const bulk = Array.from({ length: 11 }, (_, i) =>
+    "+61 400 000 " + String(200 + i)).join(", ");
+  const target = createServer((req, res) => { req.resume(); req.on("end", () => {
+    if (req.url === "/export") { res.writeHead(200, { "content-type": "text/plain" });
+      return res.end(bulk); }
+    res.writeHead(200, { "content-type": "text/plain" }); res.end("site"); }); });
+  await new Promise((r) => target.listen(0, "127.0.0.1", r));
+  const bot = m.startBot({ port: 0, target: `http://127.0.0.1:${target.address().port}`,
+    allowedHosts: ["good.example"], logFile: join(tmp, "bot-osint.log"),
+    blockFile: join(tmp, "blocks-osint.json"), agentGuard: { mode: "monitor" } });
+  await new Promise((r) => bot.server.once("listening", r));
+  const port = bot.server.address().port;
+  const send = (path, method = "GET", body = Buffer.alloc(0)) =>
+    new Promise((resolve, reject) => {
+      const req = httpRequest({ hostname: "127.0.0.1", port, path, method,
+        headers: { host: "good.example", "user-agent": "Mozilla/5.0",
+          "content-type": "application/json", "content-length": body.length } },
+        (res) => { let data = ""; res.on("data", (c) => data += c);
+          res.on("end", () => resolve({ status: res.statusCode, data })); });
+      req.on("error", reject); req.end(body); });
+  try {
+    assert.equal((await send("/search?q=" +
+      encodeURIComponent("track phone number live location gps"))).status, 403);
+    assert.equal((await send("/api/x", "POST",
+      Buffer.from(JSON.stringify({ q: "picarta locate this photo upload" })))).status, 403);
+    const leak = await send("/export");
+    assert.equal(leak.status, 502);
+    assert.ok(!leak.data.includes("+61 400"));
+    assert.equal((await send("/search?q=hello")).status, 200);
+    assert.ok(bot.osintPrivacyGuard.stats().denied >= 2);
+    assert.ok(bot.osintPrivacyGuard.stats().responseBlocked >= 1);
+  } finally { bot.stop(); bot.server.close(); target.close(); }
+});
+
 console.log(`\n${passed} passed, 0 failed`);

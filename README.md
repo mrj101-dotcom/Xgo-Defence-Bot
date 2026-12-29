@@ -250,6 +250,37 @@ keys, webhooks or admin users):
   queries in the app; this is defence in depth. `sqlGuard.allowPaths` is
   for your own authorised-testing endpoints; monitor mode logs first; it
   cannot be switched off.
+- **OSINT Privacy Guard (phone-tracking + Picarta photo-location
+  defence)** — OSINT phone tracking turns one number into carrier, rough
+  location, linked accounts, name, socials and breach history (SIM-swap /
+  stalking / scam raw material), and Picarta-style AI geolocates a photo
+  from its content — landmarks, signs, vegetation — even with EXIF
+  stripped. This layer blocks OSINT tool commands/user-agents
+  (PhoneInfoga, Holehe, Sherlock/Maigret, SpiderFoot, Maltego…),
+  phone-tracking and reverse-lookup/caller-ID scraping requests,
+  account-existence oracle probes ("is this number on WhatsApp?"),
+  IMSI/IMEI/SIM and cell-tower harvesting, bulk personal-data scraping,
+  doxxing, Picarta/GeoSpy photo-geolocation commands, "where was this
+  photo taken" requests and EXIF-GPS extraction — in path, query, headers
+  and body, including WebSocket upgrades; defence discussion passes.
+  **Enumeration cap:** many distinct numbers probed from one source in an
+  hour (default 20, stored only as hashes) is blocked whatever the
+  payload says. Responses leaking bulk phone numbers (default >10
+  distinct), phone + precise location, IMSI/IMEI/SIM identifiers, SIM/HLR
+  profiles, photo-geolocation results or EXIF GPS coordinates are blocked
+  (hash-only logging). `auditPhonePrivacy()` /
+  `--audit-phone-privacy <file>` audits your own site/account settings:
+  public/searchable number, SMS-only 2FA, no carrier PIN/port freeze,
+  public location sharing, numbers in URLs/logs, unlimited lookup
+  endpoint, phone-only recovery, original photos posted live, EXIF kept,
+  and missing masking / rate-limiting / passkeys / broker opt-outs /
+  metadata stripping / background checks, with a fix for each. It never
+  looks up, tracks or profiles anyone. Honest limit: a proxy cannot
+  remove data already held by carriers, data brokers or other sites —
+  the audit lists the account/carrier/broker steps that shrink that
+  footprint. `osintPrivacyGuard.allowPaths` is for your own consented
+  lookup/support endpoints; monitor mode logs first; it cannot be
+  switched off.
 - **2FA security (for the user)** — two parts. (1) Owner/admin: the TOTP
   authenticator gate now does **step-up** — sensitive/persistence changes
   (API keys, webhooks, roles, backups…) need a *fresh* 2FA pass within

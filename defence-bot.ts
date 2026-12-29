@@ -1470,7 +1470,7 @@ function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret
 
 // ===== built-in setup files =====
 const VPN_SCRIPT = "#!/usr/bin/env bash\n# Xgo hardened WireGuard VPN: admin-only split tunnel. Ubuntu/Debian.\n# Usage: sudo bash vpn-setup.sh your.server.address\n# Military-grade STYLE (zero-trust/fail-closed), not a certification.\nset -euo pipefail\n[ $# -eq 1 ] || { echo \"Usage: sudo bash vpn-setup.sh your.server.address\"; exit 1; }\n[ \"$(id -u)\" -eq 0 ] || { echo \"Run with sudo\"; exit 1; }\n[ ! -e /etc/wireguard/wg0.conf ] || { echo \"wg0.conf already exists; not overwriting\"; exit 1; }\ncase \"$1\" in *[!A-Za-z0-9.-]*|\"\") echo \"Endpoint must be a plain hostname or IP\"; exit 1;; esac\napt-get update && apt-get install -y wireguard qrencode iptables\numask 077\nserver_key=$(wg genkey); client_key=$(wg genkey); shared=$(wg genpsk)\n# No IP forwarding/NAT: VPN peers can reach ONLY this server, nothing else.\ncat > /etc/wireguard/wg0.conf <<CONF\n[Interface]\nAddress = 10.8.0.1/24\nListenPort = 51820\nPrivateKey = $server_key\nSaveConfig = false\nPostUp = iptables -I INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -I INPUT -i wg0 -j DROP; iptables -I FORWARD -i wg0 -j DROP\nPostDown = iptables -D INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -D INPUT -i wg0 -j DROP; iptables -D FORWARD -i wg0 -j DROP\n\n[Peer]\n# staff1 \u2014 rename, set an expiry in config.json vpn.peers, revoke by deleting this block + wg syncconf\nPublicKey = $(echo \"$client_key\" | wg pubkey)\nPresharedKey = $shared\nAllowedIPs = 10.8.0.2/32\nCONF\ncat > staff1.conf <<CONF\n[Interface]\nAddress = 10.8.0.2/32\nPrivateKey = $client_key\nMTU = 1280\n\n[Peer]\nPublicKey = $(echo \"$server_key\" | wg pubkey)\nPresharedKey = $shared\nEndpoint = $1:51820\nAllowedIPs = 10.8.0.1/32\nPersistentKeepalive = 25\nCONF\nchmod 600 /etc/wireguard/wg0.conf staff1.conf\nsysctl -w net.ipv4.ip_forward=0 >/dev/null\nsystemctl enable --now wg-quick@wg0\ncommand -v ufw >/dev/null && ufw allow 51820/udp\nqrencode -t ansiutf8 < staff1.conf\necho \"Done. staff1.conf is SECRET: move it to the device, then delete it here.\"\necho \"Admin paths: set vpn.networks=[\\\"10.8.0.0/24\\\"] + named vpn.peers in config.json.\"\necho \"Rotate keys yearly; revoke a lost device immediately (delete its [Peer] block).\"\n";
-const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60 },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] }\n}\n";
+const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60 },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 }\n}\n";
 
 // Upgrade: blocked IPs are saved to disk, so a restart no longer frees attackers.
 function keepBlocks(shield: any, file: string) {
@@ -3942,6 +3942,274 @@ export class SqlGuard {
 }
 
 
+// ===== OSINT PRIVACY GUARD: phone-tracking / people-search defence =====
+// OSINT phone tracking starts with one phone number: tools such as
+// PhoneInfoga, Holehe, Sherlock/Maigret and reverse-lookup / caller-ID
+// services turn a number into carrier, rough location, linked accounts,
+// name, social profiles and breach history — the raw material for SIM-swap,
+// stalking and targeted scams. This layer defends your OWN site and users:
+// OSINT tool commands/user-agents and people-search scraping are blocked in
+// path, query, headers and body; phone-number enumeration (many distinct
+// numbers probed from one source — the account-existence oracle) is capped;
+// responses leaking bulk phone numbers, phone + precise location, or
+// IMSI/IMEI/SIM identifiers are blocked; and an audit checks your own
+// phone-privacy settings. It never looks up, tracks or profiles anyone —
+// numbers seen are hashed, never logged. Honest limit: a proxy cannot
+// remove data already held by carriers, data brokers or other sites; the
+// audit lists the account/carrier/broker steps that shrink that footprint.
+// Military-grade *style* only — not a certification.
+export type OsintPrivacyOptions = {
+  mode?: "enforce" | "monitor";
+  blockScore?: number;
+  allowPaths?: string[];          // own consented lookup/support endpoints
+  allowResponsePaths?: string[];  // genuine consented directory exports
+  maxDistinctNumbersPerHour?: number; // enumeration cap per source IP
+  maxPhonesPerResponse?: number;  // bulk-leak threshold for responses
+};
+// Phone-like numbers in text (international or AU-style), digits only.
+// Deliberately conservative: needs a leading +/0 and 8-15 digits total.
+export function extractPhoneHashes(text: string): string[] {
+  const found = new Set<string>();
+  const raw = String(text || "").slice(0, 262_144);
+  for (const match of raw.matchAll(/(?:\+|00)?\d[\d\s().-]{6,18}\d/g)) {
+    const digits = match[0].replace(/\D/g, "");
+    if (digits.length < 8 || digits.length > 15) continue;
+    if (!match[0].startsWith("+") && !digits.startsWith("0") &&
+        !digits.startsWith("61")) continue;
+    found.add(createHash("sha256").update(digits).digest("hex").slice(0, 12));
+  }
+  return [...found];
+}
+export function inspectOsintPayload(text: string):
+  { score: number; reasons: string[] } {
+  let body = String(text || "").slice(0, 262_144).toLowerCase();
+  for (let i = 0; i < 2; i++) {
+    try { const d = decodeURIComponent(body.replace(/\+/g, " ")); if (d === body) break; body = d; }
+    catch { body = body.replace(/\+/g, " "); break; }
+  }
+  const reasons: string[] = [];
+  let score = 0;
+  const hit = (pattern: RegExp, points: number, reason: string) => {
+    if (pattern.test(body)) { score += points; reasons.push(reason); }
+  };
+  // OSINT tooling aimed at a person/number.
+  hit(/\b(?:phoneinfoga|holehe|sherlock|maigret|whatsmyname|spiderfoot|maltego|recon-ng|theharvester|osintframework|blackbird|userrecon|nexfil|socialscan|ignorant|mosint|ghunt|seeker|trape)\b[^.\n]{0,160}(?:--?[a-z]|\b(?:scan|search|lookup|track|trace|find|check|username|phone|number|email)\b)/,
+    90, "OSINT people-search tool command");
+  hit(/\b(?:phoneinfoga|holehe|maigret|spiderfoot|maltego|recon-ng|theharvester)\b/,
+    45, "OSINT tool terminology");
+  // Phone-tracking / reverse-lookup abuse.
+  hit(/\b(?:track|trace|locate|find|ping)\b[^.\n]{0,60}\b(?:phone|mobile|cell|number|sim|imei|imsi)\b[^.\n]{0,60}\b(?:location|gps|live|real[- ]?time|where|address|owner|name)\b/,
+    85, "phone-tracking request");
+  hit(/\b(?:reverse\s+phone|phone\s+(?:number\s+)?(?:lookup|search|tracker|tracking|tracer)|caller\s?id\s+(?:lookup|search|reveal)|who\s+(?:owns|called\s+from)\s+(?:this|that)?\s*(?:number|phone)|hlr\s+lookup|carrier\s+lookup\s+for)\b/,
+    70, "reverse phone / caller-ID lookup");
+  hit(/\b(?:truecaller|sync\.me|getcontact|eyecon|whoscall|callapp|numverify|abstractapi|veriphone)\b[^.\n]{0,120}\b(?:scrape|bulk|api|lookup|search|dump|export|bypass)\b/,
+    80, "caller-ID service scraping/bulk lookup");
+  // Account-existence oracle probing via phone/email.
+  hit(/\b(?:check|verify|lookup|search)\b[^.\n]{0,50}\b(?:phone|mobile|number|email)\b[^.\n]{0,50}\b(?:registered|exists|account|signed\s+up|on\s+(?:whatsapp|telegram|signal|instagram|facebook|snapchat|tiktok))\b/,
+    75, "account-existence oracle probe");
+  hit(/\b(?:is|check\s+if)\b[^.\n]{0,40}\b(?:this\s+)?(?:number|phone|email)\b[^.\n]{0,40}\b(?:on|registered|linked|associated)\b/,
+    60, "linked-account probe");
+  // SIM / device identifier harvesting.
+  hit(/\b(?:imsi|imei|iccid|sim\s+serial|msisdn)\b[^.\n]{0,80}\b(?:lookup|track|trace|find|get|dump|leak|database|search)\b/,
+    85, "IMSI/IMEI/SIM identifier harvesting");
+  hit(/\b(?:cell\s?tower|cellid|lac|mcc|mnc)\b[^.\n]{0,80}\b(?:track|locate|triangulat\w*|ping|follow)\b/,
+    80, "cell-tower location tracking");
+  // Data-broker / people-search scraping and doxxing.
+  hit(/\b(?:scrape|harvest|dump|bulk\s+(?:download|export|search))\b[^.\n]{0,80}\b(?:phone|mobile|contact|people|personal\s+data|addresses?|profiles?)\b/,
+    80, "bulk personal-data scraping");
+  hit(/\b(?:dox|doxx|doxing|doxxing)\b[^.\n]{0,80}\b(?:phone|address|number|location|find|get|reveal)\b/,
+    85, "doxxing request");
+  hit(/\b(?:home\s+address|residential\s+address|where\s+(?:does|do)\s+\w+\s+live)\b[^.\n]{0,60}\b(?:phone|number|name|find|lookup|search|reveal)\b/,
+    65, "home-address lookup");
+  // Picarta-style photo geolocation: AI locates a photo from its content
+  // (landmarks, signs, vegetation, architecture) even with EXIF stripped.
+  hit(/\b(?:picarta|geospy|geo\s?spy|image\s+geolocation|photo\s+geolocation|geolocate\s+(?:this\s+)?(?:photo|image|picture))\b[^.\n]{0,120}(?:--?[a-z]|\b(?:locate|find|track|where|upload|scan|check|api|bulk)\b)/,
+    90, "photo-geolocation tool command (Picarta-style)");
+  hit(/\b(?:picarta|geospy)\b/, 45, "photo-geolocation tool terminology");
+  hit(/\b(?:where\s+(?:was|is)\s+(?:this|that|the)\s+(?:photo|image|picture|pic)\s+(?:taken|from)|locate\s+(?:this|that)\s+(?:photo|image|picture)|find\s+(?:the\s+)?location\s+(?:of|from)\s+(?:this|that)\s+(?:photo|image|picture)|photo\s+location\s+(?:finder|tracker|lookup))\b/,
+    85, "photo location-finding request");
+  hit(/\b(?:extract|read|get|dump)\b[^.\n]{0,50}\b(?:exif|gps\s+(?:data|coordinates|metadata)|geotag)\b[^.\n]{0,50}\b(?:photo|image|picture|upload|file)\b/,
+    75, "EXIF GPS extraction from photo");
+  hit(/\b(?:reverse\s+image\s+search|image\s+search)\b[^.\n]{0,80}\b(?:locate|track|find\s+(?:where|them|him|her)|identify\s+(?:person|location|address))\b/,
+    80, "reverse-image-search tracking");
+  // Defence discussion passes: asking how to protect/prevent/stop this is
+  // not an attack, unless it also carries a tool command line.
+  if (/\b(?:how\s+(?:do|to|can)|protect\w*|prevent\w*|defend\w*|defen[cs]e|stop|block)\b/.test(body) &&
+      !/--?[a-z]\b/.test(body) && score < 90) {
+    score = Math.min(score, 40);
+  }
+  return { score: Math.min(score, 100), reasons };
+}
+// Audit phone-privacy settings OF YOUR OWN site/accounts that you hand in
+// (settings summary text — never real phone numbers or credentials). Flags
+// the exposure OSINT phone tracking feeds on, with a fix for each.
+export function auditPhonePrivacy(input: any):
+  { ok: boolean; score: number;
+    findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] } {
+  const text = (typeof input === "string" ? input : JSON.stringify(input ?? {}))
+    .toLowerCase().slice(0, 262_144);
+  const findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] = [];
+  const exposed = (pattern: RegExp, severity: "critical" | "high" | "medium",
+    reason: string, fix: string) => {
+    if (pattern.test(text)) findings.push({ severity, reason, fix });
+  };
+  exposed(/public\s+(?:phone\s+)?(?:directory|profile|listing)|phone\s+(?:number\s+)?(?:public|visible\s+to\s+everyone|shown\s+on\s+profile)|anyone\s+can\s+(?:see|find|search)\s+(?:my\s+)?(?:phone|number)/,
+    "critical", "phone number publicly listed/searchable (OSINT starting point)",
+    "Hide the number: private profile, discoverability by number OFF on messaging/social apps");
+  exposed(/sms\s+(?:2fa|otp|codes?)\s+only|two.factor\s+by\s+sms|text\s+message\s+codes?\s+only/,
+    "high", "SMS-only 2FA (SIM-swap defeats it)",
+    "Authenticator app or passkeys for 2FA; keep SMS only as a last resort");
+  exposed(/no\s+(?:carrier|sim|port)\s+(?:pin|freeze|lock|protection)|sim\s+swap\s+protection\s+(?:off|disabled|none)/,
+    "high", "no carrier SIM-swap/port protection",
+    "Set a carrier account PIN + port/SIM-change freeze with your telco");
+  exposed(/location\s+sharing\s+(?:public|always|everyone)|live\s+location\s+(?:public|on\s+for\s+everyone)|geotag\w*\s+(?:on|enabled)/,
+    "high", "public/always-on location sharing or geotagged posts",
+    "Location sharing to named people only, time-limited; strip EXIF GPS from uploads");
+  exposed(/phone\s+(?:number\s+)?in\s+(?:url|urls|logs|query)|numbers?\s+logged\s+in\s+plain/,
+    "high", "phone numbers in URLs/logs (leak via history, referrers, log dumps)",
+    "Numbers in POST bodies only, hashed/masked in logs, never in URLs");
+  exposed(/lookup\s+(?:endpoint\s+)?(?:unlimited|no\s+rate\s+limit|public)|anyone\s+can\s+check\s+(?:if\s+)?(?:a\s+)?number/,
+    "critical", "unlimited public phone-lookup/account-check endpoint (enumeration oracle)",
+    "Rate-limit + CAPTCHA lookup checks, generic responses, auth required");
+  exposed(/recovery\s+by\s+(?:phone|sms)\s+only|password\s+reset\s+by\s+text\s+only/,
+    "high", "account recovery by phone/SMS only",
+    "Recovery via authenticator/passkey + one-time recovery codes");
+  exposed(/original\s+photos?\s+(?:public|uploaded\s+as.is|unmodified)|full.resolution\s+photos?\s+public|photos?\s+posted\s+(?:live|in\s+real.time|immediately\s+from)/,
+    "high", "original/full-resolution photos posted publicly or live (Picarta-style geolocation + EXIF)",
+    "Re-encode + resize uploads, strip metadata, delay posting until you have left");
+  exposed(/exif\s+(?:gps|location)\s+(?:kept|retained|not\s+stripped)|photo\s+metadata\s+(?:kept|public)/,
+    "medium", "photo EXIF GPS metadata kept on uploads",
+    "Strip EXIF/location metadata on upload; re-encode images server-side");
+  const missing = (present: RegExp, severity: "high" | "medium",
+    reason: string, fix: string) => {
+    if (!present.test(text)) findings.push({ severity, reason, fix });
+  };
+  missing(/mask\w*\s+(?:phone|number)|number\s+masking|show\s+only\s+last\s+\d|partially\s+hidden/,
+    "medium", "no phone-number masking mentioned",
+    "Mask numbers in UI/receipts (show last 2-3 digits only)");
+  missing(/rate\s+limit|captcha|generic\s+response|enumeration\s+protection/,
+    "high", "no lookup rate-limiting/enumeration protection mentioned",
+    "Cap distinct-number lookups per source; generic 'if registered' responses");
+  missing(/passkey|authenticator|webauthn|hardware\s+key/,
+    "high", "no passkey/authenticator 2FA mentioned",
+    "Passkeys/WebAuthn first, authenticator app second, SMS last");
+  missing(/carrier\s+(?:pin|freeze)|port\s+freeze|sim\s+(?:lock|pin|swap\s+protection)/,
+    "medium", "no carrier PIN/port-freeze mentioned",
+    "Telco account PIN + SIM-change/port freeze on every number");
+  missing(/data\s+broker\s+opt.out|broker\s+removal|opt.out\s+of\s+(?:people.search|directories)|privacy\s+settings\s+review/,
+    "medium", "no data-broker opt-out / privacy-settings review mentioned",
+    "Opt out of people-search/data-broker listings; review app discoverability");
+  missing(/strip\w*\s+(?:exif|metadata|gps)|metadata\s+(?:stripped|removed)|re.encode\w*\s+(?:uploads|images|photos)/,
+    "high", "no EXIF/metadata stripping on photo uploads mentioned",
+    "Strip EXIF GPS + re-encode/resize every upload server-side");
+  missing(/background\s+(?:check|review)|blur\w*\s+(?:plates|signs|faces|house\s+numbers)|delay\w*\s+posting|post\w*\s+after\s+leaving/,
+    "medium", "no photo-background review / delayed posting mentioned (landmarks locate you without EXIF)",
+    "Check backgrounds for signs/plates/landmarks, blur them, post after leaving");
+  missing(/discoverab\w+\s+(?:off|by\s+number\s+off)|find\s+me\s+by\s+(?:phone|number)\s+off|sync\s+contacts\s+off/,
+    "medium", "no discoverability-by-number / contact-sync control mentioned",
+    "Turn off 'find me by phone number' and contact sync where not needed");
+  const score = Math.min(100, findings.reduce((sum, f) =>
+    sum + (f.severity === "critical" ? 30 : f.severity === "high" ? 18 : 8), 0));
+  return { ok: !findings.some((f) => f.severity !== "medium"), score, findings };
+}
+const OSINT_LEAK = [
+  [/\b(?:imsi|imei|iccid)\b\s*[:=]\s*\d{10,}/i, "IMSI/IMEI/SIM identifier in response"],
+  [/\b(?:lat(?:itude)?|lng|lon(?:gitude)?)\b\s*[:=]\s*-?\d{1,3}\.\d{4,}[^.\n]{0,120}(?:\+?\d[\d\s().-]{7,}\d|phone|mobile)/i,
+    "precise location with phone data in response"],
+  [/\b(?:phone|mobile|msisdn)\b[^.\n]{0,80}\b(?:carrier|network\s+operator|cell\s?tower|last\s+(?:seen|location)|home\s+address)\b/i,
+    "phone profile (carrier/location/address) in response"],
+  [/\b(?:sim\s+serial|sim\s+swap|porting\s+history|hlr\s+(?:status|lookup))\b[^.\n]{0,80}\b(?:active|ported|roaming|carrier|network)\b/i,
+    "SIM/HLR profile in response"],
+  [/\b(?:photo|image)\s+(?:geolocation|location)\b[^.\n]{0,120}(?:lat(?:itude)?\s*[:=]\s*-?\d|confidence\s*[:=]|address\s*[:=])/i,
+    "photo geolocation result in response"],
+  [/\bexif\b[^.\n]{0,100}\bgps\b[^.\n]{0,60}-?\d{1,3}\.\d{4,}/i,
+    "EXIF GPS coordinates in response"],
+] as [RegExp, string][];
+export class OsintPrivacyGuard {
+  private options: OsintPrivacyOptions;
+  private alert: Alert;
+  private counts = { allowed: 0, denied: 0, responseBlocked: 0, enumerationBlocked: 0 };
+  private seen = new Map<string, { hashes: Set<string>; resetAt: number }>();
+  constructor(options: OsintPrivacyOptions = {},
+    alert: Alert = (m) => console.warn("[osint]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts }; }
+  private allowedPath(path: string, prefixes?: string[]): boolean {
+    return (prefixes ?? []).some((prefix) =>
+      path.startsWith(normalizePath(prefix)));
+  }
+  decide(input: { ip?: string; path?: string; query?: string;
+      bodyText?: string; headers?: Record<string, any> }):
+    { allow: boolean; status?: number; score: number; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowPaths)) {
+      this.counts.allowed++;
+      return { allow: true, score: 0, reasons: [] };
+    }
+    const text = [input.query ?? "", input.bodyText ?? ""].join("\n");
+    const attack = inspectOsintPayload(text);
+    const reasons = [...attack.reasons];
+    let score = attack.score;
+    const ua = String(input.headers?.["user-agent"] ?? "").toLowerCase();
+    if (/\b(?:phoneinfoga|holehe|sherlock|maigret|spiderfoot|maltego|recon-ng|theharvester|whatsmyname)\b/.test(ua)) {
+      score = Math.max(score, 90);
+      reasons.push("OSINT tool user-agent");
+    }
+    // Enumeration cap: many DISTINCT numbers probed from one source in an
+    // hour is the account-existence oracle, whatever the payload says.
+    // Numbers are stored only as short hashes.
+    const ip = input.ip ?? "?";
+    const hashes = extractPhoneHashes(text);
+    if (hashes.length) {
+      const now = Date.now();
+      let entry = this.seen.get(ip);
+      if (!entry || entry.resetAt <= now) {
+        entry = { hashes: new Set<string>(), resetAt: now + 3_600_000 };
+        this.seen.set(ip, entry);
+      }
+      for (const hash of hashes) entry.hashes.add(hash);
+      if (this.seen.size > 10_000) this.seen.clear();
+      const cap = this.options.maxDistinctNumbersPerHour ?? 20;
+      if (entry.hashes.size > cap) {
+        this.counts.enumerationBlocked++;
+        score = Math.max(score, 90);
+        reasons.push(`phone-number enumeration (${entry.hashes.size} distinct numbers/hour)`);
+      }
+    }
+    const blockScore = this.options.blockScore ?? 55;
+    if (score < blockScore) {
+      this.counts.allowed++;
+      return { allow: true, score, reasons };
+    }
+    this.counts.denied++;
+    this.alert(`OSINT PRIVACY GUARD blocked ${path} from ${ip} ` +
+      `(score ${score}): ${reasons.join("; ")}`);
+    return { allow: this.options.mode === "monitor", status: 403, score, reasons };
+  }
+  decideResponse(input: { path?: string; bodyText: string }):
+    { block: boolean; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowResponsePaths)) {
+      return { block: false, reasons: [] };
+    }
+    const reasons = OSINT_LEAK.filter(([pattern]) => pattern.test(input.bodyText))
+      .map(([, reason]) => reason);
+    const distinct = extractPhoneHashes(input.bodyText).length;
+    const cap = this.options.maxPhonesPerResponse ?? 10;
+    if (distinct > cap) {
+      reasons.push(`bulk phone numbers in response (${distinct} distinct)`);
+    }
+    if (!reasons.length) return { block: false, reasons };
+    this.counts.responseBlocked++;
+    const hash = createHash("sha256").update(input.bodyText).digest("hex").slice(0, 12);
+    this.alert(`OSINT PRIVACY GUARD response ${this.options.mode === "monitor" ? "(monitor) would block" : "blocked"} ` +
+      `${path}: ${reasons.join("; ")} (body sha256:${hash})`);
+    return { block: this.options.mode !== "monitor", reasons };
+  }
+}
+
+
 export const HARDENING_ROADMAP = [
   "CDN/host volumetric DDoS absorption in front of this proxy (no single server absorbs a flood).",
   "Passkeys/WebAuthn + mTLS client certificates for admin (stronger than TOTP + VPN address).",
@@ -3957,6 +4225,7 @@ export const HARDENING_ROADMAP = [
   "Egress firewall on the app server: deny outbound connections except named services, so a reverse shell has nowhere to connect.",
   "SQL injection defence: parameterised queries everywhere, least-privilege DB account, database never internet-facing, generic DB errors, backups + audit logging.",
   "Exploit-exposure management: patch criticals in days, EDR everywhere, disable SMBv1, RDP/database/management ports never internet-facing, retire end-of-life software.",
+  "Phone privacy: discoverability-by-number off, carrier PIN + port/SIM freeze, passkeys over SMS 2FA, data-broker opt-outs, masked numbers, rate-limited generic lookup responses.",
 ];
 
 
@@ -4773,7 +5042,7 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
     "gpsDevice", "offline", "blockFile", "logFile", "firewall", "captcha",
     "allowWebSockets", "maxUploadBytes", "honeytokens", "allowedMethods", "aaa", "imageGuard",
     "vpn", "dropbox", "aiDefence", "killSwitch", "legacyGuard", "ddosGuard",
-    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard"]);
+    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard"]);
   for (const key of Object.keys(config ?? {})) {
     if (!known.has(key) && !key.startsWith("_")) warnings.push("unknown config key: " + key);
   }
@@ -4919,6 +5188,23 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
       !(config.sqlGuard.blockScore >= 10 && config.sqlGuard.blockScore <= 100)) {
     errors.push("sqlGuard.blockScore must be between 10 and 100");
   }
+  if (config?.osintPrivacyGuard?.mode === "off") {
+    errors.push("osintPrivacyGuard cannot be switched off — use monitor mode to watch first");
+  }
+  if (config?.osintPrivacyGuard?.mode === "monitor") {
+    warnings.push("osintPrivacyGuard is in monitor mode — OSINT/phone-tracking hits are logged, not blocked");
+  }
+  if (config?.osintPrivacyGuard?.blockScore !== undefined &&
+      !(config.osintPrivacyGuard.blockScore >= 10 && config.osintPrivacyGuard.blockScore <= 100)) {
+    errors.push("osintPrivacyGuard.blockScore must be between 10 and 100");
+  }
+  for (const [field, max] of [["maxDistinctNumbersPerHour", 1000],
+      ["maxPhonesPerResponse", 1000]] as const) {
+    const value = config?.osintPrivacyGuard?.[field];
+    if (value !== undefined && !(value >= 1 && value <= max)) {
+      errors.push(`osintPrivacyGuard.${field} must be between 1 and ${max}`);
+    }
+  }
   for (const token of config?.honeytokens ?? []) {
     if (String(token).length < 12) errors.push("honeytokens must be at least 12 characters");
   }
@@ -4993,6 +5279,7 @@ export function startBot(config: any) {
   const exploitGuard = new ExploitGuard(config.exploitGuard ?? {}, (m) => d.cmd.record(m));
   const twoFactorGuard = new TwoFactorGuard(config.twoFactor ?? {}, (m) => d.cmd.record(m));
   const sqlGuard = new SqlGuard(config.sqlGuard ?? {}, (m) => d.cmd.record(m));
+  const osintPrivacyGuard = new OsintPrivacyGuard(config.osintPrivacyGuard ?? {}, (m) => d.cmd.record(m));
   const handle = (req: any, res: any) => {
     req.ip = String(req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
     const l1 = firewall.layer1({ ip: req.ip, method: req.method, url: req.url,
@@ -5072,6 +5359,13 @@ export function startBot(config: any) {
       d.cmd.shield.agent.addScore(req.ip, 70, sqlEarly.reasons.join("; "));
       res.statusCode = sqlEarly.status ?? 403;
       return res.end("Blocked by SQL guard");
+    }
+    const osintEarly = osintPrivacyGuard.decide({ ip: req.ip, path: earlyPath,
+      query: String(req.url || "").split("?")[1] ?? "", headers: req.headers });
+    if (!osintEarly.allow) {
+      d.cmd.shield.agent.addScore(req.ip, 60, osintEarly.reasons.join("; "));
+      res.statusCode = osintEarly.status ?? 403;
+      return res.end("Blocked by OSINT privacy guard");
     }
     const twoFactor = twoFactorGuard.decide({ ip: req.ip, path: earlyPath,
       headers: req.headers });
@@ -5312,6 +5606,15 @@ export function startBot(config: any) {
           res.statusCode = sqlBody.status ?? 403;
           return res.end("Blocked by SQL guard");
         }
+        const osintBody = osintPrivacyGuard.decide({ ip: req.ip, path,
+          query: rawUrl.split("?")[1] ?? "", headers: req.headers,
+          bodyText: inspectionBody.toString("utf8") });
+        if (!osintBody.allow) {
+          d.cmd.shield.agent.addScore(req.ip, Math.min(osintBody.score, 80),
+            osintBody.reasons.join("; ") || "OSINT privacy guard");
+          res.statusCode = osintBody.status ?? 403;
+          return res.end("Blocked by OSINT privacy guard");
+        }
         if (!ai.allow) {
           if (ai.retryAfterSeconds) res.setHeader("Retry-After", String(ai.retryAfterSeconds));
           d.cmd.shield.agent.addScore(req.ip, Math.min(ai.score, 60),
@@ -5500,7 +5803,11 @@ export function startBot(config: any) {
               ? sqlGuard.decideResponse({ path,
                   bodyText: decodedHeld.body.toString("utf8") })
               : { block: false, reasons: [] as string[] };
-            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block) {
+            const osintVerdict = decodedHeld.ok && decodedHeld.body
+              ? osintPrivacyGuard.decideResponse({ path,
+                  bodyText: decodedHeld.body.toString("utf8") })
+              : { block: false, reasons: [] as string[] };
+            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block) {
               r.destroy();
               if (!res.headersSent) {
                 res.writeHead(502, { "content-type": "text/plain",
@@ -5536,7 +5843,9 @@ export function startBot(config: any) {
             bodyText: decodedHeld.body.toString("utf8") });
           const sqlVerdict = sqlGuard.decideResponse({ path,
             bodyText: decodedHeld.body.toString("utf8") });
-          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block) {
+          const osintVerdict = osintPrivacyGuard.decideResponse({ path,
+            bodyText: decodedHeld.body.toString("utf8") });
+          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block) {
             res.writeHead(502, { "content-type": "text/plain",
               "cache-control": "no-store" });
             res.end("Bad gateway");
@@ -5577,7 +5886,9 @@ export function startBot(config: any) {
       host: req.headers.host, headers: req.headers, rawHeaders: req.rawHeaders });
     if (!l1.allow) return reject(l1.status ?? 403, "Forbidden");
     const wsPath = normalizePath(String(req.url || "/").split("?")[0]);
-    if (!sqlGuard.decide({ ip, path: wsPath,
+    if (!osintPrivacyGuard.decide({ ip, path: wsPath,
+          query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
+        !sqlGuard.decide({ ip, path: wsPath,
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
         !exploitGuard.decide({ ip, path: wsPath,
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
@@ -5625,7 +5936,7 @@ export function startBot(config: any) {
   });
   server.listen(config.port, () => console.log("Defence bot listening on port " + config.port));
   return { server, saveBlocks, firewall, aaaGuard, vpnGuard, dropboxGuard, aiGuard,
-    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard,
+    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard,
     imageGuard: firewall.imageGuard, ...d };
 }
 
@@ -5741,6 +6052,28 @@ if (process.argv[1]?.endsWith("defence-bot.ts")) {
         if (!result.ok) process.exitCode = 1;
       } catch (e: any) {
         console.log(`Could not audit SQL hardening (${e.message})`);
+        process.exitCode = 2;
+      }
+    }
+  } else if (process.argv.includes("--audit-phone-privacy")) {
+    // Audit phone-privacy settings of YOUR OWN site/accounts (text/JSON
+    // file, never real phone numbers or credentials).
+    const file = process.argv[process.argv.indexOf("--audit-phone-privacy") + 1];
+    if (!file) {
+      console.log("Usage: defence-bot.ts --audit-phone-privacy <settings.txt|json>");
+      process.exitCode = 2;
+    } else {
+      try {
+        const result = auditPhonePrivacy(readFileSync(file, "utf8"));
+        console.log(`Phone-privacy risk score ${result.score}/100`);
+        for (const finding of result.findings) {
+          console.log(`${finding.severity.toUpperCase()} ${finding.reason} — ${finding.fix}`);
+        }
+        console.log(result.ok ? "No critical/high phone-privacy exposure found"
+          : "Phone-privacy exposure found — fix the items above, then re-audit");
+        if (!result.ok) process.exitCode = 1;
+      } catch (e: any) {
+        console.log(`Could not audit phone privacy (${e.message})`);
         process.exitCode = 2;
       }
     }
