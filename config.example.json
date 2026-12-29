@@ -348,5 +348,13 @@
     "allowResponsePaths": [],
     "maxDistinctSeedsPerHour": 20,
     "maxIdentitiesPerResponse": 10
+  },
+  "antiMalwareGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "maxDistinctExecutablesPerHour": 20,
+    "maxPayloadsPerResponse": 20
   }
 }

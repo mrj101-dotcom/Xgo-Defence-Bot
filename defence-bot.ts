@@ -1665,7 +1665,7 @@ function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret
 
 // ===== built-in setup files =====
 const VPN_SCRIPT = "#!/usr/bin/env bash\n# Xgo hardened WireGuard VPN: admin-only split tunnel. Ubuntu/Debian.\n# Usage: sudo bash vpn-setup.sh your.server.address\n# Military-grade STYLE (zero-trust/fail-closed), not a certification.\nset -euo pipefail\n[ $# -eq 1 ] || { echo \"Usage: sudo bash vpn-setup.sh your.server.address\"; exit 1; }\n[ \"$(id -u)\" -eq 0 ] || { echo \"Run with sudo\"; exit 1; }\n[ ! -e /etc/wireguard/wg0.conf ] || { echo \"wg0.conf already exists; not overwriting\"; exit 1; }\ncase \"$1\" in *[!A-Za-z0-9.-]*|\"\") echo \"Endpoint must be a plain hostname or IP\"; exit 1;; esac\napt-get update && apt-get install -y wireguard qrencode iptables\numask 077\nserver_key=$(wg genkey); client_key=$(wg genkey); shared=$(wg genpsk)\n# No IP forwarding/NAT: VPN peers can reach ONLY this server, nothing else.\ncat > /etc/wireguard/wg0.conf <<CONF\n[Interface]\nAddress = 10.8.0.1/24\nListenPort = 51820\nPrivateKey = $server_key\nSaveConfig = false\nPostUp = iptables -I INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -I INPUT -i wg0 -j DROP; iptables -I FORWARD -i wg0 -j DROP\nPostDown = iptables -D INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -D INPUT -i wg0 -j DROP; iptables -D FORWARD -i wg0 -j DROP\n\n[Peer]\n# staff1 \u2014 rename, set an expiry in config.json vpn.peers, revoke by deleting this block + wg syncconf\nPublicKey = $(echo \"$client_key\" | wg pubkey)\nPresharedKey = $shared\nAllowedIPs = 10.8.0.2/32\nCONF\ncat > staff1.conf <<CONF\n[Interface]\nAddress = 10.8.0.2/32\nPrivateKey = $client_key\nMTU = 1280\n\n[Peer]\nPublicKey = $(echo \"$server_key\" | wg pubkey)\nPresharedKey = $shared\nEndpoint = $1:51820\nAllowedIPs = 10.8.0.1/32\nPersistentKeepalive = 25\nCONF\nchmod 600 /etc/wireguard/wg0.conf staff1.conf\nsysctl -w net.ipv4.ip_forward=0 >/dev/null\nsystemctl enable --now wg-quick@wg0\ncommand -v ufw >/dev/null && ufw allow 51820/udp\nqrencode -t ansiutf8 < staff1.conf\necho \"Done. staff1.conf is SECRET: move it to the device, then delete it here.\"\necho \"Admin paths: set vpn.networks=[\\\"10.8.0.0/24\\\"] + named vpn.peers in config.json.\"\necho \"Rotate keys yearly; revoke a lost device immediately (delete its [Peer] block).\"\n";
-const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60, \"emailCodes\": { \"enabled\": false, \"expiryMinutes\": 10, \"maxAttempts\": 5, \"resendCooldownSeconds\": 60, \"maxSendsPerHour\": 5, \"allowUserMethod\": false } },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 },\n  \"censysGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxServicesPerResponse\": 20 },\n  \"malwareGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"staticGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"scamGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"protectedBrands\": [] },\n  \"videoToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxCapturesPerResponse\": 20 },\n  \"whatsappGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"defenceToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxFindingsPerResponse\": 20 },\n  \"blackTraceGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctIdentitiesPerHour\": 20, \"maxIdentitiesPerResponse\": 10 },\n  \"agentSwarmGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"windowMinutes\": 5, \"maxSourcesPerPayload\": 5, \"maxIpsPerFingerprint\": 5, \"maxSourcesPerPathPerMinute\": 8, \"maxEndpointsPerSwarm\": 10, \"maxBurstPerMinute\": 25, \"maxSourcesPerCategory\": 6 },\n  \"userAccessGuard\": { \"mode\": \"enforce\", \"protectedPaths\": [\"/account\", \"/settings\", \"/profile\", \"/billing\"], \"freshMinutes\": 10, \"allowEmailMethod\": false },\n  \"mobileCompromiseGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctDevicesPerHour\": 20, \"maxIndicatorsPerResponse\": 20, \"requirePhoneBiometricPasskey\": false, \"protectedPaths\": [\"/account\", \"/settings\", \"/profile\", \"/billing\"], \"freshMinutes\": 10 },\n  \"deepHlrGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxNumbersPerResponse\": 10 },\n  \"anonEyeGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctIpsPerHour\": 50, \"maxIpsPerResponse\": 20 },\n  \"flipperGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctBssidsPerHour\": 50, \"maxNetworksPerResponse\": 20 },\n  \"firewallSettingsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"freshMinutes\": 10 },\n  \"artexGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxFindingsPerResponse\": 20 },\n  \"militaryGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"criticalPaths\": [], \"compartments\": [], \"freshMinutes\": 10, \"breakGlassMinutes\": 15, \"maxClassifiedPerResponse\": 20 },\n  \"eagleOsintGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctSeedsPerHour\": 20, \"maxIdentitiesPerResponse\": 10 }\n}\n";
+const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60, \"emailCodes\": { \"enabled\": false, \"expiryMinutes\": 10, \"maxAttempts\": 5, \"resendCooldownSeconds\": 60, \"maxSendsPerHour\": 5, \"allowUserMethod\": false } },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 },\n  \"censysGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxServicesPerResponse\": 20 },\n  \"malwareGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"staticGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"scamGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"protectedBrands\": [] },\n  \"videoToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxCapturesPerResponse\": 20 },\n  \"whatsappGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"defenceToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxFindingsPerResponse\": 20 },\n  \"blackTraceGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctIdentitiesPerHour\": 20, \"maxIdentitiesPerResponse\": 10 },\n  \"agentSwarmGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"windowMinutes\": 5, \"maxSourcesPerPayload\": 5, \"maxIpsPerFingerprint\": 5, \"maxSourcesPerPathPerMinute\": 8, \"maxEndpointsPerSwarm\": 10, \"maxBurstPerMinute\": 25, \"maxSourcesPerCategory\": 6 },\n  \"userAccessGuard\": { \"mode\": \"enforce\", \"protectedPaths\": [\"/account\", \"/settings\", \"/profile\", \"/billing\"], \"freshMinutes\": 10, \"allowEmailMethod\": false },\n  \"mobileCompromiseGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctDevicesPerHour\": 20, \"maxIndicatorsPerResponse\": 20, \"requirePhoneBiometricPasskey\": false, \"protectedPaths\": [\"/account\", \"/settings\", \"/profile\", \"/billing\"], \"freshMinutes\": 10 },\n  \"deepHlrGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxNumbersPerResponse\": 10 },\n  \"anonEyeGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctIpsPerHour\": 50, \"maxIpsPerResponse\": 20 },\n  \"flipperGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctBssidsPerHour\": 50, \"maxNetworksPerResponse\": 20 },\n  \"firewallSettingsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"freshMinutes\": 10 },\n  \"artexGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxFindingsPerResponse\": 20 },\n  \"militaryGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"criticalPaths\": [], \"compartments\": [], \"freshMinutes\": 10, \"breakGlassMinutes\": 15, \"maxClassifiedPerResponse\": 20 },\n  \"eagleOsintGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctSeedsPerHour\": 20, \"maxIdentitiesPerResponse\": 10 },\n  \"antiMalwareGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctExecutablesPerHour\": 20, \"maxPayloadsPerResponse\": 20 }\n}\n";
 
 // Upgrade: blocked IPs are saved to disk, so a restart no longer frees attackers.
 function keepBlocks(shield: any, file: string) {
@@ -8352,6 +8352,219 @@ export class EagleOsintGuard {
   }
 }
 
+// ===== Anti-Malware Guard (anti-malware program layer) =====
+// The anti-malware *program* layer for your OWN site/app: like
+// antivirus standing at the door, it quarantines (blocks) malware
+// being delivered, hosted, uploaded or downloaded through your
+// site — droppers/loaders, ransomware, stealers/keyloggers, RATs/
+// backdoors, fake-antivirus/scareware alerts, malicious macros,
+// drive-by downloads, fake software updates, AV/EDR disabling and
+// evasion (crypters/packers/FUD), persistence planting and C2
+// beacon setup — plus executable-file signatures (MZ/ELF headers)
+// and download-cradle commands in request bodies, a per-source cap
+// on distinct executable filenames probed per hour (hashes only),
+// and malware-payload / ransom-note / fake-AV / C2-config exports
+// in responses (hash-only logging). It never runs, installs,
+// improves or distributes any malware and never scans anyone
+// else's device. Removing malware, running your own antivirus
+// scan and quarantining a suspicious file are defence and pass.
+// Honest limit: pattern/signature defence-in-depth at the proxy —
+// it is NOT a replacement for endpoint antivirus/EDR on devices,
+// automatic updates, least-privilege accounts and immutable
+// backups; a clean result here is not proof a file is safe.
+// Military-grade *style* only — not a certification.
+export type AntiMalwareOptions = {
+  mode?: "enforce" | "monitor"; blockScore?: number;
+  allowPaths?: string[]; allowResponsePaths?: string[];
+  maxDistinctExecutablesPerHour?: number; maxPayloadsPerResponse?: number;
+};
+export function inspectAntiMalwarePayload(text: string):
+  { score: number; reasons: string[] } {
+  let body = String(text || "").slice(0, 262_144).toLowerCase();
+  for (let i = 0; i < 2; i++) {
+    try { const d = decodeURIComponent(body.replace(/\+/g, " ")); if (d === body) break; body = d; }
+    catch { body = body.replace(/\+/g, " "); break; }
+  }
+  const reasons: string[] = []; let score = 0;
+  const hit = (pattern: RegExp, points: number, reason: string) => {
+    if (pattern.test(body)) { score += points; reasons.push(reason); }
+  };
+  hit(/\b(?:upload|host|distribute|deliver|spread|send|share|sell|deploy|install)\b[^.\n]{0,70}\b(?:malware|virus|trojan|ransomware|stealer|keylogger|rat|backdoor|rootkit|worm|spyware|dropper|loader|payload|infostealer|cryptominer)\b[^.\n]{0,60}\b(?:victim|target|users?|customers?|download|site|app|email|attachment|link)?\b/,
+    95, "malware delivery/hosting/distribution");
+  hit(/\b(?:disable|turn\s+off|kill|bypass|evade|blind|uninstall|remove)\b[^.\n]{0,60}\b(?:antivirus|anti[- ]?malware|windows\s+defender|defender|edr|endpoint\s+protection|real[- ]?time\s+protection)\b[^.\n]{0,60}\b(?:run|execute|install|payload|malware|undetected|silently|victim)?\b/,
+    95, "antivirus/EDR disabling or evasion");
+  hit(/\b(?:crypter|packer|obfuscat\w*|fud|fully\s+undetectable|undetectable)\b[^.\n]{0,70}\b(?:malware|virus|trojan|payload|rat|stealer|antivirus|defender|scan|detection)\b/,
+    90, "crypter/packer/FUD anti-detection");
+  hit(/\b(?:ransomware|encrypt\w*\s+(?:all\s+)?(?:files|documents|shares|backups)|ransom\s+note|pay\s+(?:the\s+)?ransom|decryptor\s+for\s+(?:payment|bitcoin|crypto)|delete\s+(?:shadow\s+copies|vss|backups)|vssadmin\s+delete)\b/,
+    95, "ransomware behaviour / ransom demand");
+  hit(/\b(?:stealer|keylogger|infostealer|credential\s+(?:stealer|theft|dumping)|browser\s+(?:password|cookie)\s+(?:stealer|theft)|lsass\s+dump|mimikatz)\b[^.\n]{0,60}\b(?:victim|target|logs?|panel|download|buy|sell|install|deploy)?\b/,
+    90, "stealer/keylogger credential theft");
+  hit(/\b(?:rat|remote\s+access\s+(?:trojan|tool)|backdoor|rootkit|botnet|command\s+and\s+control|c2)\b[^.\n]{0,70}\b(?:victim|target|beacon|server|panel|install|deploy|control|infect\w*)\b/,
+    90, "RAT/backdoor/botnet/C2 control");
+  hit(/\b(?:your\s+(?:computer|device|pc)\s+is\s+infected|virus\s+(?:detected|alert)|fake\s+(?:antivirus|virus\s+alert|security\s+alert)|scareware|call\s+(?:now|support|this\s+number)\b[^.\n]{0,50}\b(?:virus|infected|malware|remove))\b/,
+    90, "fake-antivirus / scareware alert");
+  hit(/\b(?:enable\s+(?:macros|content|editing)|macro\s+(?:malware|payload|virus)|malicious\s+(?:macro|document|attachment)|invoice\s+(?:docm|xlsm)\b[^.\n]{0,50}\b(?:macro|download|payload))\b/,
+    85, "malicious macro document");
+  hit(/\b(?:drive[- ]?by\s+download|silent\s+(?:install|download)|fake\s+(?:software\s+)?update|your\s+(?:flash|browser|software)\s+(?:is\s+out\s+of\s+date|needs\s+updating)\b[^.\n]{0,60}\b(?:download|install|update))\b/,
+    90, "drive-by download / fake software update");
+  hit(/\b(?:persistence|persist)\b[^.\n]{0,60}\b(?:registry\s+run|run\s+key|scheduled\s+task|startup\s+folder|service\s+install|wmi\s+subscription|crontab|systemd\s+unit)\b|\b(?:reg\s+add|reg\.exe\s+add)\b[^.\n]{0,80}\\run\b/,
+    85, "malware persistence planting");
+  hit(/\b(?:backdoor\w*|trojan\w*|poison\w*)\b[^.\n]{0,60}\b(?:package|dependency|library|update|release|installer|download)\b|\b(?:supply[- ]?chain\s+attack|typosquat\w*\s+package)\b/,
+    90, "supply-chain / backdoored package");
+  hit(/\b(?:powershell\b[^.\n]{0,60}\b(?:-enc|-encodedcommand|downloadstring|invoke-expression|iex\b)|certutil\b[^.\n]{0,50}-urlcache|bitsadmin\b[^.\n]{0,50}\/transfer|mshta\b[^.\n]{0,50}https?:|regsvr32\b[^.\n]{0,50}\/i:https?:|(?:curl|wget)\b[^.\n]{0,80}\|\s*(?:sh|bash)\b)/,
+    95, "download-cradle command (dropper chain)");
+  // Removing malware / scanning your OWN device / quarantine help passes.
+  if (/\b(?:how\s+(?:do|to|can)|remove\s+(?:malware|a\s+virus)|antivirus\s+scan|scan\s+(?:my|our|your\s+own)|quarantine\s+(?:a\s+)?(?:suspicious|file)|protect\w*|prevent\w*|defend\w*|defen[cs]e|stop\s+malware|block\s+malware|my\s+own\s+(?:computer|device|pc))\b/.test(body) &&
+      !/\b(?:victim|distribute|undetectable|crypter|ransom|stealer\s+logs?|fake\s+antivirus|your\s+(?:computer|device|pc)\s+is\s+infected|virus\s+alert|call\s+now|disable\s+(?:antivirus|defender|edr))\b/.test(body))
+    score = Math.min(score, 40);
+  return { score: Math.min(score, 100), reasons };
+}
+export function auditAntiMalwareDefence(input: any):
+  { ok: boolean; score: number;
+    findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] } {
+  const text = (typeof input === "string" ? input : JSON.stringify(input ?? {}))
+    .toLowerCase().slice(0, 262_144);
+  const findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] = [];
+  const exposed = (pattern: RegExp, severity: "critical" | "high" | "medium", reason: string, fix: string) => {
+    if (pattern.test(text)) findings.push({ severity, reason, fix });
+  };
+  exposed(/(?:antivirus|anti[- ]?malware|defender|edr|real[- ]?time\s+protection)\s+(?:off|disabled|removed|uninstalled|expired)|no\s+(?:antivirus|anti[- ]?malware|edr|endpoint\s+protection)/,
+    "critical", "antivirus/EDR off, expired or missing",
+    "Real-time anti-malware + EDR on every device, tamper protection on, alerts monitored");
+  exposed(/macros?\s+(?:enabled|allowed|on)\b|enable\s+(?:macros|content)\s+(?:for|on)\s+(?:all|every|documents?|attachments?)/,
+    "critical", "Office macros enabled (top malware delivery route)",
+    "Block macros from the internet by policy; signed macros only, never enable-content prompts");
+  exposed(/(?:os|windows|macos|software|apps?)\s+(?:out\s+of\s+date|outdated|unpatched|end\s+of\s+life)|updates?\s+(?:off|disabled|manual|never)|patching\s+(?:off|disabled|none)/,
+    "high", "outdated/unpatched OS or software (known holes stay open)",
+    "Automatic updates on, patch criticals in days, retire end-of-life software");
+  exposed(/admin(?:istrator)?\s+(?:account\s+)?(?:daily|every\s+day|for\s+everything|always)|daily\s+use\s+(?:as\s+)?admin|local\s+admin\s+for\s+(?:all|everyone|users?)/,
+    "high", "daily work done as administrator (malware inherits full rights)",
+    "Standard accounts daily; separate admin account, just-in-time elevation only");
+  exposed(/no\s+backups?|backups?\s+(?:off\b|disabled|none|untested|never\s+tested|on\s+the\s+same\s+(?:disk|drive|server))/,
+    "high", "no/untested/same-disk backups (ransomware wins)",
+    "Immutable/offline backups, restore drills, backups unreachable from daily accounts");
+  exposed(/download\w*\s+(?:software|apps?|files?)\s+from\s+(?:anywhere|any\s+site|unknown|random)|sideload\w*\s+(?:allowed|enabled|on)|unknown\s+sources\s+(?:allowed|enabled|on)/,
+    "high", "software downloaded/sideloaded from anywhere",
+    "Official stores/vendors only, download scanning + quarantine, app allowlisting where possible");
+  exposed(/usb\s+(?:autorun|autoplay)\s+(?:on|enabled)|autorun\s+(?:on|enabled)|unknown\s+usb\s+(?:drives?\s+)?(?:used|plugged|allowed)/,
+    "medium", "USB autorun on / unknown USB drives used",
+    "Autorun/autoplay off, unknown USB treated as hostile, device control on work machines");
+  exposed(/quarantine\s+(?:off|disabled|emptied\s+automatically|auto[- ]?deleted)|restore\s+(?:quarantined|from\s+quarantine)\s+(?:without|no)\s+(?:check|scan|review)/,
+    "medium", "quarantine disabled or restored without review",
+    "Quarantine on, review before restore, hash-check suspicious files, never just re-run them");
+  const missing = (present: RegExp, severity: "high" | "medium", reason: string, fix: string) => {
+    if (!present.test(text)) findings.push({ severity, reason, fix });
+  };
+  missing(/real[- ]?time\s+(?:protection|anti[- ]?malware|antivirus)|antivirus\s+(?:on|enabled|active)/, "high",
+    "no real-time anti-malware mentioned", "Real-time anti-malware on every device, tamper protection on");
+  missing(/\bedr\b|endpoint\s+(?:detection|protection)/, "high",
+    "no EDR mentioned", "EDR with behaviour detection + monitored alerts, not signatures alone");
+  missing(/automatic\s+updates?|auto[- ]?updates?\s+(?:on|enabled)/, "high",
+    "no automatic updates mentioned", "Automatic OS/app updates on; patch criticals in days");
+  missing(/immutable\s+backups?|offline\s+backups?|restore\s+drills?/, "high",
+    "no immutable/offline backups mentioned", "Immutable/offline backups + restore drills (ransomware recovery)");
+  missing(/least[- ]?privilege|standard\s+accounts?|separate\s+admin/, "medium",
+    "no least-privilege accounts mentioned", "Standard daily accounts; separate admin, just-in-time elevation");
+  missing(/block\s+macros?|macros?\s+(?:blocked|disabled\s+from\s+the\s+internet)/, "medium",
+    "no macro blocking mentioned", "Block internet macros by policy; signed macros only");
+  missing(/download\s+(?:scanning|scan)|quarantine\s+(?:on|enabled)|scan\s+(?:downloads?|attachments?|uploads?)/, "medium",
+    "no download/attachment scanning + quarantine mentioned",
+    "Scan downloads, attachments and uploads; quarantine suspicious files before use");
+  missing(/app\s+allowlisting|application\s+allowlisting|allowlist\w*\s+(?:apps?|software)/, "medium",
+    "no app allowlisting mentioned", "App allowlisting on servers/kiosks; official stores only elsewhere");
+  missing(/phishing\s+(?:training|awareness)|security\s+(?:training|awareness)/, "medium",
+    "no phishing/security training mentioned", "Regular phishing training — people are the first anti-malware layer");
+  const score = Math.min(100, findings.reduce((s, f) =>
+    s + (f.severity === "critical" ? 30 : f.severity === "high" ? 18 : 8), 0));
+  return { ok: !findings.some((f) => f.severity !== "medium"), score, findings };
+}
+export class AntiMalwareGuard {
+  private options: AntiMalwareOptions; private alert: Alert;
+  private counts = { allowed: 0, denied: 0, responseBlocked: 0, quarantined: 0 };
+  private executables = new Map<string, Map<string, number>>();
+  constructor(options: AntiMalwareOptions = {},
+    alert: Alert = (m) => console.warn("[anti-malware]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts }; }
+  private allowedPath(path: string, prefixes?: string[]): boolean {
+    return (prefixes ?? []).some((prefix) => path.startsWith(normalizePath(prefix)));
+  }
+  decide(input: { ip?: string; path?: string; query?: string;
+      bodyText?: string; headers?: Record<string, any>; now?: number }):
+    { allow: boolean; status?: number; score: number; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowPaths)) {
+      this.counts.allowed++;
+      return { allow: true, score: 0, reasons: [] };
+    }
+    const ua = String(input.headers?.["user-agent"] ?? "");
+    const text = [input.query ?? "", input.bodyText ?? "", ua].join("\n");
+    const attack = inspectAntiMalwarePayload(text);
+    const reasons = [...attack.reasons]; let score = attack.score;
+    // Quarantine: actual executable signatures / download cradles in
+    // the body are stopped at the door, whatever the surrounding text.
+    const raw = input.bodyText ?? "";
+    if ((raw.includes("MZ") && /this program cannot be run in dos mode/i.test(raw)) ||
+        raw.includes("\u007fELF") || /\xfe\xed\xfa[\xce\xcf]/.test(raw)) {
+      score = Math.max(score, 95); reasons.push("executable file signature quarantined (MZ/ELF/Mach-O)");
+      this.counts.quarantined++;
+    }
+    // Distinct executable filenames probed/uploaded per source/hour
+    // (hashes only) — fanning many .exe/.dll/.ps1 names through an
+    // upload/download context is malware staging, not browsing.
+    const now = input.now ?? Date.now();
+    if (/\b(?:upload|download|install|payload|malware|exe|executable|attachment)\b/i.test(text)) {
+      const found = new Set<string>();
+      for (const m of text.toLowerCase().matchAll(
+          /[a-z0-9._-]+\.(?:exe|dll|scr|bat|cmd|ps1|vbs|hta|jar|msi|com)\b/g))
+        found.add(createHash("sha256").update(m[0]).digest("hex").slice(0, 16));
+      if (found.size) {
+        const source = input.ip ?? "?";
+        const seen = this.executables.get(source) ?? new Map<string, number>();
+        for (const [id, ts] of seen) if (now - ts > 3_600_000) seen.delete(id);
+        for (const id of found) seen.set(id, now);
+        this.executables.set(source, seen);
+        if (seen.size > (this.options.maxDistinctExecutablesPerHour ?? 20)) {
+          score = Math.max(score, 90);
+          reasons.push(`anti-malware executable staging cap (${seen.size}/hour)`);
+        }
+      }
+    }
+    const blockScore = this.options.blockScore ?? 55;
+    if (score < blockScore) {
+      this.counts.allowed++; return { allow: true, score, reasons };
+    }
+    this.counts.denied++;
+    this.alert(`ANTI-MALWARE GUARD blocked ${path} from ${input.ip ?? "?"} (score ${score}): ${reasons.join("; ")}`);
+    return { allow: this.options.mode === "monitor", status: 403, score, reasons };
+  }
+  decideResponse(input: { path?: string; bodyText: string }):
+    { block: boolean; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowResponsePaths)) return { block: false, reasons: [] };
+    const reasons: string[] = []; const body = input.bodyText;
+    if (/\b(?:your\s+(?:files|documents)\s+(?:have\s+been\s+)?encrypted|ransom\s+note|pay\s+(?:the\s+)?ransom|decryptor\s+for\s+(?:payment|bitcoin|crypto))\b/i.test(body))
+      reasons.push("ransom note / ransomware demand in response");
+    if (/\b(?:your\s+(?:computer|device|pc)\s+is\s+infected|virus\s+(?:detected|alert)|fake\s+(?:antivirus|security\s+alert)|call\s+(?:now|support|this\s+number)\b[^.\n]{0,50}\b(?:virus|infected|malware))\b/i.test(body))
+      reasons.push("fake-antivirus / scareware alert in response");
+    if (/\b(?:c2|command\s+and\s+control|stealer\s+panel|botnet\s+panel)\b[^.\n]{0,100}\b(?:export|config|panel|records?|victims?|logs?)\b/i.test(body))
+      reasons.push("C2/stealer/botnet panel or config in response");
+    const payloads = (body.match(/[A-Za-z0-9._-]+\.(?:exe|dll|scr|bat|cmd|ps1|vbs|hta|jar|msi|com)\b/g) ?? []).length;
+    if (payloads > (this.options.maxPayloadsPerResponse ?? 20) &&
+        /\b(?:malware|payload|dropper|loader|trojan|stealer|ransomware|download)\b/i.test(body))
+      reasons.push(`bulk malware payload bundle in response (${payloads})`);
+    const attack = inspectAntiMalwarePayload(body);
+    if (attack.score >= 90)
+      reasons.push("anti-malware pattern in response: " + attack.reasons.slice(0, 3).join("; "));
+    if (!reasons.length) return { block: false, reasons };
+    this.counts.responseBlocked++; this.counts.quarantined++;
+    const hash = createHash("sha256").update(body).digest("hex").slice(0, 12);
+    this.alert(`ANTI-MALWARE GUARD response ${this.options.mode === "monitor" ? "(monitor) would block" : "blocked"} ${path}: ${reasons.join("; ")} (body sha256:${hash})`);
+    return { block: this.options.mode !== "monitor", reasons };
+  }
+}
+
 
 export const HARDENING_ROADMAP = [
   "CDN/host volumetric DDoS absorption in front of this proxy (no single server absorbs a flood).",
@@ -8385,6 +8598,7 @@ export const HARDENING_ROADMAP = [
   "Mobile compromise (MVT-style): automatic OS/app updates, Lockdown Mode/advanced protection if at risk, regular reboots, remove unknown profiles/MDM/apps, no jailbreak/root/sideloading, encrypted backups, strong passcode + phone biometric passkeys (double layer phone-only for sensitive areas), forensic reports/device IDs encrypted + least-privilege.",
   "ARTEX / autonomous AI-hacking defence: tool allowlists + human approval for dangerous tools, per-agent signed identity + scoped tokens, sandboxing, egress allowlist, rate/cost/concurrency caps, prompt-injection testing, signed agent audit log, owner kill switch auto-engaging on swarm — merged across AI Defence, Agent Swarm (Recon/Credential/Action), Exploit and Secret/Shell layers.",
   "Military-style command defence: two-person rule (commander + different approver) with fresh signed orders for critical actions, need-to-know compartments with signed clearance, break-glass with written reason + minutes-long expiry + single-use nonce + owner alert, hash-chained audit shipped to WORM storage, GREEN/AMBER/RED/LOCKDOWN posture from denial rate, drills and access reviews. Style only — not a military certification.",
+  "Anti-malware program defence: real-time anti-malware + EDR with tamper protection on every device, automatic updates/patch criticals in days, block internet macros, least-privilege daily accounts, download/attachment/upload scanning with quarantine review, app allowlisting + official stores only, USB autorun off, immutable/offline backups + restore drills, phishing training.",
   "Eagle OSINT (one-seed dossier) defence: unique usernames per site, per-site email aliases, private profiles + hidden friends list, passkeys/2FA, breach alerts + fast rotation, data-broker/people-search opt-outs rechecked quarterly, strip photo EXIF/GPS, delete old accounts, masked/relay numbers, search your own name/username/email like an attacker would and fix what shows.",
   "Deep-HLR phone OSINT defence: personal number private + masked/relay numbers, carrier PIN + port/SIM freeze, passkeys over SMS, discoverability-by-number off, data-broker opt-outs, HLR/number lookups authenticated + rate-limited with generic enumeration-safe responses.",
 ];
@@ -9392,7 +9606,7 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
     "gpsDevice", "offline", "blockFile", "logFile", "firewall", "captcha",
     "allowWebSockets", "maxUploadBytes", "honeytokens", "allowedMethods", "aaa", "imageGuard",
     "vpn", "dropbox", "aiDefence", "killSwitch", "legacyGuard", "ddosGuard",
-    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard", "subdomainGuard", "censysGuard", "malwareGuard", "staticGuard", "scamGuard", "videoToolsGuard", "whatsappGuard", "defenceToolsGuard", "blackTraceGuard", "agentSwarmGuard", "userAccessGuard", "mobileCompromiseGuard", "deepHlrGuard", "anonEyeGuard", "flipperGuard", "firewallSettingsGuard", "artexGuard", "militaryGuard", "eagleOsintGuard"]);
+    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard", "subdomainGuard", "censysGuard", "malwareGuard", "staticGuard", "scamGuard", "videoToolsGuard", "whatsappGuard", "defenceToolsGuard", "blackTraceGuard", "agentSwarmGuard", "userAccessGuard", "mobileCompromiseGuard", "deepHlrGuard", "anonEyeGuard", "flipperGuard", "firewallSettingsGuard", "artexGuard", "militaryGuard", "eagleOsintGuard", "antiMalwareGuard"]);
   for (const key of Object.keys(config ?? {})) {
     if (!known.has(key) && !key.startsWith("_")) warnings.push("unknown config key: " + key);
   }
@@ -9841,7 +10055,7 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
       errors.push(`anonEyeGuard.${field} must be between 1 and ${max}`);
     }
   }
-  for (const guardName of ["flipperGuard", "firewallSettingsGuard", "artexGuard", "militaryGuard", "eagleOsintGuard"] as const) {
+  for (const guardName of ["flipperGuard", "firewallSettingsGuard", "artexGuard", "militaryGuard", "eagleOsintGuard", "antiMalwareGuard"] as const) {
     if (config?.[guardName]?.mode === "off") {
       errors.push(`${guardName} cannot be switched off — use monitor mode to watch first`);
     }
@@ -9872,6 +10086,13 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
     const value = config?.eagleOsintGuard?.[field];
     if (value !== undefined && !(value >= 1 && value <= max)) {
       errors.push(`eagleOsintGuard.${field} must be between 1 and ${max}`);
+    }
+  }
+  for (const [field, max] of [["maxDistinctExecutablesPerHour", 10000],
+      ["maxPayloadsPerResponse", 1000]] as const) {
+    const value = config?.antiMalwareGuard?.[field];
+    if (value !== undefined && !(value >= 1 && value <= max)) {
+      errors.push(`antiMalwareGuard.${field} must be between 1 and ${max}`);
     }
   }
   for (const [field, max] of [["freshMinutes", 60], ["breakGlassMinutes", 60],
@@ -9993,6 +10214,7 @@ export function startBot(config: any) {
   const artexGuard = new ArtexGuard(config.artexGuard ?? {}, (m) => d.cmd.record(m));
   const militaryGuard = new MilitaryCommandGuard(config.militaryGuard ?? {}, (m) => d.cmd.record(m));
   const eagleOsintGuard = new EagleOsintGuard(config.eagleOsintGuard ?? {}, (m) => d.cmd.record(m));
+  const antiMalwareGuard = new AntiMalwareGuard(config.antiMalwareGuard ?? {}, (m) => d.cmd.record(m));
   const handle = (req: any, res: any) => {
     req.ip = String(req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
     const l1 = firewall.layer1({ ip: req.ip, method: req.method, url: req.url,
@@ -10215,6 +10437,13 @@ export function startBot(config: any) {
       d.cmd.shield.agent.addScore(req.ip, 60, mobileEarly.reasons.join("; "));
       res.statusCode = mobileEarly.status ?? 403;
       return res.end("Blocked by mobile compromise guard");
+    }
+    const antiMalwareEarly = antiMalwareGuard.decide({ ip: req.ip, path: earlyPath,
+      query: String(req.url || "").split("?")[1] ?? "", headers: req.headers });
+    if (!antiMalwareEarly.allow) {
+      d.cmd.shield.agent.addScore(req.ip, 70, antiMalwareEarly.reasons.join("; "));
+      res.statusCode = antiMalwareEarly.status ?? 403;
+      return res.end("Blocked by anti-malware guard");
     }
     const twoFactor = twoFactorGuard.decide({ ip: req.ip, path: earlyPath,
       headers: req.headers });
@@ -10628,6 +10857,15 @@ export function startBot(config: any) {
           res.statusCode = mobileBody.status ?? 403;
           return res.end("Blocked by mobile compromise guard");
         }
+        const antiMalwareBody = antiMalwareGuard.decide({ ip: req.ip, path,
+          query: rawUrl.split("?")[1] ?? "", headers: req.headers,
+          bodyText: inspectionBody.toString("utf8") });
+        if (!antiMalwareBody.allow) {
+          d.cmd.shield.agent.addScore(req.ip, Math.min(antiMalwareBody.score, 80),
+            antiMalwareBody.reasons.join("; ") || "Anti-malware guard");
+          res.statusCode = antiMalwareBody.status ?? 403;
+          return res.end("Blocked by anti-malware guard");
+        }
         if (!ai.allow) {
           if (ai.retryAfterSeconds) res.setHeader("Retry-After", String(ai.retryAfterSeconds));
           d.cmd.shield.agent.addScore(req.ip, Math.min(ai.score, 60),
@@ -10892,7 +11130,11 @@ export function startBot(config: any) {
               ? eagleOsintGuard.decideResponse({ path,
                   bodyText: decodedHeld.body.toString("utf8") })
               : { block: false, reasons: [] as string[] };
-            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block || blackTraceVerdict.block || agentSwarmVerdict.block || mobileVerdict.block || deepHlrVerdict.block || anonEyeVerdict.block || flipperVerdict.block || fwVerdict.block || artexVerdict.block || militaryVerdict.block || eagleVerdict.block) {
+            const antiMalwareVerdict = decodedHeld.ok && decodedHeld.body
+              ? antiMalwareGuard.decideResponse({ path,
+                  bodyText: decodedHeld.body.toString("utf8") })
+              : { block: false, reasons: [] as string[] };
+            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block || blackTraceVerdict.block || agentSwarmVerdict.block || mobileVerdict.block || deepHlrVerdict.block || anonEyeVerdict.block || flipperVerdict.block || fwVerdict.block || artexVerdict.block || militaryVerdict.block || eagleVerdict.block || antiMalwareVerdict.block) {
               r.destroy();
               if (!res.headersSent) {
                 res.writeHead(502, { "content-type": "text/plain",
@@ -10966,7 +11208,9 @@ export function startBot(config: any) {
             bodyText: decodedHeld.body.toString("utf8") });
           const eagleVerdict = eagleOsintGuard.decideResponse({ path,
             bodyText: decodedHeld.body.toString("utf8") });
-          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block || blackTraceVerdict.block || agentSwarmVerdict.block || mobileVerdict.block || deepHlrVerdict.block || anonEyeVerdict.block || flipperVerdict.block || fwVerdict.block || artexVerdict.block || militaryVerdict.block || eagleVerdict.block) {
+          const antiMalwareVerdict = antiMalwareGuard.decideResponse({ path,
+            bodyText: decodedHeld.body.toString("utf8") });
+          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block || blackTraceVerdict.block || agentSwarmVerdict.block || mobileVerdict.block || deepHlrVerdict.block || anonEyeVerdict.block || flipperVerdict.block || fwVerdict.block || artexVerdict.block || militaryVerdict.block || eagleVerdict.block || antiMalwareVerdict.block) {
             res.writeHead(502, { "content-type": "text/plain",
               "cache-control": "no-store" });
             res.end("Bad gateway");
@@ -11007,7 +11251,9 @@ export function startBot(config: any) {
       host: req.headers.host, headers: req.headers, rawHeaders: req.rawHeaders });
     if (!l1.allow) return reject(l1.status ?? 403, "Forbidden");
     const wsPath = normalizePath(String(req.url || "/").split("?")[0]);
-    if (!eagleOsintGuard.decide({ ip, path: wsPath,
+    if (!antiMalwareGuard.decide({ ip, path: wsPath,
+          query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
+        !eagleOsintGuard.decide({ ip, path: wsPath,
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
         !militaryGuard.decide({ ip, path: wsPath, method: "GET",
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
@@ -11095,7 +11341,7 @@ export function startBot(config: any) {
   });
   server.listen(config.port, () => console.log("Defence bot listening on port " + config.port));
   return { server, saveBlocks, firewall, aaaGuard, vpnGuard, dropboxGuard, aiGuard,
-    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard, subdomainGuard, censysGuard, malwareGuard, staticGuard, scamGuard, videoToolsGuard, whatsappGuard, defenceToolsGuard, blackTraceGuard, agentSwarmGuard, userAccessGuard, mobileCompromiseGuard, deepHlrGuard, anonEyeGuard, flipperGuard, firewallSettingsGuard, artexGuard, militaryGuard, eagleOsintGuard,
+    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard, subdomainGuard, censysGuard, malwareGuard, staticGuard, scamGuard, videoToolsGuard, whatsappGuard, defenceToolsGuard, blackTraceGuard, agentSwarmGuard, userAccessGuard, mobileCompromiseGuard, deepHlrGuard, anonEyeGuard, flipperGuard, firewallSettingsGuard, artexGuard, militaryGuard, eagleOsintGuard, antiMalwareGuard,
     imageGuard: firewall.imageGuard, ...d };
 }
 
@@ -11637,6 +11883,26 @@ if (process.argv[1]?.endsWith("defence-bot.ts")) {
         if (!result.ok) process.exitCode = 1;
       } catch (e: any) {
         console.log(`Could not audit Eagle OSINT defence (${e.message})`);
+        process.exitCode = 2;
+      }
+    }
+  } else if (process.argv.includes("--audit-antimalware")) {
+    const file = process.argv[process.argv.indexOf("--audit-antimalware") + 1];
+    if (!file) {
+      console.log("Usage: defence-bot.ts --audit-antimalware <settings.txt|json>");
+      process.exitCode = 2;
+    } else {
+      try {
+        const result = auditAntiMalwareDefence(readFileSync(file, "utf8"));
+        console.log(`Anti-malware program defence risk score ${result.score}/100`);
+        for (const finding of result.findings) {
+          console.log(`${finding.severity.toUpperCase()} ${finding.reason} — ${finding.fix}`);
+        }
+        console.log(result.ok ? "No critical/high anti-malware exposure found"
+          : "Anti-malware exposure found — fix the items above, then re-audit");
+        if (!result.ok) process.exitCode = 1;
+      } catch (e: any) {
+        console.log(`Could not audit anti-malware defence (${e.message})`);
         process.exitCode = 2;
       }
     }

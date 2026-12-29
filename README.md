@@ -689,6 +689,42 @@ keys, webhooks or admin users):
   screenshot tool. It cannot be switched off; monitor mode logs
   first; `eagleOsintGuard.allowPaths` is for own authorised
   privacy-training endpoints.
+- **Anti-Malware Guard (anti-malware program layer)** — like
+  antivirus standing at the door of your own site/app: malware
+  being delivered, hosted, uploaded or downloaded through your
+  site is quarantined (blocked) before it reaches your users.
+  Blocks malware delivery/hosting/distribution (droppers, loaders,
+  trojans, stealers, keyloggers, RATs, backdoors, rootkits,
+  cryptominers), antivirus/Defender/EDR disabling and evasion,
+  crypter/packer/FUD anti-detection, ransomware behaviour and
+  ransom demands, stealer/keylogger credential theft,
+  RAT/backdoor/botnet/C2 control, fake-antivirus/scareware
+  alerts, malicious macro documents, drive-by downloads and fake
+  software updates, persistence planting, backdoored/supply-chain
+  packages and download-cradle commands. Actual executable
+  signatures (MZ/ELF/Mach-O) in a request body are quarantined,
+  distinct executable filenames staged per source per hour are
+  capped (`antiMalwareGuard.maxDistinctExecutablesPerHour`,
+  hashes only), and ransom notes, fake-antivirus alerts,
+  C2/stealer panels and bulk payload bundles in responses are
+  blocked (hash-only logging). Removing malware, running your own
+  antivirus scan and quarantining a suspicious file pass.
+  `auditAntiMalwareDefence()` / `--audit-antimalware <file>`
+  audits your own anti-malware posture (antivirus/EDR off or
+  expired, macros enabled, unpatched software, daily admin use,
+  no/untested backups, sideloading, USB autorun, quarantine
+  misuse, real-time protection, EDR, automatic updates,
+  immutable backups, least privilege, macro blocking, download
+  scanning, app allowlisting, phishing training) with fixes. It
+  never runs, installs, improves or distributes any malware and
+  never scans anyone else's device. Honest limit:
+  pattern/signature defence-in-depth at the proxy — **not** a
+  replacement for endpoint antivirus/EDR on devices, automatic
+  updates, least-privilege accounts and immutable backups; a
+  clean result here is not proof a file is safe. It cannot be
+  switched off; monitor mode logs first;
+  `antiMalwareGuard.allowPaths` is for own authorised
+  anti-malware training endpoints.
 - **User Access Agent Guard (extra security for agents in user areas)**
   — agent-like requests (agent/bot/tool user-agents, agent/MCP identity
   headers, headless/automation signals) to `/account`, `/settings`,
@@ -1022,4 +1058,4 @@ All Rights Reserved — Copyright (c) Joel Garland / Xgo. No copying,
 redistribution or commercial use without written permission, except
 using the purchased copy as intended.
 
-- **Set it up page:** the front “Set it up” button opens its own point-by-point setup page (39th page, Setup Steps wheel icon) with a labelled AI-generated realistic setup picture, seven numbered steps, the visitor → Defence Bot → website diagram, and honest military-grade-style limits (style, not certification). 206 tests.
+- **Set it up page:** the front “Set it up” button opens its own point-by-point setup page (39th page, Setup Steps wheel icon) with a labelled AI-generated realistic setup picture, seven numbered steps, the visitor → Defence Bot → website diagram, and honest military-grade-style limits (style, not certification). 211 tests.

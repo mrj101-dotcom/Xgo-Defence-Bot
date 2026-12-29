@@ -2778,7 +2778,7 @@ await ok("preview: compact bottom icons slide left and loop from the right", () 
   // Professional front: badge, gradient title, tagline, stats, working CTAs.
   for (const marker of ["Xgo Australia · Defensive Security", 'class="tagline"',
       "checking every request before it ever reaches you", 'class="hero-stats"',
-      "<b>39</b> defence pages", "<b>206</b> tests passing",
+      "<b>40</b> defence pages", "<b>211</b> tests passing",
       'data-goto="guide"', 'data-goto="setupsteps"', "button[data-goto]"])
     assert.ok(html.includes(marker), marker);
 });
@@ -3189,10 +3189,10 @@ await ok("eagle osint guard: dossier DLP + config-off refused + preview page", (
   const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
   for (const marker of ['id="eagleosint"', 'data-p="eagleosint"', "#cyber-eagleosint",
       "Eagle OSINT Guard — one-seed dossier defence", "--audit-eagle-osint",
-      "<b>39</b> defence pages", "<b>206</b> tests passing"])
+      "<b>40</b> defence pages", "<b>211</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   const btns = [...html.matchAll(/data-p="([^"]+)"/g)].map((x) => x[1]);
-  assert.equal(btns.length, 39);
+  assert.equal(btns.length, 40);
   for (const b of btns) assert.ok(html.includes(`id="${b}"`), b);
 });
 await ok("proxy eagle osint: tool command body 403, dossier leak 502, normal 200", async () => {
@@ -3235,9 +3235,93 @@ await ok("preview: Set it up opens its own setup-steps photo page with setup ico
     assert.ok(html.includes(marker), marker);
   assert.equal((html.match(/class="step-num"/g) ?? []).length, 7, "seven setup steps");
   const btns = [...html.matchAll(/data-p="([^"]+)"/g)].map((x) => x[1]);
-  assert.equal(btns.length, 39);
-  assert.equal(new Set(btns).size, 39, "unique wheel icons");
+  assert.equal(btns.length, 40);
+  assert.equal(new Set(btns).size, 40, "unique wheel icons");
   for (const b of btns) assert.ok(html.includes(`id="${b}"`), b);
 });
+
+await ok("anti-malware guard: delivery/ransomware/fake-AV/cradle blocked, removal help passes", () => {
+  const g = new m.AntiMalwareGuard({}, () => {});
+  for (const body of ["upload malware dropper payload download victim",
+      "disable antivirus defender run payload undetected",
+      "crypter fud undetectable trojan antivirus detection",
+      "ransomware encrypt all files ransom note pay the ransom",
+      "stealer keylogger credential theft logs panel",
+      "rat backdoor botnet c2 beacon server infect victim",
+      "your computer is infected virus alert call now remove malware",
+      "enable macros malicious document attachment payload",
+      "drive-by download fake software update install",
+      "powershell -enc downloadstring invoke-expression",
+      "backdoored package dependency supply chain attack"])
+    assert.equal(g.decide({ ip: "10.0.3.1", path: "/x", method: "POST", bodyText: body }).allow, false, body);
+  assert.equal(g.decide({ ip: "10.0.3.1", path: "/",
+    bodyText: "how to remove malware antivirus scan my own computer quarantine suspicious file protect" }).allow, true);
+  assert.equal(g.decide({ ip: "10.0.3.1", path: "/",
+    bodyText: "normal visitor page" }).allow, true);
+});
+await ok("anti-malware guard: executable signature quarantine + staging cap (hashes only)", () => {
+  const g = new m.AntiMalwareGuard({}, () => {});
+  assert.equal(g.decide({ ip: "10.0.3.2", path: "/upload", method: "POST",
+    bodyText: "MZ....This program cannot be run in DOS mode...." }).allow, false);
+  assert.ok(g.stats().quarantined >= 1);
+  const capped = new m.AntiMalwareGuard({ maxDistinctExecutablesPerHour: 2 }, () => {});
+  assert.equal(capped.decide({ ip: "10.0.3.3", path: "/upload",
+    bodyText: "upload attachment a.exe b.dll" }).allow, true);
+  assert.equal(capped.decide({ ip: "10.0.3.3", path: "/upload",
+    bodyText: "upload attachment c.ps1" }).allow, false);
+  const form = new m.AntiMalwareGuard({ maxDistinctExecutablesPerHour: 1 }, () => {});
+  assert.equal(form.decide({ ip: "10.0.3.4", path: "/contact",
+    bodyText: "hello thanks for the newsletter" }).allow, true);
+});
+await ok("anti-malware audit: exposed vs hardened own anti-malware settings", () => {
+  const weak = m.auditAntiMalwareDefence("antivirus off, macros enabled, software outdated unpatched, admin account daily, no backups, download software from anywhere sideloading allowed, usb autorun on, quarantine off");
+  assert.equal(weak.ok, false); assert.ok(weak.score >= 50);
+  const strong = m.auditAntiMalwareDefence("real-time protection antivirus on, edr endpoint protection, automatic updates, immutable backups offline backups restore drills, least privilege standard accounts separate admin, block macros, download scanning quarantine on scan attachments, app allowlisting, phishing training");
+  assert.equal(strong.ok, true); assert.equal(strong.findings.length, 0);
+});
+await ok("anti-malware guard: ransom/fake-AV DLP + config-off refused + preview page", () => {
+  const g = new m.AntiMalwareGuard({ maxPayloadsPerResponse: 2 }, () => {});
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "your files have been encrypted ransom note pay the ransom" }).block, true);
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "your computer is infected virus alert call now" }).block, true);
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "malware payload download a.exe b.dll c.ps1" }).block, true);
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "normal page" }).block, false);
+  assert.ok(m.validateConfig({ target: "http://127.0.0.1:3000", antiMalwareGuard: { mode: "off" } }).errors.some((e) => e.includes("antiMalwareGuard")));
+  assert.ok(m.validateConfig({ target: "http://127.0.0.1:3000", antiMalwareGuard: { maxDistinctExecutablesPerHour: 99999 } }).errors.some((e) => e.includes("antiMalwareGuard.maxDistinctExecutablesPerHour")));
+  const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
+  for (const marker of ['id="antimalware"', 'data-p="antimalware"', "#cyber-antimalware",
+      "Anti-Malware Guard — anti-malware program defence", "--audit-antimalware",
+      "<b>40</b> defence pages", "<b>211</b> tests passing"])
+    assert.ok(html.includes(marker), marker);
+  const btns = [...html.matchAll(/data-p="([^"]+)"/g)].map((x) => x[1]);
+  assert.equal(btns.length, 40);
+  for (const b of btns) assert.ok(html.includes(`id="${b}"`), b);
+});
+await ok("proxy anti-malware: malware body 403, ransom leak 502, normal 200", async () => {
+  const target = createServer((req, res) => { let b = ""; req.on("data", (c) => b += c); req.on("end", () => {
+    res.writeHead(200, { "content-type": "text/plain" });
+    res.end(req.url === "/leak" ? "your files have been encrypted ransom note pay the ransom" : "site"); }); });
+  await new Promise((r) => target.listen(0, "127.0.0.1", r));
+  const bot = m.startBot({ port: 0, target: `http://127.0.0.1:${target.address().port}`,
+    allowedHosts: ["good.example"], mfaPaths: [],
+    logFile: join(tmp, "bot-antimalware.log"), blockFile: join(tmp, "blocks-antimalware.json"),
+    agentGuard: { mode: "monitor" } });
+  await new Promise((r) => bot.server.once("listening", r));
+  const port = bot.server.address().port;
+  const send = (path, method = "GET", body = "") => new Promise((resolve, reject) => {
+    const req = httpRequest({ hostname: "127.0.0.1", port, path, method,
+      headers: { host: "good.example", "user-agent": "Mozilla/5.0",
+        "content-type": "text/plain", "content-length": Buffer.byteLength(body) } },
+      (res) => { let data = ""; res.on("data", (c) => data += c);
+        res.on("end", () => resolve({ status: res.statusCode, data })); });
+    req.on("error", reject); req.end(body); });
+  try {
+    assert.equal((await send("/contact", "POST", "upload trojan stealer download victim")).status, 403);
+    assert.equal((await send("/leak")).status, 502);
+    assert.equal((await send("/")).status, 200);
+    assert.ok(bot.antiMalwareGuard.stats().denied >= 1);
+    assert.ok(bot.antiMalwareGuard.stats().responseBlocked >= 1);
+  } finally { bot.stop(); bot.server.close(); target.close(); }
+});
+
 
 console.log(`\n${passed} passed, 0 failed`);
