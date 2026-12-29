@@ -2767,8 +2767,14 @@ await ok("preview: compact bottom icons slide left and loop from the right", () 
   // Clones stay out of keyboard/assistive order; originals remain the tabs.
   assert.ok(html.includes("c.tabIndex=-1") && html.includes("aria-hidden"), "clones aria-hidden");
   // Whole wheel still slides in/out from its handle.
-  assert.ok(html.includes("body.wheel-hidden nav{transform:translateY(calc(100% - 46px))}"),
+  assert.ok(html.includes("body.wheel-hidden nav{transform:translateY(calc(100% - 78px - env(safe-area-inset-bottom)))"),
     "wheel slides in/out");
+  // Hidden handle floats up clear of the phone's own bottom buttons:
+  // 46px handle strip + 32px lift + safe-area inset, rest of wheel faded out.
+  assert.ok(html.includes("body.wheel-hidden{padding-bottom:calc(90px + env(safe-area-inset-bottom))}"),
+    "hidden handle content clearance");
+  assert.ok(html.includes("body.wheel-hidden .cat,body.wheel-hidden .wheel-hint,body.wheel-hidden .wheel-wrap{opacity:0;pointer-events:none}"),
+    "only the handle shows when hidden");
 });
 
 await ok("anon-eye guard: deanonymisation/Tor/DNS abuse blocked, privacy help passes", () => {
