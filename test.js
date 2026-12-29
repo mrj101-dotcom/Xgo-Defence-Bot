@@ -2778,7 +2778,7 @@ await ok("preview: compact bottom icons slide left and loop from the right", () 
   // Professional front: badge, gradient title, tagline, stats, working CTAs.
   for (const marker of ["Xgo Australia · Defensive Security", 'class="tagline"',
       "checking every request before it ever reaches you", 'class="hero-stats"',
-      "<b>40</b> defence pages", "<b>211</b> tests passing",
+      "<b>40</b> defence pages", "<b>212</b> tests passing",
       'data-goto="guide"', 'data-goto="setupsteps"', "button[data-goto]"])
     assert.ok(html.includes(marker), marker);
 });
@@ -3189,7 +3189,7 @@ await ok("eagle osint guard: dossier DLP + config-off refused + preview page", (
   const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
   for (const marker of ['id="eagleosint"', 'data-p="eagleosint"', "#cyber-eagleosint",
       "Eagle OSINT Guard — one-seed dossier defence", "--audit-eagle-osint",
-      "<b>40</b> defence pages", "<b>211</b> tests passing"])
+      "<b>40</b> defence pages", "<b>212</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   const btns = [...html.matchAll(/data-p="([^"]+)"/g)].map((x) => x[1]);
   assert.equal(btns.length, 40);
@@ -3290,7 +3290,7 @@ await ok("anti-malware guard: ransom/fake-AV DLP + config-off refused + preview 
   const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
   for (const marker of ['id="antimalware"', 'data-p="antimalware"', "#cyber-antimalware",
       "Anti-Malware Guard — anti-malware program defence", "--audit-antimalware",
-      "<b>40</b> defence pages", "<b>211</b> tests passing"])
+      "<b>40</b> defence pages", "<b>212</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   const btns = [...html.matchAll(/data-p="([^"]+)"/g)].map((x) => x[1]);
   assert.equal(btns.length, 40);
@@ -3323,5 +3323,21 @@ await ok("proxy anti-malware: malware body 403, ransom leak 502, normal 200", as
   } finally { bot.stop(); bot.server.close(); target.close(); }
 });
 
+
+
+await ok("preview: smaller phone font wraps inside the screen (no cut-off text)", () => {
+  const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
+  for (const marker of ["Smaller, fully-wrapping phone text",
+      "body{font-size:14.5px;line-height:1.55}",
+      "h2{font-size:19px;line-height:1.3}",
+      ".step p{font-size:14px;line-height:1.55}",
+      ".flow-box p{font-size:14.5px;line-height:1.5}",
+      ".step>div{flex:1 1 auto}",
+      "pre{white-space:pre-wrap;overflow-wrap:anywhere",
+      "code{overflow-wrap:anywhere",
+      "<b>212</b> tests passing"])
+    assert.ok(html.includes(marker), marker);
+  assert.ok(/\.step-list,\.step,\.step>div[^}]*min-width:0/.test(html), "step children shrink");
+});
 
 console.log(`\n${passed} passed, 0 failed`);
