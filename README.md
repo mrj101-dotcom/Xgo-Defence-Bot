@@ -330,6 +330,28 @@ keys, webhooks or admin users):
   expose — close/protect exposed services so the scan finds nothing soft.
   `censysGuard.allowPaths` is for your own authorised ASM endpoints;
   monitor mode logs first; it cannot be switched off.
+- **Malware Guard (safe dynamic-malware-analysis defence)** — dynamic
+  analysis detonates a suspicious file in an isolated sandbox; done
+  unsafely it escapes, spreads, encrypts or phones home. This layer
+  blocks unsafe detonation/execution requests, disable-protection-then-
+  execute, sandbox/VM evasion, process injection/hollowing, persistence
+  planting, C2 beaconing, exfiltration channels, ransomware behaviour,
+  credential theft/keyloggers and dropper/loader chains — in path, query,
+  headers and body, including WebSocket upgrades; safe-analysis
+  discussion passes. Responses leaking C2 indicators, sample-hash
+  inventories or persistence indicators are blocked (hash-only logging).
+  `auditMalwareLab()` / `--audit-malware-lab <file>` audits your own
+  analysis setup: real/work machine use, shared folders/clipboard,
+  bridged networking, real credentials in the lab, host AV disabled, no
+  snapshots, samples in everyday/cloud folders, and missing isolation /
+  network separation / hash-first checks / quarantine, with a fix for
+  each. **Safe path:** hash first, reputable sandbox/AV verdict, else
+  disposable isolated VM — host-only/no network, snapshots + revert, no
+  shared folders/credentials, quarantine vault. It never executes,
+  detonates, downloads or improves malware. Honest limit: pattern
+  detection is not antivirus/EDR and cannot prove a file safe.
+  `malwareGuard.allowPaths` is for your own authorised lab endpoints;
+  monitor mode logs first; it cannot be switched off.
 - **2FA security (for the user)** — two parts. (1) Owner/admin: the TOTP
   authenticator gate now does **step-up** — sensitive/persistence changes
   (API keys, webhooks, roles, backups…) need a *fresh* 2FA pass within

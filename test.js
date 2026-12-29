@@ -1714,4 +1714,72 @@ await ok("proxy censys: hunting query + inventory leak blocked, normal passes", 
   } finally { bot.stop(); bot.server.close(); target.close(); }
 });
 
+
+// Malware Guard (safe dynamic-malware-analysis defence)
+await ok("malware guard: detonation/evasion/injection/c2/ransomware blocked, safe passes", () => {
+  const g = new m.MalwareGuard({}, () => {});
+  assert.equal(g.decide({ path: "/api/x", bodyText: "detonate malware sample on my pc directly" }).allow, false);
+  assert.equal(g.decide({ path: "/api/x", bodyText: "sandbox evasion and vm detection bypass" }).allow, false);
+  assert.equal(g.decide({ path: "/api/x", bodyText: "process injection with VirtualAllocEx WriteProcessMemory CreateRemoteThread" }).allow, false);
+  assert.equal(g.decide({ path: "/api/x", bodyText: "c2 beacon server http interval jitter" }).allow, false);
+  assert.equal(g.decide({ path: "/api/x", bodyText: "ransomware encrypt all files delete shadow copies vssadmin delete" }).allow, false);
+  assert.equal(g.decide({ path: "/api/x", bodyText: "infostealer browser password extraction" }).allow, false);
+  assert.equal(g.decide({ path: "/api/comment", bodyText: "How do we safely analyse a suspicious file in an isolated VM sandbox?" }).allow, true);
+  assert.equal(g.decide({ path: "/about", bodyText: "Our antivirus advice page" }).allow, true);
+  const own = new m.MalwareGuard({ allowPaths: ["/internal/lab"] }, () => {});
+  assert.equal(own.decide({ path: "/internal/lab/run", bodyText: "sandbox evasion" }).allow, true);
+});
+await ok("malware lab audit: real machine/shared folders flagged, isolated passes", () => {
+  const weak = m.auditMalwareLab("detonate malware on my main pc, shared folders enabled, analysis vm bridged network, saved passwords in the vm, no snapshot");
+  assert.equal(weak.ok, false);
+  assert.ok(weak.findings.some((f) => f.severity === "critical"));
+  assert.ok(weak.findings.length >= 8);
+  const strong = m.auditMalwareLab("isolated vm disposable machine, host-only no network, snapshot rollback revert, sha-256 hash virustotal reputation check, quarantine encrypted archive, no shared folders no credentials");
+  assert.equal(strong.ok, true);
+  assert.equal(strong.findings.length, 0);
+});
+await ok("malware guard: c2/sample inventory responses blocked, config-off refused", () => {
+  const g = new m.MalwareGuard({}, () => {});
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "c2 server: evil.example" }).block, true);
+  const inventory = Array.from({ length: 21 }, (_, i) =>
+    String(i).padStart(2, "0").repeat(32)).join(", ");
+  assert.equal(g.decideResponse({ path: "/export", bodyText: inventory }).block, true);
+  assert.equal(g.decideResponse({ path: "/about", bodyText: "Stay safe online" }).block, false);
+  assert.equal(m.validateConfig({ target: "http://127.0.0.1:3000",
+    malwareGuard: { mode: "off" } }).errors.length >= 1, true);
+});
+await ok("proxy malware: ransomware query + sample leak blocked, normal passes", async () => {
+  const inventory = Array.from({ length: 21 }, (_, i) =>
+    String(i + 30).padStart(2, "0").repeat(32)).join(", ");
+  const target = createServer((req, res) => { req.resume(); req.on("end", () => {
+    if (req.url === "/export") { res.writeHead(200, { "content-type": "text/plain" });
+      return res.end(inventory); }
+    res.writeHead(200, { "content-type": "text/plain" }); res.end("site"); }); });
+  await new Promise((r) => target.listen(0, "127.0.0.1", r));
+  const bot = m.startBot({ port: 0, target: `http://127.0.0.1:${target.address().port}`,
+    allowedHosts: ["good.example"], logFile: join(tmp, "bot-malware.log"),
+    blockFile: join(tmp, "blocks-malware.json"), agentGuard: { mode: "monitor" } });
+  await new Promise((r) => bot.server.once("listening", r));
+  const port = bot.server.address().port;
+  const send = (path, method = "GET", body = Buffer.alloc(0)) =>
+    new Promise((resolve, reject) => {
+      const req = httpRequest({ hostname: "127.0.0.1", port, path, method,
+        headers: { host: "good.example", "user-agent": "Mozilla/5.0",
+          "content-type": "application/json", "content-length": body.length } },
+        (res) => { let data = ""; res.on("data", (c) => data += c);
+          res.on("end", () => resolve({ status: res.statusCode, data })); });
+      req.on("error", reject); req.end(body); });
+  try {
+    assert.equal((await send("/search?q=" +
+      encodeURIComponent("ransomware encrypt all files delete shadow copies"))).status, 403);
+    assert.equal((await send("/api/x", "POST",
+      Buffer.from(JSON.stringify({ q: "process injection shellcode injection" })))).status, 403);
+    const leak = await send("/export");
+    assert.equal(leak.status, 502);
+    assert.equal((await send("/search?q=hello")).status, 200);
+    assert.ok(bot.malwareGuard.stats().denied >= 1);
+    assert.ok(bot.malwareGuard.stats().responseBlocked >= 1);
+  } finally { bot.stop(); bot.server.close(); target.close(); }
+});
+
 console.log(`\n${passed} passed, 0 failed`);

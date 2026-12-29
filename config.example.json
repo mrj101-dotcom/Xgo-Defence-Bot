@@ -189,5 +189,12 @@
     "allowResponsePaths": [],
     "maxDistinctTargetsPerHour": 50,
     "maxServicesPerResponse": 20
+  },
+  "malwareGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "maxSamplesPerResponse": 20
   }
 }

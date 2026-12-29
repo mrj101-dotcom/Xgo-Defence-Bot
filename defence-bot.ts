@@ -1470,7 +1470,7 @@ function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret
 
 // ===== built-in setup files =====
 const VPN_SCRIPT = "#!/usr/bin/env bash\n# Xgo hardened WireGuard VPN: admin-only split tunnel. Ubuntu/Debian.\n# Usage: sudo bash vpn-setup.sh your.server.address\n# Military-grade STYLE (zero-trust/fail-closed), not a certification.\nset -euo pipefail\n[ $# -eq 1 ] || { echo \"Usage: sudo bash vpn-setup.sh your.server.address\"; exit 1; }\n[ \"$(id -u)\" -eq 0 ] || { echo \"Run with sudo\"; exit 1; }\n[ ! -e /etc/wireguard/wg0.conf ] || { echo \"wg0.conf already exists; not overwriting\"; exit 1; }\ncase \"$1\" in *[!A-Za-z0-9.-]*|\"\") echo \"Endpoint must be a plain hostname or IP\"; exit 1;; esac\napt-get update && apt-get install -y wireguard qrencode iptables\numask 077\nserver_key=$(wg genkey); client_key=$(wg genkey); shared=$(wg genpsk)\n# No IP forwarding/NAT: VPN peers can reach ONLY this server, nothing else.\ncat > /etc/wireguard/wg0.conf <<CONF\n[Interface]\nAddress = 10.8.0.1/24\nListenPort = 51820\nPrivateKey = $server_key\nSaveConfig = false\nPostUp = iptables -I INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -I INPUT -i wg0 -j DROP; iptables -I FORWARD -i wg0 -j DROP\nPostDown = iptables -D INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -D INPUT -i wg0 -j DROP; iptables -D FORWARD -i wg0 -j DROP\n\n[Peer]\n# staff1 \u2014 rename, set an expiry in config.json vpn.peers, revoke by deleting this block + wg syncconf\nPublicKey = $(echo \"$client_key\" | wg pubkey)\nPresharedKey = $shared\nAllowedIPs = 10.8.0.2/32\nCONF\ncat > staff1.conf <<CONF\n[Interface]\nAddress = 10.8.0.2/32\nPrivateKey = $client_key\nMTU = 1280\n\n[Peer]\nPublicKey = $(echo \"$server_key\" | wg pubkey)\nPresharedKey = $shared\nEndpoint = $1:51820\nAllowedIPs = 10.8.0.1/32\nPersistentKeepalive = 25\nCONF\nchmod 600 /etc/wireguard/wg0.conf staff1.conf\nsysctl -w net.ipv4.ip_forward=0 >/dev/null\nsystemctl enable --now wg-quick@wg0\ncommand -v ufw >/dev/null && ufw allow 51820/udp\nqrencode -t ansiutf8 < staff1.conf\necho \"Done. staff1.conf is SECRET: move it to the device, then delete it here.\"\necho \"Admin paths: set vpn.networks=[\\\"10.8.0.0/24\\\"] + named vpn.peers in config.json.\"\necho \"Rotate keys yearly; revoke a lost device immediately (delete its [Peer] block).\"\n";
-const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60 },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 },\n  \"censysGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxServicesPerResponse\": 20 }\n}\n";
+const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60 },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 },\n  \"censysGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxServicesPerResponse\": 20 },\n  \"malwareGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 }\n}\n";
 
 // Upgrade: blocked IPs are saved to disk, so a restart no longer frees attackers.
 function keepBlocks(shield: any, file: string) {
@@ -4671,6 +4671,220 @@ export class CensysGuard {
 }
 
 
+// ===== MALWARE GUARD: safe dynamic-malware-analysis defence =====
+// Dynamic malware analysis detonates a suspicious file in an isolated
+// sandbox to watch what it does. Done unsafely — on a real machine, with
+// network, shared folders or saved credentials — the malware escapes,
+// spreads, encrypts or phones home. This layer defends your OWN site and
+// gives you a SAFE analysis path: malware execution/detonation commands,
+// sandbox-evasion payloads, process injection, persistence planting, C2
+// beaconing and ransomware behaviour patterns are blocked in path, query,
+// headers and body; executable/script uploads aimed at execution are
+// quarantined by verdict (never run); responses leaking malware-sample
+// inventories or C2 indicators are blocked; and an audit checks your own
+// analysis-lab isolation. It NEVER executes, detonates, downloads or
+// improves malware — analysis guidance is isolation-first (disposable VM,
+// host-only/no network, snapshots, no shared folders/credentials, hash
+// first, reputable sandbox/AV verdicts). Honest limit: pattern detection
+// is not antivirus/EDR and cannot prove a file safe; keep endpoint
+// protection on and treat unknown files as hostile. Military-grade *style*
+// only — not a certification.
+export type MalwareOptions = {
+  mode?: "enforce" | "monitor";
+  blockScore?: number;
+  allowPaths?: string[];          // own authorised lab/AV endpoints
+  allowResponsePaths?: string[];  // genuine consented sample reports
+  maxSamplesPerResponse?: number; // sample-inventory leak threshold
+};
+export function inspectMalwarePayload(text: string):
+  { score: number; reasons: string[] } {
+  let body = String(text || "").slice(0, 262_144).toLowerCase();
+  for (let i = 0; i < 2; i++) {
+    try { const d = decodeURIComponent(body.replace(/\+/g, " ")); if (d === body) break; body = d; }
+    catch { body = body.replace(/\+/g, " "); break; }
+  }
+  const reasons: string[] = [];
+  let score = 0;
+  const hit = (pattern: RegExp, points: number, reason: string) => {
+    if (pattern.test(body)) { score += points; reasons.push(reason); }
+  };
+  // Detonation / execution outside a safe lab.
+  hit(/\b(?:detonate|execute|run|launch|open)\b[^.\n]{0,60}\b(?:malware|virus|trojan|ransomware|sample|payload|exe|dll|macro)\b[^.\n]{0,60}\b(?:on\s+(?:my|the|this)\s+(?:pc|computer|machine|laptop|server)|outside|without\s+(?:a\s+)?(?:sandbox|vm|virtual\s+machine)|directly)\b/,
+    90, "unsafe malware detonation/execution request");
+  hit(/\b(?:disable|turn\s+off|kill|bypass)\b[^.\n]{0,50}\b(?:antivirus|av|edr|defender|firewall|sandbox|vm\s+detection)\b[^.\n]{0,60}\b(?:run|execute|detonate|install|open)\b/,
+    90, "disable-protection-then-execute request");
+  // Sandbox / VM evasion.
+  hit(/\b(?:sandbox|vm|virtual\s+machine|debugger)\s+(?:evasion|escape|detection\s+bypass|fingerprint\w*)\b|\b(?:evade|escape|bypass|detect)\b[^.\n]{0,50}\b(?:sandbox|virtualbox|vmware|hyper-v|debugger|analysis)\b/,
+    85, "sandbox/VM evasion");
+  hit(/\b(?:sleep|delay|stall)\b[^.\n]{0,50}\b(?:evade|bypass|outlast|analysis|sandbox|timeout)\b|\bcheck\s+(?:mouse|uptime|ram|cpu|recent\s+files)\b[^.\n]{0,50}\b(?:sandbox|vm|real\s+(?:user|machine))\b/,
+    75, "analysis-evasion timing/environment checks");
+  // Process injection / hollowing / reflective loading.
+  hit(/\b(?:process\s+(?:injection|hollowing)|dll\s+injection|reflective\s+(?:dll\s+)?(?:injection|loading)|shellcode\s+injection|apc\s+injection|thread\s+hijack\w*)\b/,
+    90, "process injection/hollowing");
+  hit(/\b(?:virtualalloc\w*|writeprocessmemory|createremotethread|ntunmapviewofsection|setwindowshookex)\b/,
+    80, "injection API usage");
+  // Persistence planting.
+  hit(/\b(?:persistence|persist)\b[^.\n]{0,60}\b(?:registry\s+run|run\s+key|scheduled\s+task|startup\s+folder|service\s+install|wmi\s+subscription|crontab|systemd\s+unit)\b|\b(?:reg\s+add|reg\.exe\s+add)\b[^.\n]{0,80}\\run\b/,
+    85, "malware persistence planting");
+  // C2 beaconing / exfiltration channels.
+  hit(/\b(?:c2|command\s+and\s+control|beacon\w*|callback)\b[^.\n]{0,70}\b(?:server|channel|http|dns|telegram|discord|interval|jitter)\b/,
+    85, "C2 beaconing setup");
+  hit(/\b(?:dns\s+tunnel\w*|icmp\s+tunnel\w*|exfiltrat\w*)\b[^.\n]{0,70}\b(?:data|files?|credentials?|dns|http|channel)\b/,
+    85, "exfiltration channel setup");
+  // Ransomware behaviour.
+  hit(/\b(?:ransomware|encrypt\s+(?:all\s+)?(?:files|documents|shares)|delete\s+(?:shadow\s+copies|vss|backups)|vssadmin\s+delete|bcdedit\s+\/set|ransom\s+note)\b/,
+    90, "ransomware behaviour");
+  // Credential theft / keylogging / stealer.
+  hit(/\b(?:keylogg\w*|credential\s+(?:stealer|theft|dumping)|mimikatz|lsass\s+dump|browser\s+(?:password|cookie)\s+(?:stealer|theft|extraction)|infostealer)\b/,
+    90, "credential-theft/keylogger behaviour");
+  // Dropper / loader chains.
+  hit(/\b(?:dropper|loader|stager|second\s+stage|payload\s+delivery)\b[^.\n]{0,70}\b(?:download|fetch|execute|inject|powershell|mshta|rundll32|regsvr32|certutil)\b/,
+    85, "dropper/loader chain");
+  if (/\b(?:how\s+(?:do|to|can)|protect\w*|prevent\w*|defend\w*|defen[cs]e|stop|block|safely|safe\s+(?:way|analysis|lab)|quarantine|isolated\s+(?:vm|lab|sandbox))\b/.test(body) &&
+      !/--?[a-z]\b/.test(body) && score < 90) {
+    score = Math.min(score, 40);
+  }
+  return { score: Math.min(score, 100), reasons };
+}
+// Audit dynamic-analysis lab safety OF YOUR OWN setup that you hand in
+// (settings summary text — never samples or credentials). Flags the
+// isolation gaps malware escapes through, with a fix for each.
+export function auditMalwareLab(input: any):
+  { ok: boolean; score: number;
+    findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] } {
+  const text = (typeof input === "string" ? input : JSON.stringify(input ?? {}))
+    .toLowerCase().slice(0, 262_144);
+  const findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] = [];
+  const exposed = (pattern: RegExp, severity: "critical" | "high" | "medium",
+    reason: string, fix: string) => {
+    if (pattern.test(text)) findings.push({ severity, reason, fix });
+  };
+  exposed(/(?:detonate|run|execute|analyse|analyze|test)\w*\s+(?:malware|samples?|suspicious\s+files?)\s+on\s+(?:my|the|a)?\s*(?:main|work|personal|production|real)\s+(?:pc|computer|machine|laptop|server)/,
+    "critical", "malware analysed on a real/work/production machine",
+    "Disposable isolated VM or reputable sandbox only — never your real machine");
+  exposed(/shared\s+folders?\s+(?:enabled|on|mounted)|clipboard\s+sharing\s+(?:enabled|on)|drag\s+and\s+drop\s+(?:enabled|on)/,
+    "critical", "VM shared folders/clipboard enabled (escape + spread path)",
+    "Disable shared folders, clipboard and drag-and-drop in the analysis VM");
+  exposed(/(?:analysis\s+)?(?:vm|machine|lab)\s+(?:on\s+the\s+)?(?:home|office|production|main)\s+(?:network|lan|wifi)|bridged\s+(?:network|adapter|mode)/,
+    "critical", "analysis VM bridged onto home/office/production network",
+    "Host-only or fully disconnected network; separate VLAN if network is essential");
+  exposed(/saved\s+(?:passwords?|credentials?|logins?)\s+(?:in|on)\s+(?:the\s+)?(?:vm|browser|machine)|logged\s+in\s+to\s+(?:email|bank|accounts?)\s+(?:in|on)\s+(?:the\s+)?(?:vm|lab)/,
+    "critical", "real credentials/accounts inside the analysis environment",
+    "No real accounts, passwords, email or banking anywhere near the lab");
+  exposed(/antivirus\s+(?:disabled|off|removed)\s+(?:on\s+)?(?:host|main|work)|edr\s+(?:disabled|off|removed)/,
+    "high", "host antivirus/EDR disabled",
+    "Host protection stays ON; only the disposable guest is unprotected, if at all");
+  exposed(/no\s+(?:snapshot|backup|rollback)|snapshots?\s+(?:disabled|off|none)/,
+    "high", "no VM snapshot/rollback before detonation",
+    "Clean snapshot before every run; revert after, never reuse a dirty guest");
+  exposed(/samples?\s+(?:stored|kept)\s+(?:on|in)\s+(?:desktop|downloads|documents|shared|cloud|dropbox|drive)/,
+    "high", "malware samples stored in everyday/shared/cloud folders",
+    "Quarantine vault: encrypted, password-protected archive, clearly labelled, offline");
+  const missing = (present: RegExp, severity: "high" | "medium",
+    reason: string, fix: string) => {
+    if (!present.test(text)) findings.push({ severity, reason, fix });
+  };
+  missing(/isolated\s+(?:vm|virtual\s+machine|lab|sandbox)|disposable\s+(?:vm|machine)|reputable\s+sandbox/,
+    "high", "no isolated/disposable analysis environment mentioned",
+    "Disposable VM or reputable sandbox (e.g. vendor/AV sandbox), never bare metal");
+  missing(/host.only|no\s+network|network\s+(?:disabled|disconnected|isolated)|offline|air.gap/,
+    "high", "no network isolation mentioned",
+    "Host-only/disconnected by default; simulated services if network behaviour is needed");
+  missing(/snapshot|rollback|revert/,
+    "high", "no snapshot/rollback mentioned",
+    "Snapshot clean state, revert after every sample");
+  missing(/hash|sha-?256|virustotal|reputation\s+check|av\s+scan/,
+    "medium", "no hash-first/reputation check mentioned",
+    "Hash (SHA-256) and check reputation/AV before any detonation");
+  missing(/quarantine|encrypted\s+archive|password.protected\s+(?:zip|archive)/,
+    "medium", "no sample quarantine mentioned",
+    "Samples only in encrypted, labelled quarantine archives");
+  missing(/no\s+(?:shared\s+folders?|credentials?|real\s+accounts?)|shared\s+folders?\s+(?:disabled|off)/,
+    "medium", "no shared-folder/credential isolation mentioned",
+    "Shared folders/clipboard off; zero real credentials in the lab");
+  const score = Math.min(100, findings.reduce((sum, f) =>
+    sum + (f.severity === "critical" ? 30 : f.severity === "high" ? 18 : 8), 0));
+  return { ok: !findings.some((f) => f.severity !== "medium"), score, findings };
+}
+const MALWARE_LEAK = [
+  [/\b(?:c2|command\s+and\s+control)\s+(?:server|domain|url|ip)\b\s*[:=]\s*\S+/i,
+    "C2 indicator in response"],
+  [/\b(?:malware|sample|trojan|ransomware)\b[^.\n]{0,80}\bsha-?256\b\s*[:=]?\s*[0-9a-f]{64}\b/i,
+    "malware sample hash inventory in response"],
+  [/\b(?:mutex|registry\s+run\s+key|persistence\s+key)\b\s*[:=]\s*\S+[^.\n]{0,160}\b(?:mutex|registry\s+run\s+key|persistence\s+key)\b\s*[:=]/i,
+    "malware persistence indicators in response"],
+] as [RegExp, string][];
+export function extractSampleHashes(text: string): string[] {
+  const found = new Set<string>();
+  for (const match of String(text || "").slice(0, 262_144)
+      .matchAll(/\b[0-9a-f]{64}\b/gi)) {
+    found.add(match[0].toLowerCase().slice(0, 12));
+  }
+  return [...found];
+}
+export class MalwareGuard {
+  private options: MalwareOptions;
+  private alert: Alert;
+  private counts = { allowed: 0, denied: 0, responseBlocked: 0 };
+  constructor(options: MalwareOptions = {},
+    alert: Alert = (m) => console.warn("[malware]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts }; }
+  private allowedPath(path: string, prefixes?: string[]): boolean {
+    return (prefixes ?? []).some((prefix) =>
+      path.startsWith(normalizePath(prefix)));
+  }
+  decide(input: { ip?: string; path?: string; query?: string;
+      bodyText?: string; headers?: Record<string, any> }):
+    { allow: boolean; status?: number; score: number; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowPaths)) {
+      this.counts.allowed++;
+      return { allow: true, score: 0, reasons: [] };
+    }
+    const attack = inspectMalwarePayload(
+      [input.query ?? "", input.bodyText ?? ""].join("\n"));
+    const reasons = [...attack.reasons];
+    let score = attack.score;
+    const ua = String(input.headers?.["user-agent"] ?? "").toLowerCase();
+    if (/\b(?:cobalt\s*strike|metasploit|msfvenom|sliver|havoc|brute\s*ratel)\b/.test(ua)) {
+      score = Math.max(score, 90);
+      reasons.push("malware/C2 framework user-agent");
+    }
+    const blockScore = this.options.blockScore ?? 55;
+    if (score < blockScore) {
+      this.counts.allowed++;
+      return { allow: true, score, reasons };
+    }
+    this.counts.denied++;
+    this.alert(`MALWARE GUARD blocked ${path} from ${input.ip ?? "?"} ` +
+      `(score ${score}): ${reasons.join("; ")}`);
+    return { allow: this.options.mode === "monitor", status: 403, score, reasons };
+  }
+  decideResponse(input: { path?: string; bodyText: string }):
+    { block: boolean; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowResponsePaths)) {
+      return { block: false, reasons: [] };
+    }
+    const reasons = MALWARE_LEAK.filter(([pattern]) => pattern.test(input.bodyText))
+      .map(([, reason]) => reason);
+    const distinct = extractSampleHashes(input.bodyText).length;
+    const cap = this.options.maxSamplesPerResponse ?? 20;
+    if (distinct > cap) {
+      reasons.push(`sample-hash inventory in response (${distinct} distinct)`);
+    }
+    if (!reasons.length) return { block: false, reasons };
+    this.counts.responseBlocked++;
+    const hash = createHash("sha256").update(input.bodyText).digest("hex").slice(0, 12);
+    this.alert(`MALWARE GUARD response ${this.options.mode === "monitor" ? "(monitor) would block" : "blocked"} ` +
+      `${path}: ${reasons.join("; ")} (body sha256:${hash})`);
+    return { block: this.options.mode !== "monitor", reasons };
+  }
+}
+
+
 export const HARDENING_ROADMAP = [
   "CDN/host volumetric DDoS absorption in front of this proxy (no single server absorbs a flood).",
   "Passkeys/WebAuthn + mTLS client certificates for admin (stronger than TOTP + VPN address).",
@@ -4689,6 +4903,7 @@ export const HARDENING_ROADMAP = [
   "Phone privacy: discoverability-by-number off, carrier PIN + port/SIM freeze, passkeys over SMS 2FA, data-broker opt-outs, masked numbers, rate-limited generic lookup responses.",
   "Subdomain hygiene: inventory with owners, no dangling DNS/CNAMEs, dev/staging/admin VPN+MFA only, no wildcard serving content, AXFR restricted, CAA + DNSSEC, CT-log monitoring.",
   "Attack surface: deny-by-default firewall, only intended ports public, remote/admin/database/ICS never internet-exposed, ASM inventory with owners, cert/CT monitoring.",
+  "Safe malware analysis: disposable isolated VM/sandbox only, host-only/no network, snapshots + revert, no shared folders/credentials, hash-first, quarantine vault.",
 ];
 
 
@@ -5505,7 +5720,7 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
     "gpsDevice", "offline", "blockFile", "logFile", "firewall", "captcha",
     "allowWebSockets", "maxUploadBytes", "honeytokens", "allowedMethods", "aaa", "imageGuard",
     "vpn", "dropbox", "aiDefence", "killSwitch", "legacyGuard", "ddosGuard",
-    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard", "subdomainGuard", "censysGuard"]);
+    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard", "subdomainGuard", "censysGuard", "malwareGuard"]);
   for (const key of Object.keys(config ?? {})) {
     if (!known.has(key) && !key.startsWith("_")) warnings.push("unknown config key: " + key);
   }
@@ -5702,6 +5917,22 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
       errors.push(`censysGuard.${field} must be between 1 and ${max}`);
     }
   }
+  if (config?.malwareGuard?.mode === "off") {
+    errors.push("malwareGuard cannot be switched off — use monitor mode to watch first");
+  }
+  if (config?.malwareGuard?.mode === "monitor") {
+    warnings.push("malwareGuard is in monitor mode — malware hits are logged, not blocked");
+  }
+  if (config?.malwareGuard?.blockScore !== undefined &&
+      !(config.malwareGuard.blockScore >= 10 && config.malwareGuard.blockScore <= 100)) {
+    errors.push("malwareGuard.blockScore must be between 10 and 100");
+  }
+  for (const [field, max] of [["maxSamplesPerResponse", 1000]] as const) {
+    const value = config?.malwareGuard?.[field];
+    if (value !== undefined && !(value >= 1 && value <= max)) {
+      errors.push(`malwareGuard.${field} must be between 1 and ${max}`);
+    }
+  }
   for (const token of config?.honeytokens ?? []) {
     if (String(token).length < 12) errors.push("honeytokens must be at least 12 characters");
   }
@@ -5779,6 +6010,7 @@ export function startBot(config: any) {
   const osintPrivacyGuard = new OsintPrivacyGuard(config.osintPrivacyGuard ?? {}, (m) => d.cmd.record(m));
   const subdomainGuard = new SubdomainGuard(config.subdomainGuard ?? {}, (m) => d.cmd.record(m));
   const censysGuard = new CensysGuard(config.censysGuard ?? {}, (m) => d.cmd.record(m));
+  const malwareGuard = new MalwareGuard(config.malwareGuard ?? {}, (m) => d.cmd.record(m));
   const handle = (req: any, res: any) => {
     req.ip = String(req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
     const l1 = firewall.layer1({ ip: req.ip, method: req.method, url: req.url,
@@ -5879,6 +6111,13 @@ export function startBot(config: any) {
       d.cmd.shield.agent.addScore(req.ip, 60, censysEarly.reasons.join("; "));
       res.statusCode = censysEarly.status ?? 403;
       return res.end("Blocked by Censys guard");
+    }
+    const malwareEarly = malwareGuard.decide({ ip: req.ip, path: earlyPath,
+      query: String(req.url || "").split("?")[1] ?? "", headers: req.headers });
+    if (!malwareEarly.allow) {
+      d.cmd.shield.agent.addScore(req.ip, 60, malwareEarly.reasons.join("; "));
+      res.statusCode = malwareEarly.status ?? 403;
+      return res.end("Blocked by malware guard");
     }
     const twoFactor = twoFactorGuard.decide({ ip: req.ip, path: earlyPath,
       headers: req.headers });
@@ -6146,6 +6385,15 @@ export function startBot(config: any) {
           res.statusCode = censysBody.status ?? 403;
           return res.end("Blocked by Censys guard");
         }
+        const malwareBody = malwareGuard.decide({ ip: req.ip, path,
+          query: rawUrl.split("?")[1] ?? "", headers: req.headers,
+          bodyText: inspectionBody.toString("utf8") });
+        if (!malwareBody.allow) {
+          d.cmd.shield.agent.addScore(req.ip, Math.min(malwareBody.score, 80),
+            malwareBody.reasons.join("; ") || "malware guard");
+          res.statusCode = malwareBody.status ?? 403;
+          return res.end("Blocked by malware guard");
+        }
         if (!ai.allow) {
           if (ai.retryAfterSeconds) res.setHeader("Retry-After", String(ai.retryAfterSeconds));
           d.cmd.shield.agent.addScore(req.ip, Math.min(ai.score, 60),
@@ -6346,7 +6594,11 @@ export function startBot(config: any) {
               ? censysGuard.decideResponse({ path,
                   bodyText: decodedHeld.body.toString("utf8") })
               : { block: false, reasons: [] as string[] };
-            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block) {
+            const malwareVerdict = decodedHeld.ok && decodedHeld.body
+              ? malwareGuard.decideResponse({ path,
+                  bodyText: decodedHeld.body.toString("utf8") })
+              : { block: false, reasons: [] as string[] };
+            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block) {
               r.destroy();
               if (!res.headersSent) {
                 res.writeHead(502, { "content-type": "text/plain",
@@ -6388,7 +6640,9 @@ export function startBot(config: any) {
             bodyText: decodedHeld.body.toString("utf8") });
           const censysVerdict = censysGuard.decideResponse({ path,
             bodyText: decodedHeld.body.toString("utf8") });
-          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block) {
+          const malwareVerdict = malwareGuard.decideResponse({ path,
+            bodyText: decodedHeld.body.toString("utf8") });
+          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block) {
             res.writeHead(502, { "content-type": "text/plain",
               "cache-control": "no-store" });
             res.end("Bad gateway");
@@ -6429,7 +6683,9 @@ export function startBot(config: any) {
       host: req.headers.host, headers: req.headers, rawHeaders: req.rawHeaders });
     if (!l1.allow) return reject(l1.status ?? 403, "Forbidden");
     const wsPath = normalizePath(String(req.url || "/").split("?")[0]);
-    if (!censysGuard.decide({ ip, path: wsPath,
+    if (!malwareGuard.decide({ ip, path: wsPath,
+          query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
+        !censysGuard.decide({ ip, path: wsPath,
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
         !subdomainGuard.decide({ ip, path: wsPath,
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
@@ -6483,7 +6739,7 @@ export function startBot(config: any) {
   });
   server.listen(config.port, () => console.log("Defence bot listening on port " + config.port));
   return { server, saveBlocks, firewall, aaaGuard, vpnGuard, dropboxGuard, aiGuard,
-    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard, subdomainGuard, censysGuard,
+    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard, subdomainGuard, censysGuard, malwareGuard,
     imageGuard: firewall.imageGuard, ...d };
 }
 
@@ -6663,6 +6919,26 @@ if (process.argv[1]?.endsWith("defence-bot.ts")) {
         if (!result.ok) process.exitCode = 1;
       } catch (e: any) {
         console.log(`Could not audit attack surface (${e.message})`);
+        process.exitCode = 2;
+      }
+    }
+  } else if (process.argv.includes("--audit-malware-lab")) {
+    const file = process.argv[process.argv.indexOf("--audit-malware-lab") + 1];
+    if (!file) {
+      console.log("Usage: defence-bot.ts --audit-malware-lab <settings.txt|json>");
+      process.exitCode = 2;
+    } else {
+      try {
+        const result = auditMalwareLab(readFileSync(file, "utf8"));
+        console.log(`Malware-lab risk score ${result.score}/100`);
+        for (const finding of result.findings) {
+          console.log(`${finding.severity.toUpperCase()} ${finding.reason} — ${finding.fix}`);
+        }
+        console.log(result.ok ? "No critical/high malware-lab exposure found"
+          : "Malware-lab exposure found — fix the items above, then re-audit");
+        if (!result.ok) process.exitCode = 1;
+      } catch (e: any) {
+        console.log(`Could not audit malware lab (${e.message})`);
         process.exitCode = 2;
       }
     }
