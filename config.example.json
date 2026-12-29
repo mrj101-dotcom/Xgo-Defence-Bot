@@ -217,5 +217,13 @@
     "allowPaths": [],
     "allowResponsePaths": [],
     "maxCapturesPerResponse": 20
+  },
+  "whatsappGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "maxDistinctNumbersPerHour": 20,
+    "maxPhonesPerResponse": 10
   }
 }

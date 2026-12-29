@@ -1470,7 +1470,7 @@ function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret
 
 // ===== built-in setup files =====
 const VPN_SCRIPT = "#!/usr/bin/env bash\n# Xgo hardened WireGuard VPN: admin-only split tunnel. Ubuntu/Debian.\n# Usage: sudo bash vpn-setup.sh your.server.address\n# Military-grade STYLE (zero-trust/fail-closed), not a certification.\nset -euo pipefail\n[ $# -eq 1 ] || { echo \"Usage: sudo bash vpn-setup.sh your.server.address\"; exit 1; }\n[ \"$(id -u)\" -eq 0 ] || { echo \"Run with sudo\"; exit 1; }\n[ ! -e /etc/wireguard/wg0.conf ] || { echo \"wg0.conf already exists; not overwriting\"; exit 1; }\ncase \"$1\" in *[!A-Za-z0-9.-]*|\"\") echo \"Endpoint must be a plain hostname or IP\"; exit 1;; esac\napt-get update && apt-get install -y wireguard qrencode iptables\numask 077\nserver_key=$(wg genkey); client_key=$(wg genkey); shared=$(wg genpsk)\n# No IP forwarding/NAT: VPN peers can reach ONLY this server, nothing else.\ncat > /etc/wireguard/wg0.conf <<CONF\n[Interface]\nAddress = 10.8.0.1/24\nListenPort = 51820\nPrivateKey = $server_key\nSaveConfig = false\nPostUp = iptables -I INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -I INPUT -i wg0 -j DROP; iptables -I FORWARD -i wg0 -j DROP\nPostDown = iptables -D INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -D INPUT -i wg0 -j DROP; iptables -D FORWARD -i wg0 -j DROP\n\n[Peer]\n# staff1 \u2014 rename, set an expiry in config.json vpn.peers, revoke by deleting this block + wg syncconf\nPublicKey = $(echo \"$client_key\" | wg pubkey)\nPresharedKey = $shared\nAllowedIPs = 10.8.0.2/32\nCONF\ncat > staff1.conf <<CONF\n[Interface]\nAddress = 10.8.0.2/32\nPrivateKey = $client_key\nMTU = 1280\n\n[Peer]\nPublicKey = $(echo \"$server_key\" | wg pubkey)\nPresharedKey = $shared\nEndpoint = $1:51820\nAllowedIPs = 10.8.0.1/32\nPersistentKeepalive = 25\nCONF\nchmod 600 /etc/wireguard/wg0.conf staff1.conf\nsysctl -w net.ipv4.ip_forward=0 >/dev/null\nsystemctl enable --now wg-quick@wg0\ncommand -v ufw >/dev/null && ufw allow 51820/udp\nqrencode -t ansiutf8 < staff1.conf\necho \"Done. staff1.conf is SECRET: move it to the device, then delete it here.\"\necho \"Admin paths: set vpn.networks=[\\\"10.8.0.0/24\\\"] + named vpn.peers in config.json.\"\necho \"Rotate keys yearly; revoke a lost device immediately (delete its [Peer] block).\"\n";
-const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60 },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 },\n  \"censysGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxServicesPerResponse\": 20 },\n  \"malwareGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"staticGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"scamGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"protectedBrands\": [] },\n  \"videoToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxCapturesPerResponse\": 20 }\n}\n";
+const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60 },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 },\n  \"censysGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxServicesPerResponse\": 20 },\n  \"malwareGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"staticGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"scamGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"protectedBrands\": [] },\n  \"videoToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxCapturesPerResponse\": 20 },\n  \"whatsappGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 }\n}\n";
 
 // Upgrade: blocked IPs are saved to disk, so a restart no longer frees attackers.
 function keepBlocks(shield: any, file: string) {
@@ -5546,6 +5546,183 @@ export class VideoToolsGuard {
 }
 
 
+// ===== WHATSAPP GUARD (WhatsAppGhost-style account-takeover defence) =====
+// WhatsAppGhost-style toolkits bundle generators/tools aimed at WhatsApp
+// accounts: pairing-code/QR hijack, linked-device takeover, registration
+// code theft, SIM-swap and fake verify pages. This layer blocks those
+// patterns for your own site/users, caps number enumeration, blocks
+// session/pairing leaks in responses, and audits your own WhatsApp
+// hardening. It never pairs, registers, messages or takes over any
+// account, and never asks for or logs a code. Honest limit: a proxy
+// cannot stop a victim typing a code into a fake page elsewhere, or a
+// carrier SIM swap — two-step PIN, linked-device reviews, carrier port
+// freeze and never sharing codes are the backstops. Military-grade
+// *style* only — not a certification.
+export type WhatsAppOptions = {
+  mode?: "enforce" | "monitor";
+  blockScore?: number;
+  allowPaths?: string[];          // own authorised training/support endpoints
+  allowResponsePaths?: string[];  // genuine consented exports
+  maxDistinctNumbersPerHour?: number;
+  maxPhonesPerResponse?: number;
+};
+export function inspectWhatsAppPayload(text: string):
+  { score: number; reasons: string[] } {
+  let body = String(text || "").slice(0, 262_144).toLowerCase();
+  for (let i = 0; i < 2; i++) {
+    try { const d = decodeURIComponent(body.replace(/\+/g, " ")); if (d === body) break; body = d; }
+    catch { body = body.replace(/\+/g, " "); break; }
+  }
+  const reasons: string[] = []; let score = 0;
+  const hit = (pattern: RegExp, points: number, reason: string) => {
+    if (pattern.test(body)) { score += points; reasons.push(reason); }
+  };
+  hit(/\bwhatsapp\s*ghost\b|\bwhatsappghost\b[^.\n]{0,80}\b(?:install|generator|tool|hack|pair|code|ban|spam)\b/,
+    95, "WhatsAppGhost-style takeover toolkit");
+  hit(/\b(?:pairing\s+code|link(?:ed)?\s+device|qr\s+code)\b[^.\n]{0,80}\b(?:hijack|steal|trick|victim|their|someone|target|send\s+(?:me|us)|enter\s+(?:the|this|your))\b|\b(?:hijack|take\s*over|steal)\b[^.\n]{0,60}\bwhatsapp\b|\bwhatsapp\b[^.\n]{0,60}\b(?:hijack|takeover|hack(?:ing)?\s+(?:account|number|phone))\b/,
+    95, "WhatsApp pairing/linked-device hijack");
+  hit(/\b(?:whatsapp\s+)?(?:registration|verification|otp|sms|6[-\s]?digit)\s+code\b[^.\n]{0,80}\b(?:send|share|give|tell|forward|enter|victim|their|steal|intercept|bypass)\b|\b(?:bypass|intercept|steal|guess|brute)\b[^.\n]{0,60}\bwhatsapp\b[^.\n]{0,40}\b(?:code|otp|verification|registration|two[-\s]?step|pin)\b/,
+    95, "WhatsApp registration-code theft/bypass");
+  hit(/\bsim\s*(?:swap|swapping|jack)\b[^.\n]{0,80}\b(?:whatsapp|number|victim|target|carrier|port)\b|\bport\s+(?:their|victim|target)\s+number\b|\bcarrier\b[^.\n]{0,60}\b(?:swap|port|replace)\b[^.\n]{0,60}\bsim\b/,
+    90, "SIM-swap/port-out account takeover");
+  hit(/\b(?:fake|clone|phishing)\b[^.\n]{0,60}\bwhatsapp\b[^.\n]{0,60}\b(?:login|verify|verification|pair|qr|code|page|site)\b|\bwhatsapp\b[^.\n]{0,60}\b(?:verify|verification|pairing)\s+(?:page|site|link)\b[^.\n]{0,60}\b(?:enter|code|qr|scan)\b/,
+    95, "fake WhatsApp verify/pairing page");
+  hit(/\b(?:bulk|mass|check|enumerate|scan|validate)\b[^.\n]{0,60}\bwhatsapp\b[^.\n]{0,60}\b(?:numbers?|accounts?|registered|exists?|online|profile)\b|\bwhatsapp\b[^.\n]{0,60}\b(?:number\s+checker|bulk\s+(?:sender|messag)|spam\s+(?:bot|sender)|ban(?:ner)?\s+tool|unban\s+tool)\b/,
+    90, "WhatsApp number enumeration/bulk abuse");
+  hit(/\b(?:baileys|whatsapp-web\.js|venom|wppconnect)\b[^.\n]{0,100}\b(?:hijack|steal|session|auth|pair|victim|their|target|spam|bulk)\b|\b(?:creds\.json|auth_info_baileys|whatsapp\s+session\s+(?:file|token|steal))\b/,
+    90, "WhatsApp session/auth theft");
+  hit(/\b(?:send|share|give)\b[^.\n]{0,50}\b(?:the\s+)?(?:8[-\s]?character\s+)?(?:pairing\s+)?code\b[^.\n]{0,60}\b(?:whatsapp|link|device|verify)\b/,
+    85, "pairing-code solicitation");
+  if (/\b(?:how\s+(?:do|to|can)|protect\w*|prevent\w*|defend\w*|defen[cs]e|stop|block|detect|audit\s+(?:my|our|your\s+own)|harden\w*|secure\s+(?:my|our)|never\s+share)\b/.test(body) &&
+      score < 95) score = Math.min(score, 40);
+  return { score: Math.min(score, 100), reasons };
+}
+export function auditWhatsAppSecurity(input: any):
+  { ok: boolean; score: number;
+    findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] } {
+  const text = (typeof input === "string" ? input : JSON.stringify(input ?? {}))
+    .toLowerCase().slice(0, 262_144);
+  const findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] = [];
+  const exposed = (pattern: RegExp, severity: "critical" | "high" | "medium", reason: string, fix: string) => {
+    if (pattern.test(text)) findings.push({ severity, reason, fix });
+  };
+  exposed(/two[-\s]?step\s+(?:verification\s+)?(?:off|disabled|not\s+(?:set|enabled))|no\s+(?:whatsapp\s+)?(?:pin|two[-\s]?step)/,
+    "critical", "WhatsApp two-step verification PIN off",
+    "Turn on two-step verification with a PIN only you know + recovery email");
+  exposed(/(?<!never\s)share\s+(?:the\s+)?(?:code|pairing|otp)|codes?\s+(?:shared|given)\s+to\s+(?:support|anyone)|support\s+(?:asks|asked)\s+for\s+(?:the\s+)?code/,
+    "critical", "codes shared with others — WhatsApp/support never need your code",
+    "Never share registration/pairing codes with anyone, including 'support'");
+  exposed(/linked\s+devices?\s+(?:unknown|never\s+(?:checked|reviewed))|unknown\s+(?:linked\s+)?device/,
+    "critical", "unknown/unreviewed linked devices",
+    "Review Linked Devices now, log out anything unknown, re-check after any scare");
+  exposed(/sim\s+(?:no\s+pin|pin\s+off)|no\s+(?:carrier|port|sim)\s+(?:pin|freeze|lock)|port\s+freeze\s+off/,
+    "high", "no carrier PIN/port freeze — SIM swap risk",
+    "Carrier account PIN + port/SIM-change freeze; SIM PIN on the phone");
+  exposed(/backups?\s+(?:unencrypted|not\s+encrypted)|cloud\s+backup\s+without\s+(?:encryption|password)/,
+    "high", "unencrypted chat backups",
+    "End-to-end encrypted backups with a strong password you store safely");
+  exposed(/profile\s+photo\s+(?:public|everyone)|last\s+seen\s+(?:public|everyone)|about\s+(?:public|everyone)/,
+    "medium", "profile/last-seen public — enumeration/impersonation fodder",
+    "Privacy: photo/about/last-seen to contacts (or nobody), groups to contacts");
+  exposed(/screen\s+lock\s+(?:off|disabled)|no\s+(?:phone|screen)\s+lock|whatsapp\s+(?:app\s+)?lock\s+off/,
+    "high", "no phone/app screen lock",
+    "Phone lock + WhatsApp fingerprint/face lock; auto-lock quickly");
+  const missing = (present: RegExp, severity: "high" | "medium", reason: string, fix: string) => {
+    if (!present.test(text)) findings.push({ severity, reason, fix });
+  };
+  missing(/two[-\s]?step|registration\s+lock/, "high",
+    "no two-step verification mentioned", "Enable two-step PIN + recovery email");
+  missing(/linked\s+devices?\s+(?:review|checked|audit)|log\s+out\s+unknown/, "high",
+    "no linked-device review mentioned", "Review Linked Devices regularly; log out unknowns");
+  missing(/carrier\s+(?:pin|freeze)|port\s+freeze|sim\s+pin/, "high",
+    "no carrier PIN/port freeze mentioned", "Carrier PIN + port/SIM freeze against SIM swap");
+  missing(/never\s+share\s+(?:codes?|otp)|codes?\s+never\s+shared/, "high",
+    "no never-share-codes rule mentioned", "Teach: registration/pairing codes are never shared");
+  missing(/encrypted\s+backups?|backup\s+encryption/, "medium",
+    "no encrypted backups mentioned", "End-to-end encrypted backups on");
+  missing(/screen\s+lock|app\s+lock|fingerprint\s+lock|face\s+lock/, "medium",
+    "no screen/app lock mentioned", "Phone + WhatsApp app lock on");
+  const score = Math.min(100, findings.reduce((s, f) =>
+    s + (f.severity === "critical" ? 30 : f.severity === "high" ? 18 : 8), 0));
+  return { ok: !findings.some((f) => f.severity !== "medium"), score, findings };
+}
+export class WhatsAppGuard {
+  private options: WhatsAppOptions;
+  private alert: Alert;
+  private counts = { allowed: 0, denied: 0, responseBlocked: 0 };
+  private numbers = new Map<string, Map<string, number>>();
+  constructor(options: WhatsAppOptions = {},
+    alert: Alert = (m) => console.warn("[whatsapp]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts }; }
+  private allowedPath(path: string, prefixes?: string[]): boolean {
+    return (prefixes ?? []).some((prefix) => path.startsWith(normalizePath(prefix)));
+  }
+  decide(input: { ip?: string; path?: string; query?: string;
+      bodyText?: string; headers?: Record<string, any> }):
+    { allow: boolean; status?: number; score: number; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowPaths)) {
+      this.counts.allowed++; return { allow: true, score: 0, reasons: [] };
+    }
+    const ua = String(input.headers?.["user-agent"] ?? "");
+    const text = [input.query ?? "", input.bodyText ?? "", ua].join("\n");
+    const attack = inspectWhatsAppPayload(text);
+    const reasons = [...attack.reasons]; let score = attack.score;
+    if (/whatsappghost/i.test(ua)) { score = Math.max(score, 90); reasons.push("WhatsAppGhost user-agent"); }
+    // Enumeration cap: many distinct numbers probed from one source.
+    const ip = input.ip ?? "?";
+    const found = text.match(/\+?\d[\d\s-]{7,}\d/g) ?? [];
+    if (found.length) {
+      const now = Date.now();
+      let seen = this.numbers.get(ip);
+      if (!seen) { seen = new Map(); this.numbers.set(ip, seen); }
+      for (const [h, ts] of seen) if (now - ts > 3_600_000) seen.delete(h);
+      for (const raw of found) {
+        const digits = raw.replace(/\D/g, "");
+        if (digits.length >= 8 && digits.length <= 15)
+          seen.set(createHash("sha256").update(digits).digest("hex").slice(0, 12), now);
+      }
+      if (seen.size > (this.options.maxDistinctNumbersPerHour ?? 20)) {
+        score = Math.max(score, 90);
+        reasons.push(`WhatsApp number enumeration (${seen.size} distinct numbers/hour)`);
+      }
+    }
+    const blockScore = this.options.blockScore ?? 55;
+    if (score < blockScore) { this.counts.allowed++; return { allow: true, score, reasons }; }
+    this.counts.denied++;
+    this.alert(`WHATSAPP GUARD blocked ${path} from ${ip} (score ${score}): ${reasons.join("; ")}`);
+    return { allow: this.options.mode === "monitor", status: 403, score, reasons };
+  }
+  decideResponse(input: { path?: string; bodyText: string }):
+    { block: boolean; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowResponsePaths)) return { block: false, reasons: [] };
+    const reasons: string[] = [];
+    const body = input.bodyText;
+    if (/creds\.json|auth_info_baileys|whatsapp\s+session\s+(?:token|file)|"noiseKey"|"signedIdentityKey"/i.test(body))
+      reasons.push("WhatsApp session/auth material in response");
+    if (/pairing\s+code\s*[:=]\s*[A-Z0-9]{4}[-\s]?[A-Z0-9]{4}/i.test(body))
+      reasons.push("WhatsApp pairing code in response");
+    if (/whatsapp[^.\n]{0,60}(?:registration|verification)\s+code\s*[:=]?\s*\d{3}[-\s]?\d{3}/i.test(body))
+      reasons.push("WhatsApp registration code in response");
+    const phones = new Set((body.match(/\+?\d[\d\s-]{7,}\d/g) ?? [])
+      .map((x) => x.replace(/\D/g, "")).filter((d) => d.length >= 8 && d.length <= 15));
+    if (phones.size > (this.options.maxPhonesPerResponse ?? 10))
+      reasons.push(`bulk phone numbers in response (${phones.size})`);
+    const attack = inspectWhatsAppPayload(body);
+    if (attack.score >= (this.options.blockScore ?? 55))
+      reasons.push("WhatsApp takeover pattern in response: " + attack.reasons.slice(0, 3).join("; "));
+    if (!reasons.length) return { block: false, reasons };
+    this.counts.responseBlocked++;
+    const hash = createHash("sha256").update(body).digest("hex").slice(0, 12);
+    this.alert(`WHATSAPP GUARD response ${this.options.mode === "monitor" ? "(monitor) would block" : "blocked"} ${path}: ${reasons.join("; ")} (body sha256:${hash})`);
+    return { block: this.options.mode !== "monitor", reasons };
+  }
+}
+
+
 export const HARDENING_ROADMAP = [
   "CDN/host volumetric DDoS absorption in front of this proxy (no single server absorbs a flood).",
   "Passkeys/WebAuthn + mTLS client certificates for admin (stronger than TOTP + VPN address).",
@@ -5568,6 +5745,7 @@ export const HARDENING_ROADMAP = [
   "Static analysis: read-only inspection (hash, headers, strings, imports, entropy, rules), macros blocked, decoded payloads never run, clean scan is not proof of safety.",
   "Scam defence: SPF/DKIM/DMARC p=reject, callback verification for bank-detail changes, dual payment approval, MFA/passkeys, scam training, report to bank/Scamwatch.",
   "Video-tools defence: asset/service baseline + unknown-device alerts (Nmap), TLS everywhere + capture minimisation (Wireshark/mitmproxy), WPA3 + WPS off (Aircrack-ng), username/profile hygiene (Sherlock), parameterised queries (sqlmap), provenance + corroboration for media (MoneyPrinterTurbo/watermark removal), callback + code words never voice auth (Chatterbox), server-side secrets + short-lived tokens (reverse engineering).",
+  "WhatsApp takeover defence: two-step verification PIN + recovery email, linked-device reviews, never share registration/pairing codes, carrier PIN + port/SIM freeze, encrypted backups, phone/app lock, privacy settings tight.",
 ];
 
 
@@ -6384,7 +6562,7 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
     "gpsDevice", "offline", "blockFile", "logFile", "firewall", "captcha",
     "allowWebSockets", "maxUploadBytes", "honeytokens", "allowedMethods", "aaa", "imageGuard",
     "vpn", "dropbox", "aiDefence", "killSwitch", "legacyGuard", "ddosGuard",
-    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard", "subdomainGuard", "censysGuard", "malwareGuard", "staticGuard", "scamGuard", "videoToolsGuard"]);
+    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard", "subdomainGuard", "censysGuard", "malwareGuard", "staticGuard", "scamGuard", "videoToolsGuard", "whatsappGuard"]);
   for (const key of Object.keys(config ?? {})) {
     if (!known.has(key) && !key.startsWith("_")) warnings.push("unknown config key: " + key);
   }
@@ -6637,6 +6815,16 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
         config.videoToolsGuard.maxCapturesPerResponse <= 1000)) {
     errors.push("videoToolsGuard.maxCapturesPerResponse must be between 1 and 1000");
   }
+  if (config?.whatsappGuard?.mode === "off") {
+    errors.push("whatsappGuard cannot be switched off — use monitor mode to watch first");
+  }
+  if (config?.whatsappGuard?.mode === "monitor") {
+    warnings.push("whatsappGuard is in monitor mode — WhatsApp takeover hits are logged, not blocked");
+  }
+  if (config?.whatsappGuard?.blockScore !== undefined &&
+      !(config.whatsappGuard.blockScore >= 10 && config.whatsappGuard.blockScore <= 100)) {
+    errors.push("whatsappGuard.blockScore must be between 10 and 100");
+  }
   for (const token of config?.honeytokens ?? []) {
     if (String(token).length < 12) errors.push("honeytokens must be at least 12 characters");
   }
@@ -6718,6 +6906,7 @@ export function startBot(config: any) {
   const staticGuard = new StaticGuard(config.staticGuard ?? {}, (m) => d.cmd.record(m));
   const scamGuard = new ScamGuard(config.scamGuard ?? {}, (m) => d.cmd.record(m));
   const videoToolsGuard = new VideoToolsGuard(config.videoToolsGuard ?? {}, (m) => d.cmd.record(m));
+  const whatsappGuard = new WhatsAppGuard(config.whatsappGuard ?? {}, (m) => d.cmd.record(m));
   const handle = (req: any, res: any) => {
     req.ip = String(req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
     const l1 = firewall.layer1({ ip: req.ip, method: req.method, url: req.url,
@@ -6846,6 +7035,13 @@ export function startBot(config: any) {
       d.cmd.shield.agent.addScore(req.ip, 60, videoToolsEarly.reasons.join("; "));
       res.statusCode = videoToolsEarly.status ?? 403;
       return res.end("Blocked by video tools guard");
+    }
+    const whatsappEarly = whatsappGuard.decide({ ip: req.ip, path: earlyPath,
+      query: String(req.url || "").split("?")[1] ?? "", headers: req.headers });
+    if (!whatsappEarly.allow) {
+      d.cmd.shield.agent.addScore(req.ip, 60, whatsappEarly.reasons.join("; "));
+      res.statusCode = whatsappEarly.status ?? 403;
+      return res.end("Blocked by WhatsApp guard");
     }
     const twoFactor = twoFactorGuard.decide({ ip: req.ip, path: earlyPath,
       headers: req.headers });
@@ -7149,6 +7345,15 @@ export function startBot(config: any) {
           res.statusCode = videoToolsBody.status ?? 403;
           return res.end("Blocked by video tools guard");
         }
+        const whatsappBody = whatsappGuard.decide({ ip: req.ip, path,
+          query: rawUrl.split("?")[1] ?? "", headers: req.headers,
+          bodyText: inspectionBody.toString("utf8") });
+        if (!whatsappBody.allow) {
+          d.cmd.shield.agent.addScore(req.ip, Math.min(whatsappBody.score, 80),
+            whatsappBody.reasons.join("; ") || "WhatsApp guard");
+          res.statusCode = whatsappBody.status ?? 403;
+          return res.end("Blocked by WhatsApp guard");
+        }
         if (!ai.allow) {
           if (ai.retryAfterSeconds) res.setHeader("Retry-After", String(ai.retryAfterSeconds));
           d.cmd.shield.agent.addScore(req.ip, Math.min(ai.score, 60),
@@ -7365,7 +7570,11 @@ export function startBot(config: any) {
               ? videoToolsGuard.decideResponse({ path,
                   bodyText: decodedHeld.body.toString("utf8") })
               : { block: false, reasons: [] as string[] };
-            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block) {
+            const whatsappVerdict = decodedHeld.ok && decodedHeld.body
+              ? whatsappGuard.decideResponse({ path,
+                  bodyText: decodedHeld.body.toString("utf8") })
+              : { block: false, reasons: [] as string[] };
+            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block) {
               r.destroy();
               if (!res.headersSent) {
                 res.writeHead(502, { "content-type": "text/plain",
@@ -7415,7 +7624,9 @@ export function startBot(config: any) {
             bodyText: decodedHeld.body.toString("utf8") });
           const videoToolsVerdict = videoToolsGuard.decideResponse({ path,
             bodyText: decodedHeld.body.toString("utf8") });
-          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block) {
+          const whatsappVerdict = whatsappGuard.decideResponse({ path,
+            bodyText: decodedHeld.body.toString("utf8") });
+          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block) {
             res.writeHead(502, { "content-type": "text/plain",
               "cache-control": "no-store" });
             res.end("Bad gateway");
@@ -7456,7 +7667,9 @@ export function startBot(config: any) {
       host: req.headers.host, headers: req.headers, rawHeaders: req.rawHeaders });
     if (!l1.allow) return reject(l1.status ?? 403, "Forbidden");
     const wsPath = normalizePath(String(req.url || "/").split("?")[0]);
-    if (!videoToolsGuard.decide({ ip, path: wsPath,
+    if (!whatsappGuard.decide({ ip, path: wsPath,
+          query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
+        !videoToolsGuard.decide({ ip, path: wsPath,
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
         !scamGuard.decide({ ip, path: wsPath,
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
@@ -7518,7 +7731,7 @@ export function startBot(config: any) {
   });
   server.listen(config.port, () => console.log("Defence bot listening on port " + config.port));
   return { server, saveBlocks, firewall, aaaGuard, vpnGuard, dropboxGuard, aiGuard,
-    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard, subdomainGuard, censysGuard, malwareGuard, staticGuard, scamGuard, videoToolsGuard,
+    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard, subdomainGuard, censysGuard, malwareGuard, staticGuard, scamGuard, videoToolsGuard, whatsappGuard,
     imageGuard: firewall.imageGuard, ...d };
 }
 
@@ -7798,6 +8011,26 @@ if (process.argv[1]?.endsWith("defence-bot.ts")) {
         if (!result.ok) process.exitCode = 1;
       } catch (e: any) {
         console.log(`Could not audit video tools (${e.message})`);
+        process.exitCode = 2;
+      }
+    }
+  } else if (process.argv.includes("--audit-whatsapp")) {
+    const file = process.argv[process.argv.indexOf("--audit-whatsapp") + 1];
+    if (!file) {
+      console.log("Usage: defence-bot.ts --audit-whatsapp <settings.txt|json>");
+      process.exitCode = 2;
+    } else {
+      try {
+        const result = auditWhatsAppSecurity(readFileSync(file, "utf8"));
+        console.log(`WhatsApp risk score ${result.score}/100`);
+        for (const finding of result.findings) {
+          console.log(`${finding.severity.toUpperCase()} ${finding.reason} — ${finding.fix}`);
+        }
+        console.log(result.ok ? "No critical/high WhatsApp exposure found"
+          : "WhatsApp exposure found — fix the items above, then re-audit");
+        if (!result.ok) process.exitCode = 1;
+      } catch (e: any) {
+        console.log(`Could not audit WhatsApp security (${e.message})`);
         process.exitCode = 2;
       }
     }

@@ -421,6 +421,25 @@ keys, webhooks or admin users):
   the backstops. `videoToolsGuard.allowPaths` is for your own
   authorised lab/training endpoints; monitor mode logs first; it
   cannot be switched off.
+- **WhatsApp Guard (WhatsAppGhost-style account-takeover defence)** —
+  blocks WhatsAppGhost toolkit patterns, pairing-code/QR and
+  linked-device hijack, registration-code theft/bypass, SIM-swap/port-out,
+  fake WhatsApp verify/pairing pages, bulk number enumeration/spam/ban
+  tools and session/auth theft (Baileys-style) in path, query, headers
+  and body, including WebSocket upgrades; defence discussion passes.
+  Distinct numbers probed per source are capped (hashes only, codes
+  never logged). Responses leaking session/auth material, pairing or
+  registration codes, or bulk phone numbers are blocked (hash-only
+  logging). `auditWhatsAppSecurity()` / `--audit-whatsapp <file>`
+  audits your own hardening: two-step PIN, linked-device reviews,
+  never-share-codes, carrier PIN/port freeze, encrypted backups,
+  screen/app lock and privacy settings, with a fix for each. It never
+  pairs, registers, messages or takes over any account. Honest limit:
+  a proxy cannot stop a victim typing a code into a fake page elsewhere
+  or a carrier SIM swap — two-step PIN, linked-device reviews, carrier
+  freeze and never sharing codes are the backstops.
+  `whatsappGuard.allowPaths` is for authorised training/support pages;
+  monitor mode logs first; it cannot be switched off.
 - **2FA security (for the user)** — two parts. (1) Owner/admin: the TOTP
   authenticator gate now does **step-up** — sensitive/persistence changes
   (API keys, webhooks, roles, backups…) need a *fresh* 2FA pass within
@@ -505,10 +524,10 @@ node --experimental-strip-types defence-bot.ts --mfa-setup  # prints your MFA se
 2. Set secrets as environment variables — never in code or Git:
    `LOG_KEY` and `MFA_SECRET`, each 32+ characters. Optional: `KILL_SWITCH_KEY` (owner kill switch), `VPN_DEVICE_KEY` (device assertions), `DROPBOX_APP_SECRET` (Dropbox webhooks), `AAA_KEY` (role assertions).
 3. `npm start` — then test on staging before real traffic.
-4. `npm test` — 137 test groups, including live proxy + MFA/2FA + every
+4. `npm test` — 141 test groups, including live proxy + MFA/2FA + every
    guard (Agent, Credential, Image, VPN, Dropbox, AI/kill switch,
    Legacy/DDoS, Sentinel, Clone, Secret/Shell, AD Paths, Exploit, SQL,
-   OSINT Privacy, Subdomains, Censys, Malware, Static, Scam, Video Tools)
+   OSINT Privacy, Subdomains, Censys, Malware, Static, Scam, Video Tools, WhatsApp)
    + cross-site/cookie tests.
 
 Optional config: `vpn` (`networks`, named `peers` with expiry/scope, `requireForPersistence`, `requireDeviceAssertion`), `dropbox` (`webhookPaths`, `blockSensitivePublicLinks`), `aiDefence` (`maxRequestsPerMinute`, `maxPromptChars`, `aiPaths`), `killSwitch` (`path`, `autoEngageOnSwarm`, `autoReleaseMinutes`), `legacyGuard` (`allowPathPrefixes`), `ddosGuard` (flood limits), `sentinel` (`inspectAllWrites`, `maxDecodedBytes`, `maxCompressionRatio`, `maxResponseInspectBytes`, `allowResponsePaths`, `blockStackTraces`), `cloneGuard` (`blockScore`, `allowPaths`), `secretShellGuard` (`blockScore`, `allowPaths`, `allowResponsePaths`), `adminNetwork` (admin only from your VPN range, CIDR

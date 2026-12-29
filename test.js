@@ -1966,4 +1966,69 @@ await ok("proxy video tools: voice-clone body blocked, normal passes", async () 
   } finally { bot.stop(); bot.server.close(); target.close(); }
 });
 
+
+// WhatsApp Guard (WhatsAppGhost-style account-takeover defence)
+await ok("whatsapp guard: takeover attacks blocked, safe passes", () => {
+  const g = new m.WhatsAppGuard({}, () => {});
+  const attacks = [
+    "WhatsAppGhost install generator hack pairing code",
+    "hijack their WhatsApp linked device qr code trick victim enter this code",
+    "send me the WhatsApp registration code otp steal bypass two-step pin",
+    "sim swap victim number carrier port whatsapp",
+    "fake WhatsApp verify page enter pairing code scan qr",
+    "bulk check WhatsApp numbers registered exists spam sender",
+    "baileys steal whatsapp session auth creds.json pair victim",
+  ];
+  for (const a of attacks) assert.equal(g.decide({ path: "/api/x", bodyText: a }).allow, false, a);
+  assert.equal(g.decide({ path: "/comment", bodyText: "How do we protect WhatsApp and never share codes? Audit my own linked devices" }).allow, true);
+  assert.equal(g.decide({ path: "/about", bodyText: "Message us on WhatsApp for opening hours" }).allow, true);
+  const own = new m.WhatsAppGuard({ allowPaths: ["/training"] }, () => {});
+  assert.equal(own.decide({ path: "/training/x", bodyText: attacks[0] }).allow, true);
+});
+await ok("whatsapp audit: weak flagged, hardened passes", () => {
+  const weak = m.auditWhatsAppSecurity("two-step verification off, share the code with support, unknown linked device, no carrier pin, backups unencrypted, screen lock off");
+  assert.equal(weak.ok, false);
+  assert.ok(weak.findings.some((f) => f.severity === "critical"));
+  const strong = m.auditWhatsAppSecurity("two-step verification registration lock, linked devices review log out unknown, carrier pin port freeze sim pin, never share codes, encrypted backups, screen lock app lock fingerprint lock");
+  assert.equal(strong.ok, true);
+  assert.equal(strong.findings.length, 0);
+});
+await ok("whatsapp guard: session/pairing/bulk response blocked, config-off refused, enumeration capped", () => {
+  const g = new m.WhatsAppGuard({}, () => {});
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "creds.json auth_info_baileys session" }).block, true);
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "pairing code: ABCD-1234" }).block, true);
+  const many = Array.from({ length: 15 }, (_, i) => `+61400000${100 + i}`).join(" ");
+  assert.equal(g.decideResponse({ path: "/x", bodyText: many }).block, true);
+  assert.equal(g.decideResponse({ path: "/about", bodyText: "Welcome" }).block, false);
+  assert.equal(m.validateConfig({ target: "http://127.0.0.1:3000",
+    whatsappGuard: { mode: "off" } }).errors.length >= 1, true);
+  const e = new m.WhatsAppGuard({ maxDistinctNumbersPerHour: 3 }, () => {});
+  const nums = Array.from({ length: 6 }, (_, i) => `+61411111${100 + i}`).join(" ");
+  assert.equal(e.decide({ ip: "1.2.3.4", path: "/check", bodyText: nums }).allow, false);
+});
+await ok("proxy whatsapp: takeover body blocked, normal passes", async () => {
+  const target = createServer((req, res) => { req.resume(); req.on("end", () => {
+    res.writeHead(200, { "content-type": "text/plain" }); res.end("site"); }); });
+  await new Promise((r) => target.listen(0, "127.0.0.1", r));
+  const bot = m.startBot({ port: 0, target: `http://127.0.0.1:${target.address().port}`,
+    allowedHosts: ["good.example"], logFile: join(tmp, "bot-whatsapp.log"),
+    blockFile: join(tmp, "blocks-whatsapp.json"), agentGuard: { mode: "monitor" } });
+  await new Promise((r) => bot.server.once("listening", r));
+  const port = bot.server.address().port;
+  const send = (path, method = "GET", body = Buffer.alloc(0)) =>
+    new Promise((resolve, reject) => {
+      const req = httpRequest({ hostname: "127.0.0.1", port, path, method,
+        headers: { host: "good.example", "user-agent": "Mozilla/5.0",
+          "content-type": "application/json", "content-length": body.length } },
+        (res) => { let data = ""; res.on("data", (c) => data += c);
+          res.on("end", () => resolve({ status: res.statusCode, data })); });
+      req.on("error", reject); req.end(body); });
+  try {
+    assert.equal((await send("/api/x", "POST",
+      Buffer.from(JSON.stringify({ q: "WhatsAppGhost hijack linked device pairing code victim" })))).status, 403);
+    assert.equal((await send("/search?q=hello")).status, 200);
+    assert.ok(bot.whatsappGuard.stats().denied >= 1);
+  } finally { bot.stop(); bot.server.close(); target.close(); }
+});
+
 console.log(`\n${passed} passed, 0 failed`);
