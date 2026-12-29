@@ -5745,6 +5745,8 @@ export const HARDENING_ROADMAP = [
   "Static analysis: read-only inspection (hash, headers, strings, imports, entropy, rules), macros blocked, decoded payloads never run, clean scan is not proof of safety.",
   "Scam defence: SPF/DKIM/DMARC p=reject, callback verification for bank-detail changes, dual payment approval, MFA/passkeys, scam training, report to bank/Scamwatch.",
   "Video-tools defence: asset/service baseline + unknown-device alerts (Nmap), TLS everywhere + capture minimisation (Wireshark/mitmproxy), WPA3 + WPS off (Aircrack-ng), username/profile hygiene (Sherlock), parameterised queries (sqlmap), provenance + corroboration for media (MoneyPrinterTurbo/watermark removal), callback + code words never voice auth (Chatterbox), server-side secrets + short-lived tokens (reverse engineering).",
+  "VPN defence: split-tunnel /32 peers, one named expiring peer per device, preshared keys, device assertion/mTLS, MFA behind the VPN, DNS/IPv6 leak tests, key rotation + same-day revocation.",
+  "Dropbox/cloud defence: HMAC webhook verification + replay dedupe/idempotency, app-folder least-privilege scopes, shared-link audits with expiry/passwords, content-hash integrity, token rotation.",
   "WhatsApp takeover defence: two-step verification PIN + recovery email, linked-device reviews, never share registration/pairing codes, carrier PIN + port/SIM freeze, encrypted backups, phone/app lock, privacy settings tight.",
 ];
 
@@ -5856,7 +5858,8 @@ export class AaaGuard {
 // present a signed device assertion so a stolen VPN address alone is not
 // enough. Trusted/public allowlists do NOT bypass the VPN for protected areas.
 export type VpnPeer = { name: string; ip: string; expiresAt?: string;
-  revoked?: boolean; allowedPathPrefixes?: string[]; methods?: string[] };
+  notBefore?: string; revoked?: boolean; allowedPathPrefixes?: string[];
+  methods?: string[]; requireDeviceAssertion?: boolean };
 export type VpnOptions = { mode?: "enforce" | "monitor"; networks?: string[];
   peers?: VpnPeer[]; protectedPaths?: string[]; requireForPersistence?: boolean;
   requireDeviceAssertion?: boolean; deviceKeyEnv?: string };
@@ -5902,7 +5905,9 @@ export class VpnGuard {
         ipInCidr(ip, p.ip.includes("/") ? p.ip : p.ip + (p.ip.includes(":") ? "/128" : "/32")));
       if (!peer) reasons.push("VPN address is not a named peer");
       else if (peer.revoked) reasons.push("VPN peer " + peer.name + " is revoked");
-      else if (peer.expiresAt && Date.parse(peer.expiresAt) <= now) {
+      else if (peer.notBefore && Date.parse(peer.notBefore) > now) {
+        reasons.push("VPN peer " + peer.name + " is not active yet");
+      } else if (peer.expiresAt && Date.parse(peer.expiresAt) <= now) {
         reasons.push("VPN peer " + peer.name + " has expired");
       } else if (peer.methods?.length &&
           !peer.methods.map((m) => m.toUpperCase()).includes(method)) {
@@ -5912,7 +5917,8 @@ export class VpnGuard {
         reasons.push("VPN peer " + peer.name + " is not scoped to this area");
       }
     }
-    if (!reasons.length && this.options.requireDeviceAssertion) {
+    if (!reasons.length &&
+        (this.options.requireDeviceAssertion || peer?.requireDeviceAssertion)) {
       const headers = input.headers ?? {};
       const claimed = String(headers["x-xgo-vpn-peer"] ?? "");
       const ts = Number(headers["x-xgo-vpn-ts"] ?? 0);
@@ -5952,13 +5958,25 @@ export function auditWireGuardConfig(text: string): { issues: string[]; peers: n
   const issues: string[] = [];
   const sections = String(text || "").split(/^\[/m).map((s) => s.trim()).filter(Boolean);
   let peers = 0;
+  const seenPublicKeys = new Set<string>();
+  const seenAllowed = new Set<string>();
   for (const section of sections) {
     const kind = section.split("]")[0].toLowerCase();
     const get = (name: string) =>
       new RegExp("^" + name + "\\s*=\\s*(.+)$", "mi").exec(section)?.[1]?.trim() ?? "";
     if (kind === "peer") {
       peers++;
+      const publicKey = get("PublicKey");
+      if (!publicKey) issues.push("peer missing PublicKey");
+      else if (seenPublicKeys.has(publicKey)) {
+        issues.push("duplicate peer PublicKey — one key per device, never share a peer");
+      } else seenPublicKeys.add(publicKey);
       const allowed = get("AllowedIPs");
+      for (const entry of allowed.split(",").map((x) => x.trim()).filter(Boolean)) {
+        if (seenAllowed.has(entry)) {
+          issues.push("overlapping/duplicate AllowedIPs across peers: " + entry);
+        } else seenAllowed.add(entry);
+      }
       if (!allowed) issues.push("peer missing AllowedIPs");
       if (/(?:^|,)\s*0\.0\.0\.0\/0|(?:^|,)\s*::\/0/.test(allowed)) {
         issues.push("peer routes ALL traffic (0.0.0.0/0) — use split-tunnel /32 for admin-only VPN");
@@ -5967,6 +5985,9 @@ export function auditWireGuardConfig(text: string): { issues: string[]; peers: n
       }
       if (!get("PresharedKey")) issues.push("peer missing PresharedKey (post-quantum defence-in-depth)");
       if (get("Endpoint") && !/:\d+$/.test(get("Endpoint"))) issues.push("endpoint missing port");
+      if (/^Endpoint\s*=\s*(?:\d{1,3}\.){3}\d{1,3}:\d+/mi.test(section)) {
+        issues.push("endpoint is a raw IP — a hostname you control survives server moves");
+      }
       const keepalive = Number(get("PersistentKeepalive") || 0);
       if (keepalive > 60) issues.push("PersistentKeepalive over 60s weakens NAT/firewall posture");
     }
@@ -5981,10 +6002,144 @@ export function auditWireGuardConfig(text: string): { issues: string[]; peers: n
       }
       const mtu = Number(get("MTU") || 0);
       if (mtu && (mtu < 1200 || mtu > 1500)) issues.push("unusual MTU — fragmentation/black-hole risk");
+      const address = get("Address");
+      if (address && !/\/(?:32|128)(?:,|$)/.test(address.replace(/\s/g, "") + ",")) {
+        issues.push("interface Address broader than /32 (or /128) — one host address per peer");
+      }
+      // Script hooks run as root on wg-quick up/down. Our generated server
+      // script uses narrow PostUp/PostDown firewall rules deliberately;
+      // anything broader (forwarding/NAT/downloads) is a red flag in a
+      // config someone handed you — review every hook line by hand.
+      for (const hook of ["PreUp", "PostUp", "PreDown", "PostDown"]) {
+        const value = get(hook);
+        if (!value) continue;
+        if (/ip_forward\s*=\s*1|MASQUERADE|iptables\s+-t\s+nat|curl|wget|\|\s*(?:ba)?sh\b/.test(value)) {
+          issues.push(hook + " enables forwarding/NAT or downloads code — admin-only VPN must not route or fetch");
+        } else if (hook.startsWith("Pre")) {
+          issues.push(hook + " script hook present — review it; imported configs should not run commands");
+        }
+      }
+      if (/^Table\s*=\s*off/mi.test(section)) {
+        issues.push("Table=off — routes are manual; confirm traffic really enters the tunnel (leak risk)");
+      }
     }
   }
   if (!peers) issues.push("no [Peer] section found");
   return { issues, peers };
+}
+
+
+// Scored audit of YOUR OWN VPN settings (text/JSON export, never private
+// keys or preshared keys). Military-grade *style*: zero-trust, fail-closed,
+// least-privilege engineering — not a military certification/accreditation.
+export function auditVpnSettings(input: any):
+  { ok: boolean; score: number;
+    findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] } {
+  const text = (typeof input === "string" ? input : JSON.stringify(input ?? {}))
+    .toLowerCase().slice(0, 262_144);
+  const findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] = [];
+  const exposed = (pattern: RegExp, severity: "critical" | "high" | "medium", reason: string, fix: string) => {
+    if (pattern.test(text)) findings.push({ severity, reason, fix });
+  };
+  exposed(/admin[^.\n]{0,40}(?:public|internet|open to (?:the )?world)|remote\s*admin[^.\n]{0,30}(?:on|enabled|public)/,
+    "critical", "admin reachable from the public internet",
+    "Admin VPN-only (+ MFA/2FA); public allowlists must not bypass the VPN");
+  exposed(/\bshared\s+(?:peer|config|key|account)|one\s+(?:config|key)\s+for\s+(?:everyone|all|the team)/,
+    "critical", "shared VPN peer/config — one leak compromises everyone",
+    "One named peer + key pair per person/device; revoke individually");
+  exposed(/private\s*key[^.\n]{0,40}(?:git|github|email|shared|committed|cloud drive|dropbox)/,
+    "critical", "private key stored/shared insecurely",
+    "Keys stay on the device, file mode 600, never in Git/email/cloud drives; rotate if exposed");
+  exposed(/full[\s-]?tunnel|0\.0\.0\.0\/0|::\/0/,
+    "high", "full-tunnel routing for an admin VPN — over-broad reach",
+    "Split tunnel: AllowedIPs only the admin server /32 (and /128 for IPv6)");
+  exposed(/dns\s*(?:leak|[:=]\s*(?:8\.8\.8\.8|1\.1\.1\.1|9\.9\.9\.9))|ipv6\s*(?:leak|unfiltered|bypass)/,
+    "high", "DNS/IPv6 leak risk around the tunnel",
+    "Own resolver inside the tunnel; IPv6 in-tunnel or blocked, never silently bypassing");
+  exposed(/no\s+(?:peer\s+)?expiry|peers?\s+never\s+expire|expiry\s*(?:off|disabled|none)/,
+    "high", "peers never expire",
+    "Expiry on every peer (notBefore + expiresAt); renew deliberately, revoke leavers same day");
+  exposed(/no\s+(?:mfa|2fa|two[\s-]?factor)|mfa\s*(?:off|disabled)/,
+    "high", "VPN without MFA/2FA behind it",
+    "VPN is one layer: MFA/passkeys + fresh 2FA step-up for admin/persistence changes");
+  exposed(/kill[\s-]?switch\s*(?:off|disabled|none)|no\s+kill[\s-]?switch/,
+    "medium", "no client kill switch — traffic can leak if the tunnel drops",
+    "Client kill switch / always-on VPN for admin devices; test by dropping the tunnel");
+  const missing = (present: RegExp, severity: "high" | "medium", reason: string, fix: string) => {
+    if (!present.test(text)) findings.push({ severity, reason, fix });
+  };
+  missing(/split[\s-]?tunnel|allowedips[^.\n]{0,30}\/(?:32|128)/, "high",
+    "no split-tunnel /32 scoping mentioned", "AllowedIPs = admin server only (/32, /128)");
+  missing(/named\s+peers?|peer\s+per\s+(?:person|device)|one\s+peer\s+per/, "high",
+    "no named per-device peers mentioned", "Named, expiring, revocable, path/method-scoped peers");
+  missing(/preshared\s*key|psk/, "medium",
+    "no preshared key mentioned", "PresharedKey per peer (post-quantum defence-in-depth)");
+  missing(/device\s+assertion|mtls|client\s+certificate/, "medium",
+    "no device assertion/mTLS mentioned", "Signed device assertion so a stolen VPN address alone is not enough");
+  missing(/key\s+rotation|rotate\s+keys|revoke|revocation/, "high",
+    "no key rotation/revocation process mentioned", "Rotate keys on a schedule; revoke lost/leaver devices immediately");
+  missing(/mfa|2fa|passkey/, "high",
+    "no MFA/2FA behind the VPN mentioned", "MFA/passkeys + fresh step-up for sensitive changes");
+  missing(/dns/, "medium",
+    "DNS handling not mentioned", "Own resolver in-tunnel; check DNS + IPv6 leak tests pass");
+  const score = Math.min(100, findings.reduce((sum, f) =>
+    sum + (f.severity === "critical" ? 30 : f.severity === "high" ? 18 : 8), 0));
+  return { ok: !findings.some((f) => f.severity !== "medium"), score, findings };
+}
+// Scored audit of YOUR OWN Dropbox/cloud settings (text/JSON export, never
+// tokens or app secrets). Same military-grade *style*, honestly not a
+// certification: verify signatures, least privilege, fail closed.
+export function auditDropboxSettings(input: any):
+  { ok: boolean; score: number;
+    findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] } {
+  const text = (typeof input === "string" ? input : JSON.stringify(input ?? {}))
+    .toLowerCase().slice(0, 262_144);
+  const findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] = [];
+  const exposed = (pattern: RegExp, severity: "critical" | "high" | "medium", reason: string, fix: string) => {
+    if (pattern.test(text)) findings.push({ severity, reason, fix });
+  };
+  exposed(/(?:access\s+)?token[^.\n]{0,40}(?:git|github|committed|in\s+(?:code|the\s+repo|chat|email)|shared\s+with\s+everyone)/,
+    "critical", "Dropbox token in code/Git/chat — treat as compromised",
+    "Revoke + rotate the token; secrets in env/secret manager only, never logged");
+  exposed(/webhook[^.\n]{0,50}(?:no|without|skip\w*|not)\s+(?:signature|verification)|signature\s*(?:check\s*)?(?:off|disabled|skipped)/,
+    "critical", "webhooks accepted without signature verification",
+    "Verify X-Dropbox-Signature HMAC over the raw body, timing-safe, fail closed");
+  exposed(/public\s+(?:shared\s+)?links?[^.\n]{0,40}(?:password|secret|backup|payroll|tax|passport|bank|credential|wallet)/,
+    "critical", "sensitive files on public shared links",
+    "Private/team-only sharing, link passwords + expiry where available; audit old links");
+  exposed(/full[\s-]?access\s+(?:app|token|scope)|app\s+folder\s*(?:off|disabled)|all\s+files\s+access/,
+    "high", "over-broad Dropbox app access (full account, not app folder)",
+    "Least privilege: app-folder access + minimum scopes; separate app per integration");
+  exposed(/team\s+(?:admin|impersonation)\s+headers?[^.\n]{0,40}(?:client|browser|user)|select[\s-]?(?:user|admin)[^.\n]{0,30}from\s+(?:client|browser)/,
+    "high", "team impersonation headers trusted from clients",
+    "Dropbox-API-Select-User/Admin/Path-Root only from your server code, never browsers");
+  exposed(/dl=1|raw=1|forced?\s+download\s+links?/,
+    "medium", "forced-download links bypass preview checks",
+    "Preview links (dl=0); rewrite forced-download redirects; scan downloads");
+  exposed(/no\s+(?:mfa|2fa|two[\s-]?factor)|mfa\s*(?:off|disabled)/,
+    "high", "Dropbox account without MFA/2FA",
+    "MFA/passkey on every Dropbox + team admin account; SSO where available");
+  const missing = (present: RegExp, severity: "high" | "medium", reason: string, fix: string) => {
+    if (!present.test(text)) findings.push({ severity, reason, fix });
+  };
+  missing(/webhook\s+signature|hmac|verify\s+(?:the\s+)?signature/, "high",
+    "no webhook signature verification mentioned", "HMAC-verify raw webhook bodies, fail closed");
+  missing(/replay|idempoten|dedupe|duplicate\s+(?:event|delivery)/, "medium",
+    "no webhook replay/idempotency handling mentioned",
+    "Dropbox signatures carry no timestamp — dedupe deliveries + make handlers idempotent");
+  missing(/least[\s-]?privilege|app[\s-]?folder|minimum\s+scopes?|scoped\s+token/, "high",
+    "no least-privilege scoping mentioned", "App-folder + minimum scopes, short-lived tokens where possible");
+  missing(/link\s+(?:audit|review|expiry|password)|shared[\s-]?link\s+(?:audit|review)/, "high",
+    "no shared-link audit/expiry mentioned", "Audit shared links regularly; expiry + password; kill stale links");
+  missing(/content[\s-]?hash|integrity\s+check|checksum/, "medium",
+    "no content-integrity checking mentioned", "Verify dropboxContentHash() after transfers that matter");
+  missing(/token\s+rotation|rotate\s+(?:tokens?|secrets?)|revoke/, "medium",
+    "no token/secret rotation mentioned", "Rotate app secret + tokens on schedule and on any suspicion");
+  missing(/mfa|2fa|passkey|sso/, "high",
+    "no MFA/SSO mentioned", "MFA/passkeys/SSO on Dropbox and team admins");
+  const score = Math.min(100, findings.reduce((sum, f) =>
+    sum + (f.severity === "critical" ? 30 : f.severity === "high" ? 18 : 8), 0));
+  return { ok: !findings.some((f) => f.severity !== "medium"), score, findings };
 }
 
 // ===== DROPBOX GUARD: cloud-server / shared-link defence =====
@@ -6042,11 +6197,23 @@ export function auditDropboxLink(raw: string): { ok: boolean; issues: string[]; 
   if (url.searchParams.get("dl") === "1" || url.searchParams.get("raw") === "1") {
     issues.push("link forces direct download (dl=1/raw=1), bypassing preview checks");
   }
-  const name = decodeURIComponent(url.pathname.split("/").pop() ?? "");
+  for (const key of url.searchParams.keys()) {
+    if (/^(?:access_token|token|api_key|secret|password)$/i.test(key)) {
+      issues.push("link carries a credential in the query string (" + key + ") — rotate it");
+    }
+  }
+  if (host.startsWith("xn--")) issues.push("punycode host — possible look-alike");
+  const decodedPath = (() => { try { return decodeURIComponent(url.pathname); }
+    catch { return url.pathname; } })();
+  const name = decodedPath.split("/").pop() ?? "";
+  if (DROPBOX_SENSITIVE_NAME.test(decodedPath) &&
+      !DROPBOX_SENSITIVE_NAME.test(name)) {
+    issues.push("public link path looks sensitive: " + decodedPath.slice(0, 60));
+  }
   if (DROPBOX_SENSITIVE_NAME.test(name)) {
     issues.push("public link filename looks sensitive: " + name.slice(0, 60));
   }
-  if (/\.(?:exe|dll|msi|bat|cmd|ps1|sh|jar|scr|com)$/i.test(name)) {
+  if (/\.(?:exe|dll|msi|bat|cmd|ps1|sh|jar|scr|com|iso|img|dmg|pkg|apk|hta|vbs|js|wsf)$/i.test(name)) {
     issues.push("public link delivers an executable file");
   }
   return { ok: issues.length === 0, issues, kind };
@@ -6056,22 +6223,41 @@ export function inspectDropboxApiArg(header: string): { ok: boolean; issues: str
   let arg: any;
   try { arg = JSON.parse(String(header || "")); }
   catch { return { ok: false, issues: ["Dropbox-API-Arg is not valid JSON"] }; }
-  const path = String(arg?.path ?? arg?.from_path ?? "");
-  if (path && (path.includes("..") || path.includes("\\") || path.includes("\0") ||
-      !path.startsWith("/"))) {
-    issues.push("Dropbox path traversal or non-absolute path");
-  }
-  if (arg?.mode === "overwrite" || arg?.mode?.[".tag"] === "overwrite") {
-    issues.push("upload mode overwrite (silent replacement of existing file)");
-  }
-  if (arg?.sharing?.requested_visibility === "public" ||
-      arg?.settings?.requested_visibility === "public") {
-    issues.push("request asks for public visibility");
-  }
+  // Walk the whole structure: paths and visibility asks hide in nested
+  // entries (batch moves, sharing settings), not only at the top level.
+  const walk = (value: any, key: string, depth: number): void => {
+    if (depth > 6 || value === null || value === undefined) return;
+    if (typeof value === "string") {
+      if (/^(?:path|from_path|to_path)$/.test(key) &&
+          (value.includes("..") || value.includes("\\") || value.includes("\0") ||
+           (value && !value.startsWith("/")))) {
+        issues.push("Dropbox path traversal or non-absolute path");
+      }
+      if (/^(?:requested_visibility|access_level|visibility)$/.test(key) &&
+          /^(?:public|anyone|anyone_with_link)$/i.test(value)) {
+        issues.push("request asks for public visibility");
+      }
+      if (key === "mode" && value === "overwrite") {
+        issues.push("upload mode overwrite (silent replacement of existing file)");
+      }
+      return;
+    }
+    if (Array.isArray(value)) { for (const item of value) walk(item, key, depth + 1); return; }
+    if (typeof value === "object") {
+      if (value[".tag"] === "overwrite" && key === "mode") {
+        issues.push("upload mode overwrite (silent replacement of existing file)");
+      }
+      for (const [k, v] of Object.entries(value)) walk(v, k, depth + 1);
+    }
+  };
+  walk(arg, "", 0);
   if (arg?.autorename === false && arg?.mode === "add") {
     issues.push("autorename off with add mode (conflict/error harvesting)");
   }
-  return { ok: issues.length === 0, issues };
+  if (arg?.recursive === true && /delete|remove/i.test(String(arg?.[".tag"] ?? ""))) {
+    issues.push("recursive delete request — confirm this is your own cleanup job");
+  }
+  return { ok: issues.length === 0, issues: [...new Set(issues)] };
 }
 export class DropboxGuard {
   private options: DropboxOptions; private alert: Alert;
@@ -6112,6 +6298,10 @@ export class DropboxGuard {
         (headers["dropbox-api-select-user"] || headers["dropbox-api-select-admin"] ||
          headers["dropbox-api-path-root"])) {
       reasons.push("client supplied Dropbox team impersonation header");
+    }
+    if (input.bodyText && /\bsl\.[A-Za-z0-9_-]{20,}\b|dropbox[^.\n]{0,30}(?:access[_ ]?token|app[_ ]?secret)\s*[:=]\s*\S+/i
+        .test(input.bodyText)) {
+      reasons.push("Dropbox token/secret material in request body (never logged)");
     }
     if (input.bodyText && this.options.blockSensitivePublicLinks !== false) {
       const links = input.bodyText.match(/https?:\/\/[^\s"'<>]+/gi) ?? [];
@@ -6629,7 +6819,43 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
     errors.push("vpn.requireDeviceAssertion but " +
       (config.vpn.deviceKeyEnv ?? "VPN_DEVICE_KEY") + " is not set");
   }
+  if (config?.vpn?.mode === "off") {
+    errors.push("vpn guard cannot be switched off — use monitor mode to watch first");
+  }
   if (config?.vpn?.mode === "monitor") warnings.push("vpn guard is in monitor mode — protected areas are NOT VPN-only yet");
+  if (config?.vpn?.requireForPersistence === false) {
+    warnings.push("vpn.requireForPersistence is OFF — persistence changes will not need the VPN");
+  }
+  const peerNames = new Set<string>();
+  for (const peer of config?.vpn?.peers ?? []) {
+    if (peer?.name && peerNames.has(String(peer.name))) {
+      errors.push("duplicate vpn peer name: " + peer.name);
+    }
+    peerNames.add(String(peer?.name));
+    if (peer?.notBefore && Number.isNaN(Date.parse(peer.notBefore))) {
+      errors.push("vpn peer " + peer.name + " notBefore is not a valid date");
+    }
+    if (peer?.expiresAt && Date.parse(peer.expiresAt) <= Date.now()) {
+      warnings.push("vpn peer " + peer.name + " has already expired");
+    }
+    if (peer?.ip && config?.vpn?.networks?.length &&
+        !config.vpn.networks.some((cidr: string) =>
+          ipInCidr(String(peer.ip).split("/")[0], cidr))) {
+      warnings.push("vpn peer " + peer.name + " ip " + peer.ip +
+        " is outside vpn.networks — it can never connect");
+    }
+  }
+  if (config?.dropbox?.mode === "off") {
+    errors.push("dropbox guard cannot be switched off — use monitor mode to watch first");
+  }
+  if (config?.dropbox?.mode === "monitor") {
+    warnings.push("dropbox guard is in monitor mode — forged webhooks/links are logged, not blocked");
+  }
+  for (const path of config?.dropbox?.webhookPaths ?? []) {
+    if (!String(path).startsWith("/")) {
+      errors.push("dropbox.webhookPaths entries must start with /: " + path);
+    }
+  }
   if (config?.dropbox?.webhookPaths?.length &&
       !process.env[config.dropbox.appSecretEnv ?? "DROPBOX_APP_SECRET"]) {
     warnings.push("dropbox webhook paths set but DROPBOX_APP_SECRET is not set — webhooks will fail closed");
@@ -8011,6 +8237,48 @@ if (process.argv[1]?.endsWith("defence-bot.ts")) {
         if (!result.ok) process.exitCode = 1;
       } catch (e: any) {
         console.log(`Could not audit video tools (${e.message})`);
+        process.exitCode = 2;
+      }
+    }
+  } else if (process.argv.includes("--audit-vpn")) {
+    // Audit YOUR OWN VPN settings (text/JSON file, never private keys).
+    const file = process.argv[process.argv.indexOf("--audit-vpn") + 1];
+    if (!file) {
+      console.log("Usage: defence-bot.ts --audit-vpn <settings.txt|json>");
+      process.exitCode = 2;
+    } else {
+      try {
+        const result = auditVpnSettings(readFileSync(file, "utf8"));
+        console.log(`VPN risk score ${result.score}/100`);
+        for (const finding of result.findings) {
+          console.log(`${finding.severity.toUpperCase()} ${finding.reason} — ${finding.fix}`);
+        }
+        console.log(result.ok ? "No critical/high VPN gaps found"
+          : "VPN gaps found — fix the items above, then re-audit");
+        if (!result.ok) process.exitCode = 1;
+      } catch (e: any) {
+        console.log(`Could not audit VPN settings (${e.message})`);
+        process.exitCode = 2;
+      }
+    }
+  } else if (process.argv.includes("--audit-dropbox")) {
+    // Audit YOUR OWN Dropbox/cloud settings (text/JSON, never tokens).
+    const file = process.argv[process.argv.indexOf("--audit-dropbox") + 1];
+    if (!file) {
+      console.log("Usage: defence-bot.ts --audit-dropbox <settings.txt|json>");
+      process.exitCode = 2;
+    } else {
+      try {
+        const result = auditDropboxSettings(readFileSync(file, "utf8"));
+        console.log(`Dropbox risk score ${result.score}/100`);
+        for (const finding of result.findings) {
+          console.log(`${finding.severity.toUpperCase()} ${finding.reason} — ${finding.fix}`);
+        }
+        console.log(result.ok ? "No critical/high Dropbox gaps found"
+          : "Dropbox gaps found — fix the items above, then re-audit");
+        if (!result.ok) process.exitCode = 1;
+      } catch (e: any) {
+        console.log(`Could not audit Dropbox settings (${e.message})`);
         process.exitCode = 2;
       }
     }

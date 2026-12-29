@@ -4,7 +4,7 @@
 <title>Xgo Decepticon Defence Bot v1000.0</title>
 <meta name="description" content="Xgo Decepticon Defence Bot: defensive protective proxy for your own website — VPN-only admin, Dropbox cloud defence, AI defence with owner kill switch, legacy/DDoS guards, Agent + Credential Guard, signed audit log.">
 <style>
-*{box-sizing:border-box}html,body{max-width:100%;overflow-x:hidden}body{margin:0;font:500 16px/1.6 system-ui,sans-serif;background:#07111f;color:#e8f2ff;padding-bottom:120px;overflow-wrap:break-word}figure{margin:0}img,svg{max-width:100%}
+*{box-sizing:border-box}html,body{max-width:100%;overflow-x:hidden}body{margin:0;font:500 16px/1.6 system-ui,sans-serif;background:#07111f;color:#e8f2ff;padding-bottom:150px;overflow-wrap:break-word}figure{margin:0}img,svg{max-width:100%}
 header{position:relative;overflow:hidden;padding:54px 18px 34px;text-align:center;min-height:250px;display:flex;flex-direction:column;justify-content:center}
 .hero{position:absolute;left:50%;top:50%;width:min(920px,150vw);max-width:none;transform:translate(-50%,-50%);opacity:.46;mix-blend-mode:screen;pointer-events:none;-webkit-mask-image:radial-gradient(ellipse 72% 88% at 50% 50%,#000 42%,transparent 78%);mask-image:radial-gradient(ellipse 72% 88% at 50% 50%,#000 42%,transparent 78%);animation:float 7s ease-in-out infinite}
 @keyframes float{0%,100%{transform:translate(-50%,-52%) scale(1)}50%{transform:translate(-50%,-48%) scale(1.025)}}
@@ -15,11 +15,23 @@ main{width:100%;max-width:840px;margin:auto;padding:16px}.page{display:none}.pag
 .card{background:#0d1d33;border:1px solid #2a4d7a;border-radius:18px;padding:20px;margin:16px 0;box-shadow:0 12px 28px #0008;overflow-wrap:break-word}
 h2{margin:4px 0 12px;font-size:23px;line-height:1.3;overflow-wrap:break-word}code,pre{background:#06101f;border:1px solid #1e3a5f;border-radius:8px;padding:2px 6px;color:#9fe8c1}
 pre{padding:14px;overflow:auto;font-size:14px;line-height:1.55;max-width:100%}li{margin:8px 0}p{margin:10px 0}.warn{border-color:#8a6d1f;background:#241d08}
-nav{position:fixed;left:0;right:0;bottom:0;background:#0a1830ee;backdrop-filter:blur(8px);border-top:1px solid #1e3a5f;padding:10px 8px calc(10px + env(safe-area-inset-bottom))}
-.wheel{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding:2px}
-.wheel button{scroll-snap-align:center;flex:0 0 auto;min-width:106px;min-height:54px;padding:13px 12px;border-radius:16px;border:1px solid #2a4d7a;background:linear-gradient(160deg,#16325a,#0b1c36);color:#e8f2ff;font:700 15px system-ui;box-shadow:0 8px 16px #0009}
-.wheel button.on{background:linear-gradient(160deg,#f5c542,#d99a16);color:#1a1200}
-.cat{font-size:11px;letter-spacing:2px;color:#7fa6d4;text-align:center;margin-bottom:6px}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:50;background:#0a1830f2;backdrop-filter:blur(8px);border-top:1px solid #1e3a5f;padding:8px 6px calc(10px + env(safe-area-inset-bottom));box-shadow:0 -10px 28px #000a}
+.wheel-wrap{display:flex;align-items:stretch;gap:6px;max-width:980px;margin:auto}
+.wheel-arrow{flex:0 0 38px;border-radius:14px;border:1px solid #2a4d7a;background:linear-gradient(160deg,#16325a,#0b1c36);color:#f5c542;font:800 24px system-ui;cursor:pointer}
+.wheel-arrow:active{transform:scale(.96)}
+.wheel{display:flex;gap:10px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x proximity;padding:4px 2px 8px;flex:1;scrollbar-width:thin;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+.wheel button{scroll-snap-align:center;flex:0 0 auto;min-width:104px;max-width:132px;min-height:64px;padding:10px 10px;border-radius:16px;border:1px solid #2a4d7a;background:linear-gradient(160deg,#16325a,#0b1c36);color:#e8f2ff;font:700 14.5px/1.25 system-ui;box-shadow:0 8px 16px #0009;cursor:pointer;white-space:normal;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.wheel button:active{transform:scale(.97)}
+.wheel button:focus-visible,.wheel-arrow:focus-visible{outline:3px solid #f5c542;outline-offset:2px}
+.wheel button.on{background:linear-gradient(160deg,#f5c542,#d99a16);color:#1a1200;border-color:#ffe08a}
+.cat{font-size:11px;letter-spacing:2px;color:#7fa6d4;text-align:center;margin-bottom:4px}
+.wheel-hint{font-size:12px;color:#9dbfe6;text-align:center;margin:0 0 4px}
+.detail-grid{display:grid;grid-template-columns:1fr;gap:12px;margin:14px 0}
+@media(min-width:700px){.detail-grid{grid-template-columns:1fr 1fr}}
+.detail-box{background:#0a1a30;border:1px solid #2a4d7a;border-radius:16px;padding:16px}
+.detail-box h3{margin:0 0 8px;font-size:18px;color:#fff}
+.detail-box p,.detail-box li{font-size:15.5px}
+.checklist li{margin:10px 0}
 svg{width:100%;height:auto}figcaption{color:#a9c6e8;font-size:14.5px;text-align:center;margin-top:10px}.flow{display:grid;grid-template-columns:1fr;gap:8px;margin:16px 0}.flow-box{border-radius:16px;padding:20px 18px;text-align:center;border:2px solid;box-shadow:0 10px 22px #0008}.flow-box h3{margin:0 0 10px;font-size:22px;line-height:1.25;color:#fff}.flow-box p{margin:5px 0;font-size:16.5px;line-height:1.45;color:#eef6ff}.flow-box .flow-sub{font-size:15px;color:#cfe2f8}.flow-blue{background:linear-gradient(160deg,#1d4a7d,#16325a);border-color:#4a90d9}.flow-gold{background:linear-gradient(160deg,#9a7414,#7a5a10);border-color:#f5c542}.flow-green{background:linear-gradient(160deg,#1c6b3c,#14532d);border-color:#3cb371}.flow-arrow{text-align:center;font-size:30px;line-height:1.1;color:#f5c542;font-weight:700}@media (min-width:760px){.flow{grid-template-columns:1fr 34px 1fr 34px 1fr;align-items:stretch}.flow-arrow{align-self:center;transform:rotate(-90deg)}}
 @media (max-width:640px){body{font-size:16px;line-height:1.6}main{padding:12px}.card{padding:18px 16px;margin:14px 0}h2{font-size:22px}header{padding:44px 16px 28px}header p{font-size:16px}.flow-box{padding:20px 16px}.flow-box h3{font-size:22px}.flow-box p{font-size:16.5px}}
 </style></head><body>
@@ -37,7 +49,7 @@ svg{width:100%;height:auto}figcaption{color:#a9c6e8;font-size:14.5px;text-align:
 <div class="flow-box flow-green"><h3>🖥️ Your website</h3><p>Only clean, checked traffic gets through</p><p class="flow-sub">Admin &amp; accounts stay protected</p><p class="flow-sub">Attacks stopped before they reach you</p></div>
 </div><figcaption>Educational diagram: the bot filters traffic before it reaches your site. It defends your own site only — it never attacks anyone.</figcaption></figure>
 <p><b>Current specs — v1000.0, professional defensive proxy.</b> Six-layer firewall + AAA top layer, Backdoor Image Firewall (B1–B6), VPN-only admin, Dropbox/cloud, AI defence + owner kill switch, legacy/DDoS, Sentinel, Clone, Secret/Shell, AD Paths, Exploit, SQL, OSINT Privacy, Subdomains, Censys, Malware, Static, Scam, Video Tools (all 10: Nmap, Wireshark, Aircrack-ng, Sherlock, mitmproxy, sqlmap, MoneyPrinterTurbo, Chatterbox, Watermarks Remover, Reverse Skill), WhatsApp takeover defence and user 2FA. Fail-closed, least-privilege, signed audit log; military-grade <em>style</em> only — not a certification.</p>
-<p>Tested: <b>141/141 test groups passing</b>, including live proxy, MFA/2FA, every guard above, response leak blocking, cross-site and cookie-hardening tests.</p></div></section>
+<p>Tested: <b>145/145 test groups passing</b>, including live proxy, MFA/2FA, every guard above, response leak blocking, cross-site and cookie-hardening tests.</p></div></section>
 
 <section class="page" id="agent"><div class="card"><h2>🤖 Agent Guard — stops autonomous agents</h2>
 <p>Built for the attack in the video: an agent that probes your site by itself, gets inside, then tries to stay there. Defence only — it watches traffic arriving at <b>your</b> site and never attacks anyone.</p><ul>
@@ -70,17 +82,84 @@ svg{width:100%;height:auto}figcaption{color:#a9c6e8;font-size:14.5px;text-align:
 <li><b>B6 Audit/quarantine</b> — oversize or unparseable images fail closed instead of slipping past; every verdict is accounted by hash into the signed log. Monitor mode watches first, then enforce.</li></ul>
 <p>Honest limit: no proxy can prove a picture hides nothing in its pixels (steganography). Re-encode uploads and strip metadata in your app for the strongest guarantee, and never run code from an uploads folder.</p></div></section>
 
-<section class="page" id="vpn"><div class="card"><h2>🔒 Built-in VPN security</h2>
-<p>Hardened WireGuard setup: admin-only split tunnel, peers reach only this server, no forwarding/NAT, preshared key, firewall rules, secret-file permissions.</p>
-<ul><li>Protected areas + persistence changes are <strong>VPN-only</strong> — public allowlists do not bypass it.</li>
-<li>Named peers with expiry, revocation and path scope. Lost device? Revoke it.</li>
-<li>Optional signed device assertion, replay-proof — a stolen VPN address alone is not enough.</li>
-<li>Config audit flags broad routing, missing preshared key and DNS-leak risk.</li></ul></div></section>
-<section class="page" id="cloud"><div class="card"><h2>☁️ Dropbox cloud defence</h2>
-<ul><li>Webhook signatures verified, fail closed — forged webhooks refused.</li>
-<li>Shared-link audit: look-alike hosts, forced downloads, sensitive/executable filenames.</li>
-<li>Path-traversal, overwrite and public-visibility checks; team-impersonation headers refused.</li>
-<li>Content-hash integrity checking. Your own Dropbox only; tokens never logged.</li></ul></div></section>
+<section class="page" id="vpn"><div class="card"><h2>🔒 Built-in VPN security — military-grade style</h2>
+<p><strong>Military-grade <em>style</em>, honestly:</strong> zero-trust, fail-closed, least-privilege engineering — verify every request, deny by default, give each device only what it needs. It is <strong>not</strong> a military certification, accreditation or government approval, and no such claim is made.</p>
+<div class="flow" aria-label="How the VPN defence works">
+<div class="flow-box flow-blue"><h3>📱 Your device</h3><p>Phone or laptop with its <b>own named peer</b> and its own keys.</p><p class="flow-sub">Lost device? Revoke just that peer.</p></div>
+<div class="flow-arrow" aria-hidden="true">⬇</div>
+<div class="flow-box flow-gold"><h3>🔒 WireGuard tunnel</h3><p>Admin-only <b>split tunnel</b> — peers reach only this server, nothing else.</p><p class="flow-sub">Preshared key · no forwarding/NAT · firewall rules · secret files locked down.</p></div>
+<div class="flow-arrow" aria-hidden="true">⬇</div>
+<div class="flow-box flow-green"><h3>🛡️ Defence Bot → admin</h3><p>Protected areas and persistence changes are <b>VPN-only</b>, then MFA/2FA still applies.</p><p class="flow-sub">Public allowlists do not bypass the VPN.</p></div>
+</div>
+<div class="detail-grid">
+<div class="detail-box"><h3>👤 Named peers, least privilege</h3><ul>
+<li>One peer per person/device — never a shared config everyone copies.</li>
+<li>Peers <b>expire</b> (<code>expiresAt</code>), can start later (<code>notBefore</code>), and can be <b>revoked</b> instantly.</li>
+<li>Each peer is scoped to allowed paths and methods — a phone peer need not reach every admin area.</li>
+<li>Duplicate peer names/IPs and peers outside the VPN network are flagged at start-up.</li></ul></div>
+<div class="detail-box"><h3>📲 Device assertion</h3><ul>
+<li>Optional signed, replay-proof device assertion — a stolen VPN address alone is not enough.</li>
+<li>Can be required for <b>all</b> peers or just the sensitive ones (<code>requireDeviceAssertion</code> per peer).</li>
+<li>Assertion headers are stripped before your app, so they cannot be spoofed downstream.</li>
+<li>Key stays in an environment variable (<code>VPN_DEVICE_KEY</code>), never in code or Git.</li></ul></div>
+<div class="detail-box"><h3>🧾 WireGuard config audit</h3><ul>
+<li><code>auditWireGuardConfig()</code> flags full-tunnel <code>0.0.0.0/0</code>, broader-than-/32 peers, missing preshared keys and public-DNS leak risk.</li>
+<li>New: duplicate public keys, overlapping <code>AllowedIPs</code>, broad interface addresses, raw-IP endpoints.</li>
+<li>New: script hooks (<code>PreUp/PostUp…</code>) that enable forwarding/NAT or download code — imported configs should not run commands.</li>
+<li>Private keys in a config file = treat the file as a secret, mode 600, never commit/share it.</li></ul></div>
+<div class="detail-box"><h3>📊 VPN settings audit</h3><ul>
+<li><code>auditVpnSettings()</code> / <code>--audit-vpn &lt;file&gt;</code> scores your own settings (never private keys).</li>
+<li>Flags public admin, shared peers, full tunnel, DNS/IPv6 leaks, no expiry, no MFA, no kill switch.</li>
+<li>Checks split-tunnel scoping, named peers, preshared keys, device assertion, rotation/revocation, MFA and DNS are all in place.</li></ul></div>
+</div>
+<h3>✅ Set-up checklist</h3>
+<ul class="checklist">
+<li>Generate keys <b>on each device</b>; only public keys travel to the server.</li>
+<li>Split tunnel: <code>AllowedIPs</code> = admin server <code>/32</code> only (<code>/128</code> for IPv6).</li>
+<li>Add a second peer before enforcing, so you never lock yourself out.</li>
+<li>Turn on client kill switch / always-on VPN for admin devices; test DNS + IPv6 leak checks.</li>
+<li>Rotate keys on a schedule; revoke lost devices and leavers the same day.</li>
+<li>Keep MFA/passkeys + fresh 2FA behind the VPN — the tunnel is one layer, not the only layer.</li></ul>
+<p>Honest limits: a VPN proves a device holds a key, not that the person is honest or the device is clean. A compromised admin device inside the tunnel still needs MFA, least-privilege roles and the signed audit log behind it. Monitor mode watches first; the guard cannot be switched off.</p>
+</div></section>
+<section class="page" id="cloud"><div class="card"><h2>☁️ Dropbox cloud defence — military-grade style</h2>
+<p>Defence for <b>your own</b> Dropbox and cloud server only — it never accesses anyone else's account, and tokens are never logged. Military-grade <em>style</em>: verify every signature, least privilege, fail closed. <strong>Not</strong> a military certification or government approval.</p>
+<div class="flow" aria-label="How the Dropbox defence works">
+<div class="flow-box flow-blue"><h3>☁️ Dropbox event / link</h3><p>Webhook, shared link or API request arrives at your site.</p><p class="flow-sub">Treated as untrusted until proven genuine.</p></div>
+<div class="flow-arrow" aria-hidden="true">⬇</div>
+<div class="flow-box flow-gold"><h3>🛡️ Dropbox Guard checks</h3><p>Signature, link, path and header checks — <b>fail closed</b>.</p><p class="flow-sub">Forged, sensitive or impersonating requests refused.</p></div>
+<div class="flow-arrow" aria-hidden="true">⬇</div>
+<div class="flow-box flow-green"><h3>✅ Your app</h3><p>Only verified events and safe links reach your code.</p><p class="flow-sub">Integrity-checked with content hashes.</p></div>
+</div>
+<div class="detail-grid">
+<div class="detail-box"><h3>✍️ Webhooks — signed or refused</h3><ul>
+<li><code>X-Dropbox-Signature</code> HMAC verified over the <b>raw body</b>, timing-safe compare.</li>
+<li>No app secret configured = webhook refused (fail closed), never waved through.</li>
+<li>GET challenge echoed only as a plain token — markup is never reflected to a browser.</li>
+<li>Dropbox signatures carry no timestamp, so handlers must dedupe deliveries and be idempotent against replay.</li></ul></div>
+<div class="detail-box"><h3>🔗 Shared-link audit</h3><ul>
+<li>Look-alike/phishing hosts, non-HTTPS links and embedded credentials flagged.</li>
+<li>Forced downloads (<code>dl=1</code>/<code>raw=1</code>) that bypass preview checks flagged; redirects rewritten to preview.</li>
+<li>Sensitive filenames <b>and folder paths</b> (passwords, payroll, backups, wallets…) and executable/archive deliveries blocked.</li>
+<li>New: credentials hiding in the query string (<code>access_token=…</code>) — rotate anything leaked that way.</li></ul></div>
+<div class="detail-box"><h3>🧭 API-arg + team headers</h3><ul>
+<li><code>Dropbox-API-Arg</code> inspected <b>recursively</b> — nested batch paths, traversal (<code>../</code>), silent overwrite and public-visibility asks caught.</li>
+<li>Team impersonation headers (<code>Select-User/Admin/Path-Root</code>) refused and stripped from client requests — server code only.</li>
+<li>Dropbox token/secret material appearing in a request body is blocked and never logged.</li></ul></div>
+<div class="detail-box"><h3>📊 Settings audit + integrity</h3><ul>
+<li><code>auditDropboxSettings()</code> / <code>--audit-dropbox &lt;file&gt;</code> scores your own settings (never tokens).</li>
+<li>Flags unsigned webhooks, tokens in Git, sensitive public links, full-access apps, client team headers, no MFA.</li>
+<li><code>dropboxContentHash()</code> verifies file integrity after transfers that matter.</li></ul></div>
+</div>
+<h3>✅ Set-up checklist</h3>
+<ul class="checklist">
+<li>Least privilege: app-folder access + minimum scopes; a separate app per integration.</li>
+<li>App secret + tokens in environment variables / secret manager only; rotate on schedule and on suspicion.</li>
+<li>MFA/passkey (SSO where available) on every Dropbox and team-admin account.</li>
+<li>Audit shared links regularly — expiry + password where available; kill stale public links.</li>
+<li>Preview links (<code>dl=0</code>); scan anything downloaded before opening it.</li></ul>
+<p>Honest limits: the guard protects your site and integration — it cannot stop someone sharing a link from inside Dropbox itself, or fix an account with a reused password and no MFA. Account hygiene above is the backstop. Monitor mode watches first; the guard cannot be switched off.</p>
+</div></section>
 <section class="page" id="ai"><div class="card"><h2>🧠 AI defence + owner kill switch</h2>
 <ul><li>Prompt-injection, secret-exfiltration, jailbreak and dangerous tool-call detection on your AI endpoints.</li>
 <li>Velocity + prompt-size caps stop cost/DoS draining.</li>
@@ -244,12 +323,48 @@ node --experimental-strip-types defence-bot.ts --mfa-setup</pre>
 <li>Quantum-ready key exchange needs Node with OpenSSL 3.5+; other visitors still connect classically.</li></ul>
 <p>Permission rules: ask first before coding, pull request only, at least one approval from moelzy, moelzy merges himself. All Rights Reserved — Copyright © Joel Garland / Xgo.</p></div></section>
 </main>
-<nav aria-label="Pages"><div class="cat">START · DEFEND · SET UP · SAFETY</div><div class="wheel" id="wheel">
-<button class="on" data-p="guide">🛡️ Guide</button><button data-p="agent">🤖 Agent</button><button data-p="accounts">🔐 Accounts</button><button data-p="image">🖼️ Image</button><button data-p="vpn">🔒 VPN</button><button data-p="cloud">☁️ Dropbox</button><button data-p="ai">🧠 AI + Kill Switch</button><button data-p="legacy">🧱 Legacy/DDoS</button><button data-p="sentinel">🛰️ Sentinel</button><button data-p="secretshell">🐷 Secret/Shell</button><button data-p="adpath">🩸 AD Paths</button><button data-p="exploit">💥 Exploit</button><button data-p="sql">💉 SQL</button><button data-p="osint">📍 OSINT Privacy</button><button data-p="subdomain">🌐 Subdomains</button><button data-p="censys">🔭 Censys</button><button data-p="malware">🦠 Malware</button><button data-p="static">🔬 Static</button><button data-p="scam">🎣 Scam</button><button data-p="videotools">🎬 Video Tools</button><button data-p="whatsapp">💬 WhatsApp</button><button data-p="twofactor">🔑 2FA</button><button data-p="layers">🧱 Layers</button>
-<button data-p="setup">⚙️ Setup</button><button data-p="safety">⚠️ Safety</button><button data-p="limits">📏 Limits</button>
-</div></nav>
+<nav aria-label="Pages"><div class="cat">START · DEFEND · SET UP · SAFETY</div><p class="wheel-hint">👆 Tap an icon · swipe / scroll the wheel for all pages</p><div class="wheel-wrap"><button type="button" class="wheel-arrow" id="wheel-prev" aria-label="Scroll icons left">‹</button><div class="wheel" id="wheel" role="tablist" aria-label="All Defence Bot pages">
+<button type="button" role="tab" class="on" data-p="guide">🛡️ Guide</button><button type="button" role="tab" data-p="agent">🤖 Agent</button><button type="button" role="tab" data-p="accounts">🔐 Accounts</button><button type="button" role="tab" data-p="image">🖼️ Image</button><button type="button" role="tab" data-p="vpn">🔒 VPN</button><button type="button" role="tab" data-p="cloud">☁️ Dropbox</button><button type="button" role="tab" data-p="ai">🧠 AI + Kill Switch</button><button type="button" role="tab" data-p="legacy">🧱 Legacy/DDoS</button><button type="button" role="tab" data-p="sentinel">🛰️ Sentinel</button><button type="button" role="tab" data-p="secretshell">🐷 Secret/Shell</button><button type="button" role="tab" data-p="adpath">🩸 AD Paths</button><button type="button" role="tab" data-p="exploit">💥 Exploit</button><button type="button" role="tab" data-p="sql">💉 SQL</button><button type="button" role="tab" data-p="osint">📍 OSINT Privacy</button><button type="button" role="tab" data-p="subdomain">🌐 Subdomains</button><button type="button" role="tab" data-p="censys">🔭 Censys</button><button type="button" role="tab" data-p="malware">🦠 Malware</button><button type="button" role="tab" data-p="static">🔬 Static</button><button type="button" role="tab" data-p="scam">🎣 Scam</button><button type="button" role="tab" data-p="videotools">🎬 Video Tools</button><button type="button" role="tab" data-p="whatsapp">💬 WhatsApp</button><button type="button" role="tab" data-p="twofactor">🔑 2FA</button><button type="button" role="tab" data-p="layers">🧱 Layers</button>
+<button type="button" role="tab" data-p="setup">⚙️ Setup</button><button type="button" role="tab" data-p="safety">⚠️ Safety</button><button type="button" role="tab" data-p="limits">📏 Limits</button>
+</div><button type="button" class="wheel-arrow" id="wheel-next" aria-label="Scroll icons right">›</button></div></nav>
 <script>
-document.getElementById('wheel').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
-document.querySelectorAll('.page').forEach(p=>p.classList.toggle('on',p.id===b.dataset.p));
-document.querySelectorAll('.wheel button').forEach(x=>x.classList.toggle('on',x===b));window.scrollTo({top:0});});
+(function(){
+var wheel=document.getElementById('wheel');
+var buttons=[].slice.call(wheel.querySelectorAll('button[data-p]'));
+function show(id,focus){
+  var btn=buttons.filter(function(b){return b.dataset.p===id;})[0]||buttons[0];
+  document.querySelectorAll('.page').forEach(function(p){p.classList.toggle('on',p.id===btn.dataset.p);});
+  buttons.forEach(function(b){
+    var on=b===btn;
+    b.classList.toggle('on',on);
+    b.setAttribute('aria-selected',on?'true':'false');
+    if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
+  });
+  // Centre the tapped icon in the bottom scroll wheel so it is never clipped.
+  btn.scrollIntoView({behavior:'smooth',inline:'center',block:'nearest'});
+  if(location.hash!=='#'+btn.dataset.p){try{history.replaceState(null,'','#'+btn.dataset.p);}catch(e){}}
+  window.scrollTo({top:0});
+  if(focus)btn.focus({preventScroll:true});
+}
+wheel.addEventListener('click',function(e){
+  var b=e.target.closest('button[data-p]');if(!b)return;show(b.dataset.p,false);
+});
+document.getElementById('wheel-prev').addEventListener('click',function(){
+  wheel.scrollBy({left:-320,behavior:'smooth'});});
+document.getElementById('wheel-next').addEventListener('click',function(){
+  wheel.scrollBy({left:320,behavior:'smooth'});});
+wheel.addEventListener('keydown',function(e){
+  if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;
+  var i=buttons.indexOf(document.activeElement);if(i<0)return;
+  e.preventDefault();
+  var next=buttons[(i+(e.key==='ArrowRight'?1:-1)+buttons.length)%buttons.length];
+  show(next.dataset.p,true);
+});
+window.addEventListener('hashchange',function(){
+  var id=(location.hash||'').slice(1);
+  if(buttons.some(function(b){return b.dataset.p===id;}))show(id,false);
+});
+var start=(location.hash||'').slice(1);
+show(buttons.some(function(b){return b.dataset.p===start;})?start:'guide',false);
+})();
 </script></body></html>

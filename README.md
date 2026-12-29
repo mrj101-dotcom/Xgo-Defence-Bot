@@ -52,24 +52,50 @@ keys, webhooks or admin users):
   identity as a hash only. **Honest limit: military-grade style is an
   engineering approach, not a military certification, accreditation or
   government approval — no such claim is made.**
-- **Built-in VPN security (WireGuard)** — hardened generated setup script
-  (admin-only split tunnel: peers reach only this server on 443, no IP
-  forwarding/NAT, preshared key, firewall PostUp/PostDown, secret-file
-  permissions, endpoint validation) plus a **VpnGuard** in the proxy:
-  protected areas and persistence changes are VPN-only, peers are named,
-  expiring, revocable and path/method-scoped, and an optional signed device
-  assertion (`VPN_DEVICE_KEY`, nonce replay-proof) means a stolen VPN
-  address alone is not enough. Public allowlists do not bypass the VPN.
-  `auditWireGuardConfig()` flags broad routing, missing preshared keys,
-  public-DNS leak risk and secret-bearing config files. Legacy
-  `adminNetwork` still works and is merged into `vpn.networks`.
-- **Dropbox cloud-server defence** — webhook HMAC signature verification
-  (fail closed, `DROPBOX_APP_SECRET`), safe GET challenge echo, shared-link
-  risk audit (look-alike hosts, forced-download `dl=1`, sensitive/executable
-  filenames), `Dropbox-API-Arg` path-traversal/overwrite/public-visibility
-  checks, client team-impersonation headers stripped/refused, forced-download
-  redirects rewritten to preview, and `dropboxContentHash()` integrity
-  checking. Defensive only for your own Dropbox/app; tokens never logged.
+- **Built-in VPN security (WireGuard), military-grade style** — zero-trust,
+  fail-closed, least-privilege engineering (honestly **not** a military
+  certification, accreditation or government approval). Hardened generated
+  setup script (admin-only split tunnel: peers reach only this server on
+  443, no IP forwarding/NAT, preshared key, firewall PostUp/PostDown,
+  secret-file permissions, endpoint validation) plus a **VpnGuard** in the
+  proxy: protected areas and persistence changes are VPN-only; peers are
+  named, expiring (`expiresAt`, optional `notBefore` start), revocable and
+  path/method-scoped; and an optional signed device assertion
+  (`VPN_DEVICE_KEY`, nonce replay-proof, global or per-peer
+  `requireDeviceAssertion`) means a stolen VPN address alone is not enough.
+  Public allowlists do not bypass the VPN, and the guard cannot be switched
+  off (monitor mode watches first). `auditWireGuardConfig()` flags broad
+  routing, missing preshared keys, public-DNS leak risk, secret-bearing
+  config files, duplicate public keys, overlapping `AllowedIPs`, broad
+  interface addresses, raw-IP endpoints and script hooks that enable
+  forwarding/NAT or download code. `auditVpnSettings()` /
+  `--audit-vpn <file>` scores your own VPN settings (never private keys):
+  public admin, shared peers, full tunnel, DNS/IPv6 leaks, no expiry/MFA/
+  kill switch, plus missing split-tunnel scoping, named peers, preshared
+  keys, device assertion, rotation/revocation and DNS handling. Legacy
+  `adminNetwork` still works and is merged into `vpn.networks`. Set-up:
+  keys generated on each device, `AllowedIPs` = admin server `/32` only,
+  second peer before enforcing, client kill switch + DNS/IPv6 leak tests,
+  MFA/passkeys behind the tunnel. Honest limit: a VPN proves a device
+  holds a key, not that the person/device is clean.
+- **Dropbox cloud-server defence, military-grade style** — webhook HMAC
+  signature verification over the raw body (fail closed,
+  `DROPBOX_APP_SECRET`; no secret configured = refused), safe GET challenge
+  echo, shared-link risk audit (look-alike hosts, forced-download `dl=1`,
+  sensitive filenames **and folder paths**, executable/archive deliveries,
+  credentials in the query string), recursive `Dropbox-API-Arg`
+  path-traversal/overwrite/public-visibility checks (nested batch entries
+  included), client team-impersonation headers stripped/refused, Dropbox
+  token/secret material in request bodies blocked (never logged),
+  forced-download redirects rewritten to preview, and
+  `dropboxContentHash()` integrity checking. `auditDropboxSettings()` /
+  `--audit-dropbox <file>` scores your own settings (never tokens):
+  unsigned webhooks, tokens in Git, sensitive public links, full-access
+  apps, client team headers, no MFA, plus missing replay/idempotency
+  handling (Dropbox signatures carry no timestamp), least-privilege
+  app-folder scoping, shared-link audits, integrity checks and rotation.
+  Defensive only for your own Dropbox/app; tokens never logged. The guard
+  cannot be switched off (monitor mode watches first).
 - **AI defence + owner kill switch** — prompt-injection, system-prompt/secret
   exfiltration, jailbreak, dangerous tool-call, chat-template and encoded-
   instruction detection on your AI/chat/agent/MCP endpoints, per-IP/
@@ -507,6 +533,16 @@ keys, webhooks or admin users):
   USB/network monitoring, GPS spoofing guard, quantum-ready HTTPS
   (X25519MLKEM768), safe-checkout example, hardened WireGuard VPN script + VpnGuard.
 
+Research basis for the VPN/Dropbox upgrade (threat-model ideas only — all
+code here is original Xgo, nothing copied, so no licence obligations are
+taken on; credit where due): public GitHub defensive work including
+mikeholp87/aegis-vpn (MIT OR Apache-2.0 — kill-switch/DNS/IPv6 leak checks,
+rejecting script-hook directives in imported configs),
+fidpa/ubuntu-server-security (MIT — nftables/WireGuard hardening templates),
+sergibarroso/wireguard-vpn-setup (MIT — watchdog, unattended updates,
+remote logging), and OWASP-style webhook guidance (raw-body HMAC,
+timing-safe compare, replay dedupe/idempotency, secret rotation).
+
 US$19 · By Joel Garland
 
 Open `index.html` for the picture guide, or read on.
@@ -524,7 +560,7 @@ node --experimental-strip-types defence-bot.ts --mfa-setup  # prints your MFA se
 2. Set secrets as environment variables — never in code or Git:
    `LOG_KEY` and `MFA_SECRET`, each 32+ characters. Optional: `KILL_SWITCH_KEY` (owner kill switch), `VPN_DEVICE_KEY` (device assertions), `DROPBOX_APP_SECRET` (Dropbox webhooks), `AAA_KEY` (role assertions).
 3. `npm start` — then test on staging before real traffic.
-4. `npm test` — 141 test groups, including live proxy + MFA/2FA + every
+4. `npm test` — 145 test groups, including live proxy + MFA/2FA + every
    guard (Agent, Credential, Image, VPN, Dropbox, AI/kill switch,
    Legacy/DDoS, Sentinel, Clone, Secret/Shell, AD Paths, Exploit, SQL,
    OSINT Privacy, Subdomains, Censys, Malware, Static, Scam, Video Tools, WhatsApp)
