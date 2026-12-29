@@ -156,6 +156,17 @@ keys, webhooks or admin users):
   `auditGitleaksConfig()` checks a config before you trust it, and
   `node --experimental-strip-types defence-bot.ts --scan-secrets <file...>`
   scans your own files with redacted findings (exit 1 if found).
+  **Double security (second pass)** — secrets smuggled encoded are decoded
+  and rescanned: base64/base64url blobs, hex, URL-encoding, unicode/hex
+  escapes and separator-split secrets (`doubleScan`, default on; bounded,
+  redacted findings). A plain scan walks past those forms; the double pass
+  does not.
+  **Gitrob-style sensitive-file defence** — Gitrob flagged sensitive files
+  in public repos by filename; here secret-file paths are blocked at your
+  proxy (`.env`, `.git/`, history files, `web.config`, `appsettings.json`,
+  wallet/seed files, keystores, database dumps, backups, cloud credential
+  files…) and `auditSensitiveFiles()` / `--audit-files <path...>` audits
+  your own repo file list before publishing, with high/medium severity.
   It never scans other people's systems or verifies stolen credentials.
   `secretShellGuard.allowPaths` is for your own security-tool endpoints;
   monitor mode logs first; it cannot be switched off.
@@ -218,7 +229,7 @@ node --experimental-strip-types defence-bot.ts --mfa-setup  # prints your MFA se
 2. Set secrets as environment variables — never in code or Git:
    `LOG_KEY` and `MFA_SECRET`, each 32+ characters. Optional: `KILL_SWITCH_KEY` (owner kill switch), `VPN_DEVICE_KEY` (device assertions), `DROPBOX_APP_SECRET` (Dropbox webhooks), `AAA_KEY` (role assertions).
 3. `npm start` — then test on staging before real traffic.
-4. `npm test` — 80 test groups, including live proxy + MFA + Agent Guard +
+4. `npm test` — 85 test groups, including live proxy + MFA + Agent Guard +
    Credential Guard + cross-site/cookie tests.
 
 Optional config: `vpn` (`networks`, named `peers` with expiry/scope, `requireForPersistence`, `requireDeviceAssertion`), `dropbox` (`webhookPaths`, `blockSensitivePublicLinks`), `aiDefence` (`maxRequestsPerMinute`, `maxPromptChars`, `aiPaths`), `killSwitch` (`path`, `autoEngageOnSwarm`, `autoReleaseMinutes`), `legacyGuard` (`allowPathPrefixes`), `ddosGuard` (flood limits), `sentinel` (`inspectAllWrites`, `maxDecodedBytes`, `maxCompressionRatio`, `maxResponseInspectBytes`, `allowResponsePaths`, `blockStackTraces`), `cloneGuard` (`blockScore`, `allowPaths`), `secretShellGuard` (`blockScore`, `allowPaths`, `allowResponsePaths`), `adminNetwork` (admin only from your VPN range, CIDR

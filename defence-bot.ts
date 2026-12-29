@@ -2638,6 +2638,7 @@ export type SecretShellOptions = {
   allowlistPaths?: string[];      // regexes matching paths to skip when scanning
   stopwords?: string[];           // words marking a value as fake/example
   baselineFingerprints?: string[];// known findings to suppress by fingerprint
+  doubleScan?: boolean;           // second pass: encoded/split secrets (default on)
 };
 export type SecretScanOptions = {
   path?: string;
@@ -2646,6 +2647,7 @@ export type SecretScanOptions = {
   stopwords?: string[];
   baselineFingerprints?: string[];
   entropyThreshold?: number;
+  doubleScan?: boolean;
 };
 const SECRET_PATTERNS: [RegExp, string][] = [
   [/-----BEGIN (?:RSA |EC |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY-----/, "private key"],
@@ -2672,6 +2674,48 @@ function shannonEntropy(value: string): number {
   return entropy;
 }
 const PLACEHOLDER = /^(?:example|sample|placeholder|changeme|change-me|your[-_]|xxx+|test|demo|redacted|none|null|undefined|\$\{|<)/i;
+// Double security: secrets are often smuggled encoded — base64, hex,
+// URL-encoding, or split with separators/spaces — so a plain pattern scan
+// walks straight past them. The second pass decodes those forms (bounded,
+// own text only) and rescans. Findings stay redacted.
+export function encodedSecretVariants(text: string): string[] {
+  const body = String(text || "").slice(0, 262_144);
+  const variants: string[] = [];
+  const push = (value: string) => {
+    const clean = value.replace(/[^\x09\x0a\x0d\x20-\x7e]/g, "");
+    if (clean.length >= 8 && clean !== body && !variants.includes(clean)) {
+      variants.push(clean.slice(0, 262_144));
+    }
+  };
+  try { push(decodeURIComponent(body)); } catch { /* keep */ }
+  push(body.replace(/\\u([0-9a-f]{4})/gi,
+    (_m, hex) => String.fromCharCode(parseInt(hex, 16))));
+  push(body.replace(/\\x([0-9a-f]{2})/gi,
+    (_m, hex) => String.fromCharCode(parseInt(hex, 16))));
+  // Split secrets: "ghp_ A1b2 C3d4 ..." / "g.h.p_..." separator removal.
+  push(body.replace(/\b(?:[A-Za-z0-9_][\s.\-]){7,}[A-Za-z0-9_]\b/g,
+    (run) => run.replace(/[\s.\-]/g, "")));
+  push(body.replace(/([A-Za-z0-9_])[\s.\-]{1,3}(?=[A-Za-z0-9_])/g, "$1"));
+  // Base64 / base64url blobs.
+  for (const match of body.matchAll(/[A-Za-z0-9+/=_-]{16,}/g)) {
+    const token = match[0];
+    if (variants.length >= 24) break;
+    try {
+      const decoded = Buffer.from(
+        token.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
+      if (/^[\x09\x0a\x0d\x20-\x7e]+$/.test(decoded)) push(decoded);
+    } catch { /* not base64 */ }
+  }
+  // Hex blobs.
+  for (const match of body.matchAll(/\b[0-9a-fA-F]{32,}\b/g)) {
+    if (variants.length >= 32) break;
+    try {
+      const decoded = Buffer.from(match[0], "hex").toString("utf8");
+      if (/^[\x09\x0a\x0d\x20-\x7e]+$/.test(decoded)) push(decoded);
+    } catch { /* not hex */ }
+  }
+  return variants;
+}
 // Scan text you own (code, config, logs, a response) for exposed secrets,
 // Gitleaks-style: provider rules + keyword/entropy generic rule, narrow
 // allowlists (regex/path/stopwords), and fingerprint baselines so known
@@ -2693,6 +2737,7 @@ export function scanForSecrets(text: string, options: SecretScanOptions = {}):
   }
   const stopwords = (options.stopwords ?? []).map((w) => w.toLowerCase());
   const baseline = new Set(options.baselineFingerprints ?? []);
+  const suppressedHashes = new Set<string>();
   const add = (type: string, value: string, index: number) => {
     const line = body.slice(0, index).split("\n").length;
     const hash = createHash("sha256").update(value).digest("hex").slice(0, 12);
@@ -2700,7 +2745,8 @@ export function scanForSecrets(text: string, options: SecretScanOptions = {}):
     const fingerprint = createHash("sha256")
       .update(`${options.path ?? ""}:${type}:${line}:${hash}`)
       .digest("hex").slice(0, 16);
-    if (baseline.has(fingerprint)) return;
+    if (baseline.has(fingerprint)) { suppressedHashes.add(hash); return; }
+    if (type.endsWith(" (encoded)") && suppressedHashes.has(hash)) return;
     if (allowRegexes.some((re) => re.test(value))) return;
     if (stopwords.some((w) => value.toLowerCase().includes(w))) return;
     findings.push({ type, line, hash, fingerprint });
@@ -2723,7 +2769,26 @@ export function scanForSecrets(text: string, options: SecretScanOptions = {}):
       add("high-entropy secret assignment", value, match.index ?? 0);
     }
   }
-  return { ok: findings.length === 0, findings };
+  // Second pass (double security): encoded/split forms of the same secrets.
+  if (options.doubleScan !== false) {
+    for (const variant of encodedSecretVariants(body)) {
+      for (const [pattern, type] of SECRET_PATTERNS) {
+        // Encoded/split forms may glue to neighbouring text: no \b needed.
+        const loose = new RegExp(pattern.source.replace(/\\b/g, ""), pattern.flags);
+        const match = loose.exec(variant);
+        if (match) add(type + " (encoded)", match[0], 0);
+      }
+      if (findings.length >= 50) break;
+    }
+  }
+  const seen = new Set<string>();
+  const unique = findings.filter((f) => {
+    const key = f.type.replace(" (encoded)", "") + ":" + f.hash;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return { ok: unique.length === 0, findings: unique };
 }
 // Audit a .gitleaks.toml you are about to use on your own repo: default rules
 // extended, allowlists kept narrow, redaction on. A broad allowlist is how
@@ -2752,7 +2817,36 @@ export function auditGitleaksConfig(text: string):
   score = Math.min(score, 100);
   return { ok: score < 50, score, issues };
 }
-const SECRET_FILE_PATH = /(?:^|\/)(?:\.env(?:\.[^/]*)?|\.git(?:\/.*|$)|\.aws(?:\/.*|$)|\.ssh(?:\/.*|$)|\.npmrc|\.pypirc|\.netrc|\.dockercfg|id_rsa|id_ed25519|credentials(?:\.json)?|service[-_]?account[^/]*\.json|terraform\.tfstate(?:\.backup)?|kubeconfig|\.kube(?:\/.*|$)|wp-config\.php|config\.php|database\.ya?ml|settings\.py|secrets?\.(?:json|ya?ml|toml|env)|[^/]+\.(?:pem|key|p12|pfx|keystore|sql|bak|backup|dump))(?:\/.*)?$/i;
+// Gitrob-style sensitive-file exposure: Gitrob flagged sensitive files
+// sitting in public repos by filename. Here the same idea defends your own
+// site (secret-file paths blocked at the proxy) and audits your own repo
+// file list before publish. It never scans other people's repositories.
+const SECRET_FILE_PATH = /(?:^|\/)(?:\.env(?:\.[^/]*)?|\.envrc|\.git(?:\/.*|$)|\.aws(?:\/.*|$)|\.ssh(?:\/.*|$)|\.gnupg(?:\/.*|$)|\.npmrc|\.pypirc|\.netrc|\.dockercfg|\.docker(?:\/.*|$)|\.bash_history|\.zsh_history|\.mysql_history|\.psql_history|\.rediscli_history|\.DS_Store|Thumbs\.db|id_rsa|id_ed25519|id_ecdsa|credentials(?:\.json)?|service[-_]?account[^/]*\.json|firebase-adminsdk[^/]*\.json|google-services\.json|GoogleService-Info\.plist|terraform\.tfstate(?:\.backup)?|[^/]+\.tfvars(?:\.json)?|\.terraform(?:\/.*|$)|kubeconfig|\.kube(?:\/.*|$)|wp-config\.php|config\.php|web\.config|appsettings(?:\.[^/]*)?\.json|database\.ya?ml|settings\.py|secrets?\.(?:json|ya?ml|toml|env)|vault\.ya?ml|\.vault-token|\.htpasswd|shadow|passwd|wallet\.dat|[^/]*(?:backup|dump|site|www|public_html|database)[^/]*\.(?:zip|tar|gz|7z|rar)|[^/]*(?:seed[-_ ]?phrase|mnemonic|private[-_]?key|api[-_]?key|access[-_]?token|auth[-_]?token|password|passwd|credential|secret)[^/]*\.[a-z0-9]+|[^/]+\.(?:pem|key|p12|pfx|keystore|jks|mobileprovision|p8|ovpn|kdbx|sql|bak|backup|dump|sqlite3?|db|mdb|accdb))(?:\/.*)?$/i;
+const SENSITIVE_FILENAME = /(?:password|passwd|secret|credential|private|token|api[-_]?key|backup|dump|admin|config|database|db[-_]?dump|keystore|wallet|seed|mnemonic|auth|login|payroll|tax|passport|bank)/i;
+export function auditSensitiveFiles(paths: string[]):
+  { ok: boolean; findings: { path: string; severity: "high" | "medium";
+    reason: string }[] } {
+  const findings: { path: string; severity: "high" | "medium";
+    reason: string }[] = [];
+  for (const raw of (paths ?? []).slice(0, 10_000)) {
+    const path = String(raw || "").replace(/\\/g, "/");
+    if (!path) continue;
+    const base = path.split("/").pop() ?? path;
+    if (SECRET_FILE_PATH.test("/" + path)) {
+      findings.push({ path, severity: "high",
+        reason: "sensitive file that should never be public/served" });
+    } else if (SENSITIVE_FILENAME.test(base) &&
+        /\.(?:json|ya?ml|toml|ini|cfg|conf|env|txt|csv|xlsx?|zip|tar|gz|7z|rar)$/i.test(base)) {
+      findings.push({ path, severity: "medium",
+        reason: "sensitive-sounding filename — check contents before publishing" });
+    } else if (/\.(?:zip|tar|gz|7z|rar)$/i.test(base) &&
+        /(?:backup|dump|site|www|public_html|database)/i.test(base)) {
+      findings.push({ path, severity: "medium",
+        reason: "archive that may contain a site/database backup" });
+    }
+  }
+  return { ok: findings.length === 0, findings };
+}
 export function inspectReverseShell(text: string): { score: number; reasons: string[] } {
   const body = String(text || "").slice(0, 262_144);
   const lower = body.toLowerCase();
@@ -4436,6 +4530,17 @@ if (process.argv[1]?.endsWith("defence-bot.ts")) {
     console.log(found ? `${found} possible secret(s) found — rotate, remove, then baseline only false positives`
       : "No secrets found");
     if (found) process.exitCode = 1;
+  } else if (process.argv.includes("--audit-files")) {
+    // Gitrob-style audit of your OWN repo file list before publishing.
+    const files = process.argv.slice(process.argv.indexOf("--audit-files") + 1)
+      .filter((arg) => !arg.startsWith("--"));
+    const result = auditSensitiveFiles(files);
+    for (const finding of result.findings) {
+      console.log(`${finding.severity.toUpperCase()} ${finding.path} — ${finding.reason}`);
+    }
+    console.log(result.ok ? "No sensitive files found"
+      : `${result.findings.length} sensitive file(s) — remove/rotate before publishing`);
+    if (!result.ok) process.exitCode = 1;
   } else if (process.argv.includes("--mfa-setup")) {
     const secret = [...randomBytes(32)].map((b) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"[b & 31]).join("");
     console.log("MFA_SECRET=" + secret + "\nAdd it to your authenticator app as a time-based key.");

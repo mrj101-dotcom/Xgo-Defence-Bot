@@ -1062,4 +1062,60 @@ await ok("gitleaks generic entropy + multiple findings redacted", () => {
   assert.equal(m.scanForSecrets('api_key = "aaaaaaaaaaaaaaaaaaaa"').ok, true);
 });
 
+
+// Double security: encoded / split secret leak
+await ok("double scan: base64 + hex encoded secrets caught, redacted", () => {
+  const fake = "ghp_" + "A1b2C3d4".repeat(5);
+  const b64 = Buffer.from("token=" + fake).toString("base64");
+  const scan = m.scanForSecrets("data " + b64);
+  assert.equal(scan.ok, false);
+  assert.ok(scan.findings.some((f) => f.type.includes("encoded")));
+  assert.ok(!JSON.stringify(scan).includes(fake));
+  const hex = Buffer.from(fake).toString("hex");
+  assert.equal(m.scanForSecrets("x " + hex).ok, false);
+  assert.equal(m.scanForSecrets("data " + b64, { doubleScan: false }).ok, true);
+});
+await ok("double scan: split + url-encoded secrets caught, normal passes", () => {
+  const fake = "AKIA" + "1234567890ABCDEF";
+  const split = fake.split("").join(" ");
+  assert.equal(m.scanForSecrets("k " + split).ok, false);
+  const urlEncoded = encodeURIComponent("postgres://user:pass@db.internal/app");
+  assert.equal(m.scanForSecrets("u " + urlEncoded).ok, false);
+  assert.equal(m.scanForSecrets("hello world, read our docs and guides").ok, true);
+  assert.ok(m.encodedSecretVariants("aGVsbG8gd29ybGQ=").length >= 1);
+});
+await ok("double scan: guard blocks encoded secret body + response", () => {
+  const g = new m.SecretShellGuard({}, () => {});
+  const fake = "sk_live_" + "A1b2C3d4E5f6G7h8";
+  const b64 = Buffer.from(fake).toString("base64");
+  assert.equal(g.decide({ path: "/api/comment", bodyText: "x " + b64 }).allow, false);
+  assert.equal(g.decideResponse({ path: "/debug", bodyText: "x " + b64 }).block, true);
+  assert.equal(g.decide({ path: "/api/comment", bodyText: "nice post" }).allow, true);
+});
+
+
+// Gitrob-style sensitive-file exposure
+await ok("gitrob audit: sensitive files flagged, normal files pass", () => {
+  const audit = m.auditSensitiveFiles(["src/index.js", "README.md", ".env",
+    "config/credentials.json", "backup/database.sql", ".bash_history",
+    "keys/id_rsa", "app/google-services.json", "site-backup.zip",
+    "docs/passwords.xlsx", "terraform.tfvars"]);
+  assert.equal(audit.ok, false);
+  assert.ok(audit.findings.length >= 7);
+  assert.ok(audit.findings.some((f) => f.path === ".env" && f.severity === "high"));
+  assert.equal(m.auditSensitiveFiles(["src/app.js", "docs/guide.md",
+    "images/logo.png"]).ok, true);
+});
+await ok("gitrob guard: history/config/backup paths blocked, pages pass", () => {
+  const g = new m.SecretShellGuard({}, () => {});
+  for (const path of ["/.bash_history", "/web.config", "/appsettings.json",
+    "/wallet.dat", "/.DS_Store", "/backup.zip", "/private-key.pem",
+    "/.vault-token", "/google-services.json"]) {
+    assert.equal(g.decide({ path }).allow, false, path);
+  }
+  assert.equal(g.decide({ path: "/forgot-password" }).allow, true);
+  assert.equal(g.decide({ path: "/password-reset" }).allow, true);
+  assert.equal(g.decide({ path: "/about" }).allow, true);
+});
+
 console.log(`\n${passed} passed, 0 failed`);
