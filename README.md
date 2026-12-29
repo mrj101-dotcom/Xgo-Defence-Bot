@@ -546,8 +546,10 @@ keys, webhooks or admin users):
   are active at once). The preview shows an original AI bot picture
   for each category — Recon (radar-eyed scanner), Credential (gold
   key-holder) and Action/Tool (tool-armed) — on both the Agent and
-  Agent Swarm pages, and the bottom icon wheel slides down to hide
-  and back up on tap or swipe of its handle. Practical
+  Agent Swarm pages. The compact bottom icons slide left, disappear
+  and loop back in from the right (pausing on touch/hover/focus or
+  reduced motion, with left/right arrows and swipe), and the whole
+  wheel slides in/out on tap or swipe of its handle. Practical
   limits: thresholds tunable in `agentSwarmGuard`, correlation tracks
   sensitive/AI paths only (normal public visitors are not counted),
   own authorised multi-agent endpoints go in `allowPaths`, monitor mode
@@ -823,7 +825,7 @@ node --experimental-strip-types defence-bot.ts --mfa-setup  # prints your MFA se
 2. Set secrets as environment variables — never in code or Git:
    `LOG_KEY` and `MFA_SECRET`, each 32+ characters. Optional: `KILL_SWITCH_KEY` (owner kill switch), `VPN_DEVICE_KEY` (device assertions), `DROPBOX_APP_SECRET` (Dropbox webhooks), `AAA_KEY` (role assertions).
 3. `npm start` — then test on staging before real traffic.
-4. `npm test` — 194 test groups, including live proxy + MFA/2FA + every
+4. `npm test` — 195 test groups, including live proxy + MFA/2FA + every
    guard (Agent, Credential, Image, VPN, Dropbox, AI/kill switch,
    Legacy/DDoS, Sentinel, Clone, Secret/Shell, AD Paths, Exploit, SQL,
    OSINT Privacy, Subdomains, Censys, Malware, Static, Scam, Video Tools, WhatsApp, Defence Tools, BlackTrace, Agent Swarm, User Access, Mobile Compromise, Deep-HLR)

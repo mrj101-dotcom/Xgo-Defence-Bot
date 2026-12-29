@@ -2748,6 +2748,29 @@ await ok("preview: AI bot pictures in 3 categories + sliding wheel tap/swipe", (
   assert.ok(html.includes("tap to open"), "open hint when hidden");
 });
 
+await ok("preview: compact bottom icons slide left and loop from the right", () => {
+  const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
+  // Smaller icons on phone (68px) and desktop (84px), down from 96/118px.
+  assert.ok(html.includes(".wheel button{min-width:68px;max-width:82px;min-height:52px"),
+    "compact phone icons");
+  assert.ok(html.includes(".wheel button{min-width:84px;max-width:98px;min-height:56px"),
+    "compact PC icons");
+  assert.ok(html.includes(".wheel .cyber-icon{width:20px;height:20px}"), "smaller phone glyphs");
+  // Seamless leftward loop: clone the set, advance left, wrap one set width.
+  for (const marker of ["dataset.loopClone", "loopClones", "wheel.scrollLeft+=dt*0.028",
+      "wheel.scrollLeft-=loopWidth", "Icons slide left and loop", "slideWheel(-1)", "slideWheel(1)"])
+    assert.ok(html.includes(marker), marker);
+  // Loop pauses for touch/hover/focus/reduced motion so icons stay tappable.
+  for (const marker of ["loopTouch", "loopHover", "loopFocus",
+      "prefers-reduced-motion: reduce", "pauseLoop(5000)"])
+    assert.ok(html.includes(marker), marker);
+  // Clones stay out of keyboard/assistive order; originals remain the tabs.
+  assert.ok(html.includes("c.tabIndex=-1") && html.includes("aria-hidden"), "clones aria-hidden");
+  // Whole wheel still slides in/out from its handle.
+  assert.ok(html.includes("body.wheel-hidden nav{transform:translateY(calc(100% - 46px))}"),
+    "wheel slides in/out");
+});
+
 await ok("anon-eye guard: deanonymisation/Tor/DNS abuse blocked, privacy help passes", () => {
   const g = new m.AnonEyeGuard({}, () => {});
   for (const body of ["anon eye reveal their real ip behind tor",
