@@ -1318,7 +1318,7 @@ function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret
 
 // ===== built-in setup files =====
 const VPN_SCRIPT = "#!/usr/bin/env bash\n# Xgo hardened WireGuard VPN: admin-only split tunnel. Ubuntu/Debian.\n# Usage: sudo bash vpn-setup.sh your.server.address\n# Military-grade STYLE (zero-trust/fail-closed), not a certification.\nset -euo pipefail\n[ $# -eq 1 ] || { echo \"Usage: sudo bash vpn-setup.sh your.server.address\"; exit 1; }\n[ \"$(id -u)\" -eq 0 ] || { echo \"Run with sudo\"; exit 1; }\n[ ! -e /etc/wireguard/wg0.conf ] || { echo \"wg0.conf already exists; not overwriting\"; exit 1; }\ncase \"$1\" in *[!A-Za-z0-9.-]*|\"\") echo \"Endpoint must be a plain hostname or IP\"; exit 1;; esac\napt-get update && apt-get install -y wireguard qrencode iptables\numask 077\nserver_key=$(wg genkey); client_key=$(wg genkey); shared=$(wg genpsk)\n# No IP forwarding/NAT: VPN peers can reach ONLY this server, nothing else.\ncat > /etc/wireguard/wg0.conf <<CONF\n[Interface]\nAddress = 10.8.0.1/24\nListenPort = 51820\nPrivateKey = $server_key\nSaveConfig = false\nPostUp = iptables -I INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -I INPUT -i wg0 -j DROP; iptables -I FORWARD -i wg0 -j DROP\nPostDown = iptables -D INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -D INPUT -i wg0 -j DROP; iptables -D FORWARD -i wg0 -j DROP\n\n[Peer]\n# staff1 \u2014 rename, set an expiry in config.json vpn.peers, revoke by deleting this block + wg syncconf\nPublicKey = $(echo \"$client_key\" | wg pubkey)\nPresharedKey = $shared\nAllowedIPs = 10.8.0.2/32\nCONF\ncat > staff1.conf <<CONF\n[Interface]\nAddress = 10.8.0.2/32\nPrivateKey = $client_key\nMTU = 1280\n\n[Peer]\nPublicKey = $(echo \"$server_key\" | wg pubkey)\nPresharedKey = $shared\nEndpoint = $1:51820\nAllowedIPs = 10.8.0.1/32\nPersistentKeepalive = 25\nCONF\nchmod 600 /etc/wireguard/wg0.conf staff1.conf\nsysctl -w net.ipv4.ip_forward=0 >/dev/null\nsystemctl enable --now wg-quick@wg0\ncommand -v ufw >/dev/null && ufw allow 51820/udp\nqrencode -t ansiutf8 < staff1.conf\necho \"Done. staff1.conf is SECRET: move it to the device, then delete it here.\"\necho \"Admin paths: set vpn.networks=[\\\"10.8.0.0/24\\\"] + named vpn.peers in config.json.\"\necho \"Rotate keys yearly; revoke a lost device immediately (delete its [Peer] block).\"\n";
-const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] }\n}\n";
+const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] }\n}\n";
 
 // Upgrade: blocked IPs are saved to disk, so a restart no longer frees attackers.
 function keepBlocks(shield: any, file: string) {
@@ -3338,6 +3338,217 @@ export class AdPathGuard {
   }
 }
 
+// ===== EXPLOIT GUARD: Metasploit-style exploit defence =====
+// Metasploit is a framework of exploit modules, payloads (Meterpreter),
+// encoders and post-exploitation modules. This layer defends your OWN site:
+// it blocks framework command/payload/module patterns and known-exploit
+// HTTP signatures at the proxy, and audits an exposure inventory you hand
+// it. It never runs, generates or improves an exploit or payload, and never
+// scans anyone. Military-grade *style* only — not a certification.
+export type ExploitOptions = {
+  mode?: "enforce" | "monitor";
+  blockScore?: number;
+  allowPaths?: string[];          // own authorised-testing/audit endpoints
+  allowResponsePaths?: string[];  // genuine security-report endpoints
+};
+const EXPLOIT_ATTACK_PATH = /(?:^|\/)(?:msfconsole|msfvenom|msfrpcd|msfdb|meterpreter|exploit|payload|shellcode|reverse[_-]?shell|bind[_-]?shell)[^/]*$/i;
+const EXPLOIT_URI = [
+  [/\$\{\s*jndi\s*:\s*(?:ldap|rmi|dns|ldaps|iiop|corba|nds|nis):/i, "Log4Shell JNDI lookup attempt"],
+  [/class\.module\.classloader/i, "Spring4Shell class-loader manipulation"],
+  [/%\{\s*\(?\s*#(?:context|_memberaccess|request|session)/i, "Struts OGNL expression attempt"],
+  [/\/mgmt\/tm\/util\/bash/i, "F5 BIG-IP iControl command endpoint probe"],
+  [/\/autodiscover\/autodiscover\.json[^ ]*(?:x-beresource|mapi\/nspi)/i, "ProxyShell-style Exchange probe"],
+  [/\/vpn\/\.\.\/vpns\//i, "Citrix ADC path-traversal exploit probe"],
+  [/eval-stdin\.php/i, "PHPUnit remote-code probe"],
+  [/invokefunction|call_user_func_array[^ ]*think/i, "ThinkPHP remote-code probe"],
+  [/\/druid\/indexer\/v1\/(?:sampler|task)/i, "Apache Druid exploit probe"],
+  [/(?:\.\.\/){3,}[^ ]*(?:etc\/passwd|win\.ini|boot\.ini)/i, "deep traversal to system files"],
+  [/\/(?:cgi-bin|scripts)\/[^ ]*(?:%0a|%0d|\||;|\$\()/i, "CGI command-injection probe"],
+] as [RegExp, string][];
+export function inspectExploitPayload(text: string):
+  { score: number; reasons: string[] } {
+  const body = String(text || "").slice(0, 262_144);
+  const lower = body.toLowerCase();
+  const reasons: string[] = [];
+  let score = 0;
+  const hit = (pattern: RegExp, points: number, reason: string) => {
+    if (pattern.test(lower)) { score += points; reasons.push(reason); }
+  };
+  hit(/\bmsfvenom\b[^\n]{0,200}(?:-p\s+\S+|-f\s+(?:exe|elf|apk|dll|raw|psh|vba|war|jsp|php|python|perl|ruby)|-e\s+\S+)/,
+    95, "msfvenom payload generation command");
+  hit(/\bmsfconsole\b[^\n]{0,160}(?:-x\s|use\s+(?:exploit|auxiliary|post|payload)\/|set\s+(?:rhosts|lhost|payload))/,
+    95, "msfconsole exploit session command");
+  hit(/\b(?:use|load)\s+(?:exploit|auxiliary|post|payload|encoder)\/[a-z0-9_\/.-]+/,
+    85, "Metasploit module selection");
+  hit(/\b(?:exploit|auxiliary|post)\/(?:windows|linux|unix|multi|android|osx|bsd|solaris|aix|hpux|irix|mainframe|netware|firefox|apple_ios)\/[a-z0-9_\/.-]+/,
+    80, "Metasploit exploit/auxiliary/post module path");
+  hit(/\bset\s+(?:rhosts|rhost|lhost|lport|payload|targeturi|srvhost|srvport)\b[^\n]{0,120}\b(?:exploit|run|check)\b/,
+    85, "exploit targeting options set then run");
+  hit(/\bset\s+(?:rhosts|rhost|lhost|payload)\s+\S+/,
+    45, "exploit targeting option assignment");
+  hit(/\b(?:windows|linux|osx|android|java|php|python|ruby|generic|cmd)\/(?:x64\/|x86\/|aarch64\/)?(?:meterpreter|shell|vncinject|dllinject)\/(?:reverse_tcp|reverse_https?|bind_tcp|reverse_ipv6_tcp|find_tag|ordinal)\b/,
+    90, "Meterpreter/reverse-shell payload name");
+  hit(/\bmeterpreter\s*>|\bmeterpreter session \d+ opened\b/,
+    90, "live Meterpreter session pattern");
+  hit(/\b(?:getsystem|hashdump|keyscan_start|keyscan_dump|run post\/|migrate\s+\d+|getuid\b[^\n]{0,60}meterpreter)/,
+    80, "Meterpreter post-exploitation command");
+  hit(/\bmeterpreter\b/, 25, "Meterpreter terminology");
+  hit(/\bmetasploit\b/, 20, "Metasploit terminology");
+  hit(/\b(?:shikata_ga_nai|encoder\/(?:x86|x64|cmd|generic)\/|-e\s+(?:x86|x64)\/[a-z0-9_]+)/,
+    75, "payload encoder (AV-evasion) pattern");
+  hit(/\bauxiliary\/scanner\/[a-z0-9_\/.-]+[^\n]{0,120}(?:rhosts|threads|run)/,
+    80, "Metasploit auxiliary scanner run");
+  hit(/(?:\\x90){16,}|(?:%u9090){8,}|(?:\\u9090){8,}/,
+    70, "NOP-sled shellcode pattern");
+  hit(/\b(?:shellcode|egghunter|rop chain|return-oriented programming)\b[^\n]{0,100}(?:inject|execute|payload|overflow|exploit)/,
+    65, "shellcode/exploit-development pattern");
+  hit(/\bcve-\d{4}-\d{4,7}\b[^\n]{0,100}(?:exploit|poc|proof.of.concept|rce|remote code)/,
+    45, "CVE exploit/PoC pattern");
+  for (const [pattern, reason] of EXPLOIT_URI) hit(pattern, 90, reason);
+  return { score: Math.min(score, 100), reasons };
+}
+// Audit an exposure inventory OF YOUR OWN systems that you hand in (service
+// list / scanner summary / settings text — never credentials). Flags
+// internet-exposed dangerous services, end-of-life/unpatched software and
+// missing exploit-defence controls, with a fix for each.
+export function auditExploitExposure(input: any):
+  { ok: boolean; score: number;
+    findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] } {
+  const text = (typeof input === "string" ? input : JSON.stringify(input ?? {}))
+    .toLowerCase().slice(0, 262_144);
+  const findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] = [];
+  const exposed = (pattern: RegExp, severity: "critical" | "high" | "medium",
+    reason: string, fix: string) => {
+    if (pattern.test(text)) findings.push({ severity, reason, fix });
+  };
+  exposed(/smbv1|smb1|ntlmv1/, "critical",
+    "SMBv1/NTLMv1 enabled (EternalBlue-class exploit surface)",
+    "Disable SMBv1/NTLMv1 everywhere; SMB signing + SMB3 encryption");
+  exposed(/(?:rdp|3389)[^.\n]{0,80}(?:internet|public|exposed|open to|0\.0\.0\.0)|(?:internet|public)[^.\n]{0,80}(?:rdp|3389)/,
+    "critical", "RDP exposed to the internet (BlueKeep/brute-force surface)",
+    "RDP only via VPN/RD Gateway with MFA; never port-forward 3389");
+  exposed(/(?:telnet|ftp|vnc|winrm|5985|5986|snmp|upnp)[^.\n]{0,60}(?:internet|public|exposed|enabled|open)/,
+    "high", "legacy management service exposed/enabled (Telnet/FTP/VNC/WinRM/SNMP/UPnP)",
+    "Disable or VPN-only every management service; UPnP off on routers");
+  exposed(/(?:mysql|postgres|mssql|mongodb|redis|elasticsearch|3306|5432|1433|27017|6379|9200)[^.\n]{0,60}(?:internet|public|exposed|0\.0\.0\.0)/,
+    "critical", "database/cache port exposed to the internet",
+    "Databases listen on localhost/private network only, never public");
+  exposed(/end.of.life|eol|unsupported (?:os|version|windows|linux)|windows (?:7|8|server 2008|server 2012)|php [57]\./,
+    "high", "end-of-life software (no security patches — exploit modules target it first)",
+    "Upgrade or isolate EOL systems; no internet path to them");
+  exposed(/unpatched|patch(?:es)? (?:overdue|missing|behind)|critical (?:cve|vulnerabilit)/,
+    "high", "unpatched/critical vulnerabilities recorded",
+    "Patch criticals fast (days, not months); internet-facing first");
+  exposed(/default (?:password|credential|admin)|admin\/admin|changeme/,
+    "critical", "default credentials present",
+    "Change every default password; unique per device, stored in a vault");
+  exposed(/(?:management|admin) (?:interface|console|panel)[^.\n]{0,60}(?:internet|public|exposed)/,
+    "high", "management interface exposed to the internet",
+    "Admin panels VPN-only or IP-allowlisted, with MFA");
+  const missing = (present: RegExp, severity: "high" | "medium",
+    reason: string, fix: string) => {
+    if (!present.test(text)) findings.push({ severity, reason, fix });
+  };
+  missing(/patch|update management|wsus|automatic updates/, "high",
+    "no patch management mentioned",
+    "Automatic patching with a short SLA for critical/internet-facing fixes");
+  missing(/edr|endpoint detection|antivirus|defender for endpoint|sentinelone|crowdstrike/,
+    "high", "no EDR/antivirus mentioned (Meterpreter lands where nothing watches)",
+    "EDR on every endpoint/server, tamper protection on");
+  missing(/vulnerabilit(?:y|ies) (?:scan|management|assessment)|attack surface|exposure management/,
+    "medium", "no own-vulnerability scanning/exposure management mentioned",
+    "Scan your own estate regularly; fix internet-facing findings first");
+  missing(/egress|outbound (?:firewall|allowlist|filter)/, "medium",
+    "no egress filtering mentioned (reverse shells connect out freely)",
+    "Egress allowlist: servers call only named services");
+  missing(/least privilege|application allowlist|applocker|wdac|no local admin/,
+    "medium", "no least-privilege/application-allowlist control mentioned",
+    "No standing local admin; application allowlisting on servers");
+  missing(/immutable|offline backup|restore drill|tested backup/, "medium",
+    "no immutable/tested backups mentioned (post-exploit = ransomware)",
+    "Immutable/offline backups + restore drills");
+  const score = Math.min(100, findings.reduce((sum, f) =>
+    sum + (f.severity === "critical" ? 30 : f.severity === "high" ? 18 : 8), 0));
+  return { ok: !findings.some((f) => f.severity !== "medium"), score, findings };
+}
+const EXPLOIT_LEAK = [
+  [/\bmeterpreter session \d+ opened\b/i, "Meterpreter session output"],
+  [/\bmeterpreter\s*>/i, "Meterpreter console output"],
+  [/\bmsf\d*\s+(?:exploit|auxiliary|post)\([^)]*\)\s*>/i, "msfconsole prompt output"],
+  [/\b(?:uid=0\(root\)|nt authority\\system)\b[^\n]{0,80}(?:shell|session|meterpreter)/i,
+    "privileged shell session output"],
+] as [RegExp, string][];
+export class ExploitGuard {
+  private options: ExploitOptions;
+  private alert: Alert;
+  private counts = { allowed: 0, denied: 0, responseBlocked: 0 };
+  constructor(options: ExploitOptions = {},
+    alert: Alert = (m) => console.warn("[exploit]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts }; }
+  private allowedPath(path: string, prefixes?: string[]): boolean {
+    return (prefixes ?? []).some((prefix) =>
+      path.startsWith(normalizePath(prefix)));
+  }
+  decide(input: { ip?: string; path?: string; query?: string;
+      bodyText?: string; headers?: Record<string, any> }):
+    { allow: boolean; status?: number; score: number; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowPaths)) {
+      this.counts.allowed++;
+      return { allow: true, score: 0, reasons: [] };
+    }
+    let decodedPath = path;
+    try { decodedPath = decodeURIComponent(path); } catch { /* keep */ }
+    let decodedQuery = input.query ?? "";
+    try { decodedQuery = decodeURIComponent(decodedQuery); } catch { /* keep */ }
+    const attack = inspectExploitPayload(
+      [input.bodyText ?? "", decodedQuery].join("\n"));
+    const reasons = [...attack.reasons];
+    let score = attack.score;
+    if (EXPLOIT_ATTACK_PATH.test(decodedPath)) {
+      score = Math.max(score, 85);
+      reasons.push("exploit-framework tool path requested");
+    }
+    for (const [pattern, reason] of EXPLOIT_URI) {
+      if (pattern.test(decodedPath) || pattern.test(decodedQuery)) {
+        score = Math.max(score, 90);
+        if (!reasons.includes(reason)) reasons.push(reason);
+      }
+    }
+    const ua = String(input.headers?.["user-agent"] ?? "").toLowerCase();
+    if (/\b(?:metasploit|msfconsole|msfvenom|meterpreter)\b/.test(ua)) {
+      score = Math.max(score, 85);
+      reasons.push("exploit-framework user-agent");
+    }
+    const blockScore = this.options.blockScore ?? 55;
+    if (score < blockScore) {
+      this.counts.allowed++;
+      return { allow: true, score, reasons };
+    }
+    this.counts.denied++;
+    this.alert(`EXPLOIT GUARD blocked ${path} from ${input.ip ?? "?"} ` +
+      `(score ${score}): ${reasons.join("; ")}`);
+    return { allow: this.options.mode === "monitor", status: 403, score, reasons };
+  }
+  decideResponse(input: { path?: string; bodyText: string }):
+    { block: boolean; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowResponsePaths)) {
+      return { block: false, reasons: [] };
+    }
+    const reasons = EXPLOIT_LEAK.filter(([pattern]) => pattern.test(input.bodyText))
+      .map(([, reason]) => reason + " in response");
+    if (!reasons.length) return { block: false, reasons };
+    this.counts.responseBlocked++;
+    const hash = createHash("sha256").update(input.bodyText).digest("hex").slice(0, 12);
+    this.alert(`EXPLOIT GUARD response ${this.options.mode === "monitor" ? "(monitor) would block" : "blocked"} ` +
+      `${path}: ${reasons.join("; ")} (body sha256:${hash})`);
+    return { block: this.options.mode !== "monitor", reasons };
+  }
+}
+
 
 export const HARDENING_ROADMAP = [
   "CDN/host volumetric DDoS absorption in front of this proxy (no single server absorbs a flood).",
@@ -3352,6 +3563,7 @@ export const HARDENING_ROADMAP = [
   "Run a secret scanner (e.g. TruffleHog/gitleaks) in CI + pre-commit on your own repos, rotate any secret ever committed, and enable GitHub secret scanning/push protection.",
   "Active Directory tiering: audit your own privilege paths to Tier 0, remove standing Domain Admins, LAPS + Protected Users + gMSA, LDAP/SMB signing, just-in-time elevation.",
   "Egress firewall on the app server: deny outbound connections except named services, so a reverse shell has nowhere to connect.",
+  "Exploit-exposure management: patch criticals in days, EDR everywhere, disable SMBv1, RDP/database/management ports never internet-facing, retire end-of-life software.",
 ];
 
 
@@ -4277,6 +4489,16 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
       !(config.adPathGuard.blockScore >= 10 && config.adPathGuard.blockScore <= 100)) {
     errors.push("adPathGuard.blockScore must be between 10 and 100");
   }
+  if (config?.exploitGuard?.mode === "off") {
+    errors.push("exploitGuard cannot be switched off — use monitor mode to watch first");
+  }
+  if (config?.exploitGuard?.mode === "monitor") {
+    warnings.push("exploitGuard is in monitor mode — exploit-framework hits are logged, not blocked");
+  }
+  if (config?.exploitGuard?.blockScore !== undefined &&
+      !(config.exploitGuard.blockScore >= 10 && config.exploitGuard.blockScore <= 100)) {
+    errors.push("exploitGuard.blockScore must be between 10 and 100");
+  }
   for (const token of config?.honeytokens ?? []) {
     if (String(token).length < 12) errors.push("honeytokens must be at least 12 characters");
   }
@@ -4347,6 +4569,7 @@ export function startBot(config: any) {
   const cloneGuard = new CloneGuard(config.cloneGuard ?? {}, (m) => d.cmd.record(m));
   const secretShellGuard = new SecretShellGuard(config.secretShellGuard ?? {}, (m) => d.cmd.record(m));
   const adPathGuard = new AdPathGuard(config.adPathGuard ?? {}, (m) => d.cmd.record(m));
+  const exploitGuard = new ExploitGuard(config.exploitGuard ?? {}, (m) => d.cmd.record(m));
   const handle = (req: any, res: any) => {
     req.ip = String(req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
     const l1 = firewall.layer1({ ip: req.ip, method: req.method, url: req.url,
@@ -4412,6 +4635,13 @@ export function startBot(config: any) {
       d.cmd.shield.agent.addScore(req.ip, 60, adPath.reasons.join("; "));
       res.statusCode = adPath.status ?? 403;
       return res.end("Blocked by AD path guard");
+    }
+    const exploitEarly = exploitGuard.decide({ ip: req.ip, path: earlyPath,
+      query: String(req.url || "").split("?")[1] ?? "", headers: req.headers });
+    if (!exploitEarly.allow) {
+      d.cmd.shield.agent.addScore(req.ip, 70, exploitEarly.reasons.join("; "));
+      res.statusCode = exploitEarly.status ?? 403;
+      return res.end("Blocked by exploit guard");
     }
     const legacy = legacyGuard.decide({ ip: req.ip, method: req.method,
       path: earlyPath, headers: req.headers });
@@ -4628,6 +4858,15 @@ export function startBot(config: any) {
           res.statusCode = adAttack.status ?? 403;
           return res.end("Blocked by AD path guard");
         }
+        const exploitBody = exploitGuard.decide({ ip: req.ip, path,
+          query: rawUrl.split("?")[1] ?? "", headers: req.headers,
+          bodyText: inspectionBody.toString("utf8") });
+        if (!exploitBody.allow) {
+          d.cmd.shield.agent.addScore(req.ip, Math.min(exploitBody.score, 80),
+            exploitBody.reasons.join("; ") || "exploit guard");
+          res.statusCode = exploitBody.status ?? 403;
+          return res.end("Blocked by exploit guard");
+        }
         if (!ai.allow) {
           if (ai.retryAfterSeconds) res.setHeader("Retry-After", String(ai.retryAfterSeconds));
           d.cmd.shield.agent.addScore(req.ip, Math.min(ai.score, 60),
@@ -4808,7 +5047,11 @@ export function startBot(config: any) {
               ? adPathGuard.decideResponse({ path,
                   bodyText: decodedHeld.body.toString("utf8") })
               : { block: false, reasons: [] as string[] };
-            if (verdict.block || secretVerdict.block || adVerdict.block) {
+            const exploitVerdict = decodedHeld.ok && decodedHeld.body
+              ? exploitGuard.decideResponse({ path,
+                  bodyText: decodedHeld.body.toString("utf8") })
+              : { block: false, reasons: [] as string[] };
+            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block) {
               r.destroy();
               if (!res.headersSent) {
                 res.writeHead(502, { "content-type": "text/plain",
@@ -4840,7 +5083,9 @@ export function startBot(config: any) {
             bodyText: decodedHeld.body.toString("utf8") });
           const adVerdict = adPathGuard.decideResponse({ path,
             bodyText: decodedHeld.body.toString("utf8") });
-          if (verdict.block || secretVerdict.block || adVerdict.block) {
+          const exploitVerdict = exploitGuard.decideResponse({ path,
+            bodyText: decodedHeld.body.toString("utf8") });
+          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block) {
             res.writeHead(502, { "content-type": "text/plain",
               "cache-control": "no-store" });
             res.end("Bad gateway");
@@ -4881,7 +5126,9 @@ export function startBot(config: any) {
       host: req.headers.host, headers: req.headers, rawHeaders: req.rawHeaders });
     if (!l1.allow) return reject(l1.status ?? 403, "Forbidden");
     const wsPath = normalizePath(String(req.url || "/").split("?")[0]);
-    if (!legacyGuard.decide({ ip, method: "GET", path: wsPath, headers: req.headers }).allow ||
+    if (!exploitGuard.decide({ ip, path: wsPath,
+          query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
+        !legacyGuard.decide({ ip, method: "GET", path: wsPath, headers: req.headers }).allow ||
         !vpnGuard.decide({ ip, method: "GET", path: wsPath, headers: req.headers,
           protectedPaths: [...mfaPaths, ...(config.aaa?.protectedPaths ?? [])] }).allow ||
         !killSwitch.gate({ method: "GET", path: wsPath,
@@ -4925,7 +5172,7 @@ export function startBot(config: any) {
   });
   server.listen(config.port, () => console.log("Defence bot listening on port " + config.port));
   return { server, saveBlocks, firewall, aaaGuard, vpnGuard, dropboxGuard, aiGuard,
-    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard,
+    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard,
     imageGuard: firewall.imageGuard, ...d };
 }
 
@@ -4998,6 +5245,27 @@ if (process.argv[1]?.endsWith("defence-bot.ts")) {
         if (!result.ok) process.exitCode = 1;
       } catch (e: any) {
         console.log(`Could not audit graph (${e.message})`);
+        process.exitCode = 2;
+      }
+    }
+  } else if (process.argv.includes("--audit-exposure")) {
+    // Audit an exposure inventory of YOUR OWN systems (text/JSON file).
+    const file = process.argv[process.argv.indexOf("--audit-exposure") + 1];
+    if (!file) {
+      console.log("Usage: defence-bot.ts --audit-exposure <inventory.txt|json>");
+      process.exitCode = 2;
+    } else {
+      try {
+        const result = auditExploitExposure(readFileSync(file, "utf8"));
+        console.log(`Exploit-exposure risk score ${result.score}/100`);
+        for (const finding of result.findings) {
+          console.log(`${finding.severity.toUpperCase()} ${finding.reason} — ${finding.fix}`);
+        }
+        console.log(result.ok ? "No critical/high exploit exposure found"
+          : "Exploit exposure found — fix the items above, then re-audit");
+        if (!result.ok) process.exitCode = 1;
+      } catch (e: any) {
+        console.log(`Could not audit exposure (${e.message})`);
         process.exitCode = 2;
       }
     }

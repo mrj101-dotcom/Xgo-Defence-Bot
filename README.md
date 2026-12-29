@@ -207,6 +207,28 @@ keys, webhooks or admin users):
   It never collects from, enumerates or attacks a directory.
   `adPathGuard.allowPaths` is for your own AD-admin/audit endpoints; monitor
   mode logs first; it cannot be switched off.
+- **Exploit Guard (Metasploit-style exploit defence)** — Metasploit is a
+  framework of exploit modules, Meterpreter payloads, encoders and
+  post-exploitation modules. This layer defends your **own** site: framework
+  command patterns are blocked at the proxy (msfconsole/msfvenom sessions,
+  `use exploit/...` module selection, RHOSTS/LHOST/PAYLOAD targeting,
+  Meterpreter/reverse-shell payload names, post-exploitation commands,
+  auxiliary-scanner runs, payload encoders, NOP-sled shellcode), along with
+  known-exploit HTTP signatures in path, query and body (Log4Shell JNDI,
+  Spring4Shell, Struts OGNL, F5 iControl, ProxyShell, Citrix traversal,
+  PHPUnit/ThinkPHP/Druid probes, CGI command injection) and
+  exploit-framework user-agents — including on WebSocket upgrades.
+  Responses leaking Meterpreter/msfconsole session output are blocked
+  (hash-only logging). `auditExploitExposure()` /
+  `--audit-exposure <file>` audits an exposure inventory of your own
+  systems: SMBv1/NTLMv1, internet-exposed RDP/database/management ports,
+  legacy management services, end-of-life software, unpatched criticals,
+  default credentials, and missing patch management / EDR / vulnerability
+  scanning / egress filtering / least privilege / immutable backups, with a
+  fix for each. It never runs, generates or improves an exploit or payload,
+  and never scans anyone. `exploitGuard.allowPaths` is for your own
+  authorised-testing endpoints; monitor mode logs first; it cannot be
+  switched off.
 - **Agent Guard** — behavioural scoring of every request: rapid endpoint
   enumeration, sensitive-endpoint probing, error harvesting, sequential
   record-ID walking, query fuzzing, write-operation spread, machine-regular

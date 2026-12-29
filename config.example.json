@@ -147,5 +147,11 @@
     "allowResponsePaths": [],
     "tier0Names": [],
     "maxPathHops": 6
+  },
+  "exploitGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": []
   }
 }
