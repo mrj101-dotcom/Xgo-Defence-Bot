@@ -178,6 +178,35 @@ keys, webhooks or admin users):
   It never scans other people's systems or verifies stolen credentials.
   `secretShellGuard.allowPaths` is for your own security-tool endpoints;
   monitor mode logs first; it cannot be switched off.
+- **AD Path Guard (BloodHound-style privilege-path defence)** — BloodHound
+  maps how an ordinary account hops edge-by-edge to Domain Admin (group
+  membership, ACL abuse, Kerberos delegation, sessions, LAPS/gMSA reads).
+  This layer defends your **own** Active Directory: `auditAdPrivilegePaths()`
+  takes a graph export you hand it (nodes + edges) and reports the shortest
+  paths to Tier 0 (Domain/Enterprise/Schema Admins, Administrators, DCs,
+  krbtgt, Backup/Account/Server Operators, DnsAdmins, plus your own
+  `tier0Names`) with a fix per edge — GenericAll/WriteDacl/WriteOwner/Owns,
+  AddMember, ForceChangePassword, AddKeyCredentialLink (shadow credentials),
+  DCSync/GetChangesAll, delegation (AllowedToDelegate/AllowedToAct/RBCD),
+  ReadLAPSPassword/ReadGMSAPassword, AdminTo/PSRemote/CanRDP/SQLAdmin,
+  HasSession, GPO links and trusts — plus dangerous flags (unconstrained
+  delegation, Kerberoastable privileged SPNs, AS-REP roastable
+  pre-auth-off, never-expiring/stale privileged passwords). Names/ids in the
+  report are short hashes only, so the report is not itself a roadmap.
+  `node --experimental-strip-types defence-bot.ts --audit-ad-graph graph.json`
+  runs it from the CLI (exit 1 if a path exists). `auditAdHardening()`
+  checklists your own settings: Windows LAPS, Protected Users, LDAP signing
+  + channel binding, SMB signing, NTLM restriction, AES-only Kerberos, gMSA,
+  admin tiering/PAW, krbtgt rotation and just-in-time elevation. At the
+  proxy, collector/attack patterns are blocked (SharpHound/BloodHound
+  collection, PowerView enumeration, LDAP SPN/delegation hunts, DCSync,
+  Mimikatz, Rubeus/Impacket Kerberoast/AS-REP/relay, ACL/group escalation,
+  delegation-abuse setup, LAPS/gMSA password reads, NTDS/LSASS theft), and
+  responses leaking NTLM hash dumps, krbtgt material, BloodHound graph
+  exports or LAPS/gMSA password values are blocked (hash-only logging).
+  It never collects from, enumerates or attacks a directory.
+  `adPathGuard.allowPaths` is for your own AD-admin/audit endpoints; monitor
+  mode logs first; it cannot be switched off.
 - **Agent Guard** — behavioural scoring of every request: rapid endpoint
   enumeration, sensitive-endpoint probing, error harvesting, sequential
   record-ID walking, query fuzzing, write-operation spread, machine-regular
@@ -328,6 +357,13 @@ signed log, then switch to `"enforce"` and allowlist your own IP first.
   secret scanning/push protection, and put an egress firewall on the app
   server so a shell has nowhere to connect. Legitimate security-tool
   endpoints may need `secretShellGuard.allowPaths`/monitor mode.
+- AD Path Guard audits only a graph/settings export you hand it — it does
+  not connect to Active Directory, so it cannot see live ACLs, sessions or
+  GPOs you did not export, and pattern blocking cannot stop an attacker
+  already inside with valid credentials. Real fixes live in AD itself:
+  tiering, LAPS, Protected Users, gMSA, LDAP/SMB signing, removing standing
+  Domain Admins and dangerous ACLs/delegation, then re-auditing. Legitimate
+  AD-admin tooling endpoints may need `adPathGuard.allowPaths`/monitor mode.
 - Clone Guard is pattern/behaviour based: it cannot stop someone screenshotting
   a public page by hand, and legitimate own-work rebuild prompts may need
   `cloneGuard.allowPaths`/monitor mode. Plugin-manifest audit is a warning

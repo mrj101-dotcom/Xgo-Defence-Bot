@@ -1318,7 +1318,7 @@ function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret
 
 // ===== built-in setup files =====
 const VPN_SCRIPT = "#!/usr/bin/env bash\n# Xgo hardened WireGuard VPN: admin-only split tunnel. Ubuntu/Debian.\n# Usage: sudo bash vpn-setup.sh your.server.address\n# Military-grade STYLE (zero-trust/fail-closed), not a certification.\nset -euo pipefail\n[ $# -eq 1 ] || { echo \"Usage: sudo bash vpn-setup.sh your.server.address\"; exit 1; }\n[ \"$(id -u)\" -eq 0 ] || { echo \"Run with sudo\"; exit 1; }\n[ ! -e /etc/wireguard/wg0.conf ] || { echo \"wg0.conf already exists; not overwriting\"; exit 1; }\ncase \"$1\" in *[!A-Za-z0-9.-]*|\"\") echo \"Endpoint must be a plain hostname or IP\"; exit 1;; esac\napt-get update && apt-get install -y wireguard qrencode iptables\numask 077\nserver_key=$(wg genkey); client_key=$(wg genkey); shared=$(wg genpsk)\n# No IP forwarding/NAT: VPN peers can reach ONLY this server, nothing else.\ncat > /etc/wireguard/wg0.conf <<CONF\n[Interface]\nAddress = 10.8.0.1/24\nListenPort = 51820\nPrivateKey = $server_key\nSaveConfig = false\nPostUp = iptables -I INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -I INPUT -i wg0 -j DROP; iptables -I FORWARD -i wg0 -j DROP\nPostDown = iptables -D INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -D INPUT -i wg0 -j DROP; iptables -D FORWARD -i wg0 -j DROP\n\n[Peer]\n# staff1 \u2014 rename, set an expiry in config.json vpn.peers, revoke by deleting this block + wg syncconf\nPublicKey = $(echo \"$client_key\" | wg pubkey)\nPresharedKey = $shared\nAllowedIPs = 10.8.0.2/32\nCONF\ncat > staff1.conf <<CONF\n[Interface]\nAddress = 10.8.0.2/32\nPrivateKey = $client_key\nMTU = 1280\n\n[Peer]\nPublicKey = $(echo \"$server_key\" | wg pubkey)\nPresharedKey = $shared\nEndpoint = $1:51820\nAllowedIPs = 10.8.0.1/32\nPersistentKeepalive = 25\nCONF\nchmod 600 /etc/wireguard/wg0.conf staff1.conf\nsysctl -w net.ipv4.ip_forward=0 >/dev/null\nsystemctl enable --now wg-quick@wg0\ncommand -v ufw >/dev/null && ufw allow 51820/udp\nqrencode -t ansiutf8 < staff1.conf\necho \"Done. staff1.conf is SECRET: move it to the device, then delete it here.\"\necho \"Admin paths: set vpn.networks=[\\\"10.8.0.0/24\\\"] + named vpn.peers in config.json.\"\necho \"Rotate keys yearly; revoke a lost device immediately (delete its [Peer] block).\"\n";
-const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] }\n}\n";
+const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] }\n}\n";
 
 // Upgrade: blocked IPs are saved to disk, so a restart no longer frees attackers.
 function keepBlocks(shield: any, file: string) {
@@ -3006,6 +3006,339 @@ export class SecretShellGuard {
   }
 }
 
+// ===== AD PATH GUARD: BloodHound-style privilege-path defence =====
+// BloodHound maps how an ordinary account can hop, edge by edge, to Domain
+// Admin (group membership, ACL abuse, delegation, sessions, LAPS/gMSA reads).
+// This layer defends YOUR OWN Active Directory only: it audits a graph
+// export you hand it and reports the shortest paths to Tier 0 with fixes,
+// blocks collector/attack tooling patterns aimed at your site, and stops AD
+// graph/hash material leaking out in responses. It never collects from,
+// enumerates, or attacks a directory, and names in audit output are hashed.
+export type AdPathOptions = {
+  mode?: "enforce" | "monitor";
+  blockScore?: number;
+  allowPaths?: string[];          // own AD-admin/audit endpoints, exact prefixes
+  allowResponsePaths?: string[];  // genuine AD-export endpoints
+  tier0Names?: string[];          // extra Tier 0 group/object names you define
+  maxPathHops?: number;           // report paths up to this many hops (default 6)
+};
+const AD_ATTACK_PATH = /(?:^|\/)(?:sharphound|bloodhound|azurehound|ldapdomaindump|secretsdump|mimikatz|rubeus|powerview|powerup|impacket|kerberoast|asreproast|dcsync|ntds(?:\.dit)?|lsass(?:\.dmp)?|sam\.hive|system\.hive|security\.hive|kirbi|ccache)[^/]*$/i;
+export function inspectAdAttackPayload(text: string):
+  { score: number; reasons: string[] } {
+  const body = String(text || "").slice(0, 262_144);
+  const lower = body.toLowerCase();
+  const reasons: string[] = [];
+  let score = 0;
+  const hit = (pattern: RegExp, points: number, reason: string) => {
+    if (pattern.test(lower)) { score += points; reasons.push(reason); }
+  };
+  hit(/\b(?:invoke-bloodhound|sharphound(?:\.exe|\.ps1)?|azurehound)\b[^\n]{0,120}(?:-c\s+(?:all|session|loggedon|trusts|acl|container|gpolocalgroup)|--collectionmethod|collectall)/,
+    90, "BloodHound/SharpHound collection run");
+  hit(/\b(?:bloodhound|sharphound)\b/, 20, "BloodHound collector terminology");
+  hit(/\b(?:lsadump::dcsync|drsuapi|getchangesall|replicating directory changes)\b/,
+    95, "DCSync directory-replication abuse");
+  hit(/\b(?:sekurlsa::|lsadump::sam|privilege::debug|token::elevate|kerberos::golden|kerberos::ptt)\b/,
+    95, "Mimikatz credential-theft command");
+  hit(/\b(?:rubeus(?:\.exe)?\s+(?:kerberoast|asreproast|harvest|tgtdeleg|s4u|ptt)|getuserspns(?:\.py)?|getnpusers(?:\.py)?|secretsdump(?:\.py)?|ntlmrelayx(?:\.py)?|psexec(?:\.py)?|wmiexec(?:\.py)?|smbexec(?:\.py)?)\b/,
+    90, "Kerberoast/AS-REP/relay/remote-exec tooling");
+  hit(/\b(?:kerberoasting|asreproasting|as-rep roasting|pass-the-hash|pass-the-ticket|golden ticket|silver ticket|skeleton key|dcshadow)\b/,
+    20, "AD attack technique terminology");
+  hit(/\b(?:get-domainuser|get-domaingroup|get-domaincomputer|get-domainobjectacl|find-localadminaccess|invoke-aclscanner|get-netlocalgroup|invoke-userhunter)\b/,
+    80, "PowerView-style AD enumeration");
+  hit(/\bldapsearch\b[^\n]{0,160}(?:serviceprincipalname|msds-allowedtodelegateto|admincount|useraccountcontrol|samaccountname=\*)/,
+    75, "LDAP enumeration for roastable/delegating accounts");
+  hit(/\b(?:net\s+(?:group|user)\s+["']?domain admins|nltest\s+\/dclist|dsquery\s+(?:user|computer|group)|whoami\s+\/groups[^\n]{0,60}domain)\b/,
+    60, "domain-admin/DC discovery command");
+  hit(/\b(?:add-domaingroupmember|set-domainobjectacl|add-objectacl|genericall|writedacl|writeowner|forcechangepassword|addallowedtoact|msds-allowedtoactonbehalfofotheridentity)\b[^\n]{0,120}(?:domain admins|enterprise admins|administrators|genericall|writedacl|-targetidentity|-rights)/,
+    90, "ACL/group privilege-escalation change");
+  hit(/\b(?:msds-allowedtodelegateto|trustedfordelegation|unconstrained delegation|constrained delegation|resource-based constrained delegation|rbcd)\b[^\n]{0,100}(?:set|add|modify|write|delegate|impersonate|s4u)/,
+    80, "Kerberos delegation abuse setup");
+  hit(/\bmatch\b[^\n]{0,200}shortestpath[^\n]{0,200}(?:domain admins|enterprise admins|tier ?0)/,
+    70, "BloodHound attack-path query to Tier 0");
+  hit(/\b(?:readlapspassword|ms-mcs-admpwd|mslaps-password|readgmsapassword|msds-managedpassword)\b/,
+    70, "LAPS/gMSA password read");
+  hit(/\b(?:ntds\.dit|lsass\.dmp|sam hive|\\windows\\ntds\\|vssadmin[^\n]{0,80}shadow[^\n]{0,80}ntds)\b/,
+    90, "AD database/LSASS theft pattern");
+  return { score: Math.min(score, 100), reasons };
+}
+const AD_TIER0_NAME = /^(?:domain admins|enterprise admins|schema admins|administrators|domain controllers|enterprise domain controllers|read-only domain controllers|backup operators|account operators|server operators|print operators|group policy creator owners|krbtgt|cert publishers|dnsadmins)$/i;
+const AD_EDGE_RISK: Record<string, { weight: number; fix: string }> = {
+  dcsync: { weight: 100, fix: "Remove Replicating Directory Changes rights from non-DC principals" },
+  getchanges: { weight: 100, fix: "Remove directory-replication rights from non-DC principals" },
+  getchangesall: { weight: 100, fix: "Remove directory-replication rights from non-DC principals" },
+  genericall: { weight: 95, fix: "Remove GenericAll; grant only the exact right needed" },
+  writedacl: { weight: 95, fix: "Remove WriteDacl — it is ownership in disguise" },
+  writeowner: { weight: 95, fix: "Remove WriteOwner from non-admin principals" },
+  owns: { weight: 90, fix: "Move ownership to a Tier 0 admin group" },
+  addmember: { weight: 90, fix: "Restrict who can add members to privileged groups" },
+  forcechangepassword: { weight: 90, fix: "Remove password-reset rights over privileged accounts" },
+  addallowedtoact: { weight: 90, fix: "Remove RBCD write rights; audit msDS-AllowedToActOnBehalfOfOtherIdentity" },
+  allowedtodelegate: { weight: 85, fix: "Remove constrained delegation or scope it to one service, AES only" },
+  allowedtoact: { weight: 85, fix: "Remove resource-based constrained delegation entries you did not approve" },
+  genericwrite: { weight: 80, fix: "Remove GenericWrite over privileged objects" },
+  writeaccountcontrol: { weight: 80, fix: "Remove write access to userAccountControl (delegation flags)" },
+  addkeycredentiallink: { weight: 85, fix: "Remove AddKeyCredentialLink (shadow-credential) rights" },
+  readlapspassword: { weight: 75, fix: "Scope LAPS password reads to the exact support group per OU" },
+  readgmsapassword: { weight: 75, fix: "Scope gMSA password retrieval to the one host/service" },
+  sqladmin: { weight: 75, fix: "Remove sysadmin from domain accounts; use local/gMSA service accounts" },
+  adminto: { weight: 75, fix: "Remove local admin; use LAPS + just-in-time elevation" },
+  executedcom: { weight: 70, fix: "Remove DCOM execution rights from non-admins" },
+  psremote: { weight: 70, fix: "Restrict PowerShell remoting to admin jump hosts" },
+  canrdp: { weight: 60, fix: "Restrict RDP to tiered admin groups + MFA gateway" },
+  hassession: { weight: 65, fix: "Never log Tier 0 admins onto lower-tier machines (tiering)" },
+  trustedby: { weight: 55, fix: "Review forest trusts; enable SID filtering / selective auth" },
+  gpplink: { weight: 65, fix: "Restrict GPO link/edit rights to Tier 0" },
+  contains: { weight: 20, fix: "Check OU delegation does not reach privileged objects" },
+  memberof: { weight: 15, fix: "Remove standing membership; use just-in-time privileged access" },
+};
+function adNodeName(node: any): string {
+  return String(node?.name ?? node?.Name ?? node?.properties?.name ??
+    node?.properties?.samaccountname ?? node?.id ?? node?.ObjectIdentifier ?? "");
+}
+function adNodeId(node: any, fallback: string): string {
+  return String(node?.id ?? node?.ObjectIdentifier ?? node?.objectid ??
+    node?.properties?.objectid ?? adNodeName(node) ?? fallback);
+}
+function adHash(value: string): string {
+  return createHash("sha256").update(value).digest("hex").slice(0, 12);
+}
+// Audit a BloodHound-style graph export OF YOUR OWN directory that you hand
+// in (nodes + edges, or relationships). Finds shortest privilege paths to
+// Tier 0 and dangerous account flags, with a fix per edge. Names/ids are
+// returned only as short hashes — the report itself is not a roadmap.
+export function auditAdPrivilegePaths(input: any, options: AdPathOptions = {}):
+  { ok: boolean; score: number; tier0Count: number; nodeCount: number;
+    edgeCount: number;
+    paths: { fromHash: string; toHash: string; hops: number; edges: string[];
+      severity: "critical" | "high" | "medium"; fixes: string[] }[];
+    findings: { severity: "critical" | "high" | "medium"; reason: string;
+      fix: string; nodeHash?: string }[] } {
+  const nodesRaw: any[] = Array.isArray(input?.nodes) ? input.nodes
+    : Array.isArray(input?.data) ? input.data : Array.isArray(input) ? input : [];
+  const edgesRaw: any[] = Array.isArray(input?.edges) ? input.edges
+    : Array.isArray(input?.relationships) ? input.relationships
+    : Array.isArray(input?.links) ? input.links : [];
+  const nodes = nodesRaw.slice(0, 5000);
+  const edges = edgesRaw.slice(0, 20000);
+  const extraTier0 = new Set((options.tier0Names ?? []).map((n) => n.toLowerCase()));
+  const byId = new Map<string, any>();
+  const tier0 = new Set<string>();
+  nodes.forEach((node, i) => {
+    const id = adNodeId(node, String(i));
+    byId.set(id, node);
+    const name = adNodeName(node).split("@")[0].trim();
+    const props = node?.properties ?? {};
+    if (AD_TIER0_NAME.test(name) || extraTier0.has(name.toLowerCase()) ||
+        props.tier0 === true || props.isTier0 === true ||
+        String(node?.type ?? node?.kind ?? "").toLowerCase() === "domaincontroller") {
+      tier0.add(id);
+    }
+  });
+  const adjacency = new Map<string, { to: string; type: string }[]>();
+  const findings: { severity: "critical" | "high" | "medium"; reason: string;
+    fix: string; nodeHash?: string }[] = [];
+  let edgeCount = 0;
+  for (const edge of edges) {
+    const from = String(edge?.source ?? edge?.from ?? edge?.start ??
+      edge?.Source ?? edge?.startNode ?? "");
+    const to = String(edge?.target ?? edge?.to ?? edge?.end ??
+      edge?.Target ?? edge?.endNode ?? "");
+    const type = String(edge?.type ?? edge?.label ?? edge?.relationship ?? "MemberOf");
+    if (!from || !to || from === to) continue;
+    if (!byId.has(from)) byId.set(from, { id: from, name: from });
+    if (!byId.has(to)) byId.set(to, { id: to, name: to });
+    const list = adjacency.get(from) ?? [];
+    list.push({ to, type });
+    adjacency.set(from, list);
+    edgeCount++;
+    const risk = AD_EDGE_RISK[type.toLowerCase().replace(/[^a-z]/g, "")];
+    if (risk && risk.weight >= 90 && tier0.has(to) && !tier0.has(from)) {
+      findings.push({ severity: "critical",
+        reason: `${type} edge straight into Tier 0`, fix: risk.fix,
+        nodeHash: adHash(from) });
+    }
+  }
+  // Dangerous account flags (own-directory hygiene).
+  for (const [id, node] of byId) {
+    const props = node?.properties ?? {};
+    const privileged = tier0.has(id) || props.admincount === true ||
+      props.adminCount === 1 || props.highvalue === true;
+    const flag = (condition: boolean, severity: "critical" | "high" | "medium",
+      reason: string, fix: string) => {
+      if (condition) findings.push({ severity, reason, fix, nodeHash: adHash(id) });
+    };
+    flag(props.unconstraineddelegation === true, "critical",
+      "unconstrained Kerberos delegation enabled",
+      "Disable unconstrained delegation; use constrained/RBCD scoped to one service, or none");
+    flag((props.hasspn === true || props.serviceprincipalnames?.length > 0) && privileged,
+      "high", "privileged account is Kerberoastable (has an SPN)",
+      "Move services to gMSA with long random passwords; remove SPNs from admin accounts");
+    flag(props.dontreqpreauth === true, "high",
+      "Kerberos pre-authentication disabled (AS-REP roastable)",
+      "Re-enable Kerberos pre-authentication on every account");
+    flag(props.passwordneverexpires === true && privileged, "high",
+      "privileged password never expires",
+      "Expire/rotate privileged passwords; prefer gMSA + vaulted break-glass");
+    flag(props.enabled !== false && props.pwdlastset != null &&
+      Date.now() - Number(props.pwdlastset) * (Number(props.pwdlastset) < 1e11 ? 1000 : 1) >
+        365 * 86_400_000 && privileged, "medium",
+      "privileged password older than a year",
+      "Rotate privileged passwords at least yearly (krbtgt twice, carefully)");
+  }
+  // Shortest path from every non-Tier-0 node to Tier 0 (BFS, bounded).
+  const maxHops = Math.min(Math.max(options.maxPathHops ?? 6, 1), 10);
+  const paths: { fromHash: string; toHash: string; hops: number;
+    edges: string[]; severity: "critical" | "high" | "medium";
+    fixes: string[] }[] = [];
+  for (const start of byId.keys()) {
+    if (tier0.has(start) || paths.length >= 50) continue;
+    const queue: { id: string; trail: { to: string; type: string }[] }[] =
+      [{ id: start, trail: [] }];
+    const seen = new Set([start]);
+    let found: { to: string; trail: { to: string; type: string }[] } | undefined;
+    while (queue.length && !found) {
+      const current = queue.shift()!;
+      if (current.trail.length >= maxHops) continue;
+      for (const edge of adjacency.get(current.id) ?? []) {
+        const trail = [...current.trail, edge];
+        if (tier0.has(edge.to)) { found = { to: edge.to, trail }; break; }
+        if (!seen.has(edge.to)) { seen.add(edge.to); queue.push({ id: edge.to, trail }); }
+      }
+    }
+    if (!found) continue;
+    const weights = found.trail.map((e) =>
+      AD_EDGE_RISK[e.type.toLowerCase().replace(/[^a-z]/g, "")]?.weight ?? 30);
+    const worst = Math.max(...weights);
+    paths.push({ fromHash: adHash(start), toHash: adHash(found.to),
+      hops: found.trail.length, edges: found.trail.map((e) => e.type),
+      severity: found.trail.length <= 2 || worst >= 90 ? "critical"
+        : found.trail.length <= 4 || worst >= 70 ? "high" : "medium",
+      fixes: [...new Set(found.trail.map((e) =>
+        AD_EDGE_RISK[e.type.toLowerCase().replace(/[^a-z]/g, "")]?.fix ??
+        "Remove this privilege edge or tier it"))] });
+  }
+  paths.sort((a, b) => a.hops - b.hops);
+  const score = Math.min(100,
+    (paths.some((p) => p.severity === "critical") ? 70 : 0) +
+    (paths.some((p) => p.severity === "high") ? 20 : 0) +
+    findings.filter((f) => f.severity === "critical").length * 10 +
+    findings.filter((f) => f.severity === "high").length * 5);
+  return { ok: paths.length === 0 && !findings.some((f) => f.severity !== "medium"),
+    score, tier0Count: tier0.size, nodeCount: byId.size, edgeCount,
+    paths, findings: findings.slice(0, 100) };
+}
+// Checklist audit of AD hardening settings you paste (JSON or text export of
+// your own GPO/DC settings — never passwords). Missing control = finding.
+export function auditAdHardening(input: any):
+  { ok: boolean; score: number; findings: { severity: "high" | "medium";
+    reason: string; fix: string }[] } {
+  const text = (typeof input === "string" ? input : JSON.stringify(input ?? {}))
+    .toLowerCase().slice(0, 262_144);
+  const findings: { severity: "high" | "medium"; reason: string; fix: string }[] = [];
+  const check = (present: RegExp, severity: "high" | "medium",
+    reason: string, fix: string) => {
+    if (!present.test(text)) findings.push({ severity, reason, fix });
+  };
+  check(/laps|local administrator password/, "high",
+    "no LAPS mentioned — shared local-admin passwords enable lateral movement",
+    "Deploy Windows LAPS on every workstation/server, unique per machine");
+  check(/protected users/, "high",
+    "no Protected Users group for privileged accounts",
+    "Put Tier 0 admins in Protected Users (no NTLM/delegation/caching)");
+  check(/ldap signing|ldapsign|require signing/, "high",
+    "LDAP signing not required — relay to the DC is easier",
+    "Require LDAP signing + channel binding on domain controllers");
+  check(/smb signing|requiresecuritysignature/, "high",
+    "SMB signing not required — NTLM relay risk",
+    "Require SMB signing on DCs, servers and workstations");
+  check(/ntlm.*(?:restrict|deny|audit)|restrict.*ntlm/, "medium",
+    "NTLM not restricted/audited",
+    "Audit then restrict NTLM; prefer Kerberos everywhere");
+  check(/aes256|aes128|disable rc4|rc4.*(?:off|disabled)/, "medium",
+    "Kerberos RC4 may still be allowed (easier Kerberoast cracking)",
+    "Prefer AES256/AES128 only; disable RC4 where clients allow");
+  check(/gmsa|group managed service/, "medium",
+    "no gMSA mentioned for service accounts",
+    "Move services to gMSA (long auto-rotated passwords, no SPN on admins)");
+  check(/tier(?:ing| 0|ed admin)|privileged access workstation|paw|jump host/, "high",
+    "no admin tiering / PAW mentioned — Tier 0 sessions on workstations get stolen",
+    "Tier admins (Tier 0/1/2), PAW/jump hosts, never DA logon to workstations");
+  check(/krbtgt/, "medium",
+    "krbtgt rotation not mentioned",
+    "Rotate krbtgt twice on a schedule and after any DC compromise");
+  check(/just[- ]in[- ]time|jit|privileged identity management|pim|temporary.*(?:admin|group)/,
+    "medium", "standing privileged membership (no just-in-time elevation)",
+    "Use just-in-time elevation; remove standing Domain Admins membership");
+  const score = Math.min(100, findings.reduce((sum, f) =>
+    sum + (f.severity === "high" ? 20 : 10), 0));
+  return { ok: !findings.some((f) => f.severity === "high"), score, findings };
+}
+const AD_LEAK = [
+  [/\b[^\s:]{1,64}:\d+:[0-9a-fA-F]{32}:[0-9a-fA-F]{32}:::/, "NTLM hash dump line"],
+  [/\bkrbtgt\b[^\n]{0,80}\b[0-9a-fA-F]{32}\b/i, "krbtgt hash material"],
+  [/"(?:objectid|ObjectIdentifier)"\s*:\s*"S-1-5-21-[^"]+"[^]{0,400}"aces"\s*:/i,
+    "BloodHound graph export (object IDs + ACLs)"],
+  [/\b(?:ms-mcs-admpwd|mslaps-password|msds-managedpassword)\b\s*[:=]\s*\S+/i,
+    "LAPS/gMSA password value"],
+  [/\bntds\.dit\b|\blsass\.dmp\b/i, "AD database/LSASS dump reference"],
+] as [RegExp, string][];
+export class AdPathGuard {
+  private options: AdPathOptions;
+  private alert: Alert;
+  private counts = { allowed: 0, denied: 0, responseBlocked: 0 };
+  constructor(options: AdPathOptions = {},
+    alert: Alert = (m) => console.warn("[ad-path]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts }; }
+  private allowedPath(path: string, prefixes?: string[]): boolean {
+    return (prefixes ?? []).some((prefix) =>
+      path.startsWith(normalizePath(prefix)));
+  }
+  decide(input: { ip?: string; path?: string; bodyText?: string }):
+    { allow: boolean; status?: number; score: number; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowPaths)) {
+      this.counts.allowed++;
+      return { allow: true, score: 0, reasons: [] };
+    }
+    let decodedPath = path;
+    try { decodedPath = decodeURIComponent(path); } catch { /* keep */ }
+    const attack = inspectAdAttackPayload(input.bodyText ?? "");
+    const reasons = [...attack.reasons];
+    let score = attack.score;
+    if (AD_ATTACK_PATH.test(decodedPath)) {
+      score = Math.max(score, 85);
+      reasons.push("AD collector/attack-tool path requested");
+    }
+    const blockScore = this.options.blockScore ?? 55;
+    if (score < blockScore) {
+      this.counts.allowed++;
+      return { allow: true, score, reasons };
+    }
+    this.counts.denied++;
+    this.alert(`AD PATH GUARD blocked ${path} from ${input.ip ?? "?"} ` +
+      `(score ${score}): ${reasons.join("; ")}`);
+    return { allow: this.options.mode === "monitor", status: 403, score, reasons };
+  }
+  decideResponse(input: { path?: string; bodyText: string }):
+    { block: boolean; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowResponsePaths)) {
+      return { block: false, reasons: [] };
+    }
+    const reasons = AD_LEAK.filter(([pattern]) => pattern.test(input.bodyText))
+      .map(([, reason]) => reason + " in response");
+    if (!reasons.length) return { block: false, reasons };
+    this.counts.responseBlocked++;
+    const hash = createHash("sha256").update(input.bodyText).digest("hex").slice(0, 12);
+    this.alert(`AD PATH GUARD response ${this.options.mode === "monitor" ? "(monitor) would block" : "blocked"} ` +
+      `${path}: ${reasons.join("; ")} (body sha256:${hash})`);
+    return { block: this.options.mode !== "monitor", reasons };
+  }
+}
+
+
 export const HARDENING_ROADMAP = [
   "CDN/host volumetric DDoS absorption in front of this proxy (no single server absorbs a flood).",
   "Passkeys/WebAuthn + mTLS client certificates for admin (stronger than TOTP + VPN address).",
@@ -3017,6 +3350,7 @@ export const HARDENING_ROADMAP = [
   "Egress allowlist on the app server so a compromised app cannot call out anywhere (SSRF defence in depth).",
   "Shared state (e.g. Redis) before running more than one proxy instance, so bans/scores agree.",
   "Run a secret scanner (e.g. TruffleHog/gitleaks) in CI + pre-commit on your own repos, rotate any secret ever committed, and enable GitHub secret scanning/push protection.",
+  "Active Directory tiering: audit your own privilege paths to Tier 0, remove standing Domain Admins, LAPS + Protected Users + gMSA, LDAP/SMB signing, just-in-time elevation.",
   "Egress firewall on the app server: deny outbound connections except named services, so a reverse shell has nowhere to connect.",
 ];
 
@@ -3834,7 +4168,7 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
     "gpsDevice", "offline", "blockFile", "logFile", "firewall", "captcha",
     "allowWebSockets", "maxUploadBytes", "honeytokens", "allowedMethods", "aaa", "imageGuard",
     "vpn", "dropbox", "aiDefence", "killSwitch", "legacyGuard", "ddosGuard",
-    "sentinel", "cloneGuard", "secretShellGuard"]);
+    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard"]);
   for (const key of Object.keys(config ?? {})) {
     if (!known.has(key) && !key.startsWith("_")) warnings.push("unknown config key: " + key);
   }
@@ -3933,6 +4267,16 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
   if (config?.secretShellGuard?.mode === "monitor") {
     warnings.push("secretShellGuard is in monitor mode — secret/reverse-shell hits are logged, not blocked");
   }
+  if (config?.adPathGuard?.mode === "off") {
+    errors.push("adPathGuard cannot be switched off — use monitor mode to watch first");
+  }
+  if (config?.adPathGuard?.mode === "monitor") {
+    warnings.push("adPathGuard is in monitor mode — AD collector/attack hits are logged, not blocked");
+  }
+  if (config?.adPathGuard?.blockScore !== undefined &&
+      !(config.adPathGuard.blockScore >= 10 && config.adPathGuard.blockScore <= 100)) {
+    errors.push("adPathGuard.blockScore must be between 10 and 100");
+  }
   for (const token of config?.honeytokens ?? []) {
     if (String(token).length < 12) errors.push("honeytokens must be at least 12 characters");
   }
@@ -4002,6 +4346,7 @@ export function startBot(config: any) {
   const sentinelGuard = new SentinelGuard(config.sentinel ?? {}, (m) => d.cmd.record(m));
   const cloneGuard = new CloneGuard(config.cloneGuard ?? {}, (m) => d.cmd.record(m));
   const secretShellGuard = new SecretShellGuard(config.secretShellGuard ?? {}, (m) => d.cmd.record(m));
+  const adPathGuard = new AdPathGuard(config.adPathGuard ?? {}, (m) => d.cmd.record(m));
   const handle = (req: any, res: any) => {
     req.ip = String(req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
     const l1 = firewall.layer1({ ip: req.ip, method: req.method, url: req.url,
@@ -4061,6 +4406,12 @@ export function startBot(config: any) {
       d.cmd.shield.agent.addScore(req.ip, 60, secretPath.reasons.join("; "));
       res.statusCode = secretPath.status ?? 403;
       return res.end("Blocked by secret/shell guard");
+    }
+    const adPath = adPathGuard.decide({ ip: req.ip, path: earlyPath });
+    if (!adPath.allow) {
+      d.cmd.shield.agent.addScore(req.ip, 60, adPath.reasons.join("; "));
+      res.statusCode = adPath.status ?? 403;
+      return res.end("Blocked by AD path guard");
     }
     const legacy = legacyGuard.decide({ ip: req.ip, method: req.method,
       path: earlyPath, headers: req.headers });
@@ -4269,6 +4620,14 @@ export function startBot(config: any) {
           res.statusCode = secretShell.status ?? 403;
           return res.end("Blocked by secret/shell guard");
         }
+        const adAttack = adPathGuard.decide({ ip: req.ip, path,
+          bodyText: inspectionBody.toString("utf8") });
+        if (!adAttack.allow) {
+          d.cmd.shield.agent.addScore(req.ip, Math.min(adAttack.score, 80),
+            adAttack.reasons.join("; ") || "AD path guard");
+          res.statusCode = adAttack.status ?? 403;
+          return res.end("Blocked by AD path guard");
+        }
         if (!ai.allow) {
           if (ai.retryAfterSeconds) res.setHeader("Retry-After", String(ai.retryAfterSeconds));
           d.cmd.shield.agent.addScore(req.ip, Math.min(ai.score, 60),
@@ -4445,7 +4804,11 @@ export function startBot(config: any) {
               ? secretShellGuard.decideResponse({ path,
                   bodyText: decodedHeld.body.toString("utf8") })
               : { block: false, reasons: [] as string[] };
-            if (verdict.block || secretVerdict.block) {
+            const adVerdict = decodedHeld.ok && decodedHeld.body
+              ? adPathGuard.decideResponse({ path,
+                  bodyText: decodedHeld.body.toString("utf8") })
+              : { block: false, reasons: [] as string[] };
+            if (verdict.block || secretVerdict.block || adVerdict.block) {
               r.destroy();
               if (!res.headersSent) {
                 res.writeHead(502, { "content-type": "text/plain",
@@ -4475,7 +4838,9 @@ export function startBot(config: any) {
             bodyText: decodedHeld.body.toString("utf8") });
           const secretVerdict = secretShellGuard.decideResponse({ path,
             bodyText: decodedHeld.body.toString("utf8") });
-          if (verdict.block || secretVerdict.block) {
+          const adVerdict = adPathGuard.decideResponse({ path,
+            bodyText: decodedHeld.body.toString("utf8") });
+          if (verdict.block || secretVerdict.block || adVerdict.block) {
             res.writeHead(502, { "content-type": "text/plain",
               "cache-control": "no-store" });
             res.end("Bad gateway");
@@ -4560,7 +4925,7 @@ export function startBot(config: any) {
   });
   server.listen(config.port, () => console.log("Defence bot listening on port " + config.port));
   return { server, saveBlocks, firewall, aaaGuard, vpnGuard, dropboxGuard, aiGuard,
-    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard,
+    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard,
     imageGuard: firewall.imageGuard, ...d };
 }
 
@@ -4607,6 +4972,35 @@ if (process.argv[1]?.endsWith("defence-bot.ts")) {
     console.log(result.ok ? "No sensitive files found"
       : `${result.findings.length} sensitive file(s) — remove/rotate before publishing`);
     if (!result.ok) process.exitCode = 1;
+  } else if (process.argv.includes("--audit-ad-graph")) {
+    // Audit a BloodHound-style graph export of YOUR OWN directory.
+    // Hashed names only; exit code 1 when a path to Tier 0 is found.
+    const file = process.argv[process.argv.indexOf("--audit-ad-graph") + 1];
+    if (!file) {
+      console.log("Usage: defence-bot.ts --audit-ad-graph <graph.json>");
+      process.exitCode = 2;
+    } else {
+      try {
+        const result = auditAdPrivilegePaths(
+          JSON.parse(readFileSync(file, "utf8")));
+        console.log(`Nodes ${result.nodeCount}, edges ${result.edgeCount}, ` +
+          `Tier 0 objects ${result.tier0Count}, risk score ${result.score}/100`);
+        for (const path of result.paths) {
+          console.log(`${path.severity.toUpperCase()} ${path.fromHash} -> ` +
+            `${path.toHash} in ${path.hops} hop(s): ${path.edges.join(" -> ")}`);
+          for (const fix of path.fixes) console.log("  fix: " + fix);
+        }
+        for (const finding of result.findings) {
+          console.log(`${finding.severity.toUpperCase()} ${finding.reason} — ${finding.fix}`);
+        }
+        console.log(result.ok ? "No privilege path to Tier 0 found"
+          : "Privilege paths found — fix the edges above, then re-audit");
+        if (!result.ok) process.exitCode = 1;
+      } catch (e: any) {
+        console.log(`Could not audit graph (${e.message})`);
+        process.exitCode = 2;
+      }
+    }
   } else if (process.argv.includes("--mfa-setup")) {
     const secret = [...randomBytes(32)].map((b) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"[b & 31]).join("");
     console.log("MFA_SECRET=" + secret + "\nAdd it to your authenticator app as a time-based key.");

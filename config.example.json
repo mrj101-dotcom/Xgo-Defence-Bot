@@ -132,8 +132,20 @@
     "allowResponsePaths": [],
     "allowlistRegexes": [],
     "allowlistPaths": [],
-    "stopwords": ["example", "placeholder", "changeme"],
+    "stopwords": [
+      "example",
+      "placeholder",
+      "changeme"
+    ],
     "baselineFingerprints": [],
     "doubleScan": true
+  },
+  "adPathGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "tier0Names": [],
+    "maxPathHops": 6
   }
 }

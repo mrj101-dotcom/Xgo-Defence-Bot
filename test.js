@@ -1147,4 +1147,97 @@ await ok("backdoor file audit: planted shells flagged, clean repo passes", () =>
     ".gitignore", ".gitleaks.toml"]).ok, true);
 });
 
+
+// AD Path Guard (BloodHound-style privilege-path defence)
+await ok("ad audit: shortest path to Tier 0 found, names hashed, fixes given", () => {
+  const graph = { nodes: [
+      { id: "u1", name: "alice@example.local" },
+      { id: "g1", name: "Helpdesk" },
+      { id: "da", name: "Domain Admins" },
+      { id: "svc", name: "svc-backup", properties: { hasspn: true, admincount: true, dontreqpreauth: true } },
+      { id: "ws1", name: "WS1", properties: { unconstraineddelegation: true } } ],
+    edges: [
+      { source: "u1", target: "g1", type: "MemberOf" },
+      { source: "g1", target: "da", type: "GenericAll" },
+      { source: "svc", target: "da", type: "DCSync" } ] };
+  const audit = m.auditAdPrivilegePaths(graph);
+  assert.equal(audit.ok, false);
+  assert.equal(audit.tier0Count, 1);
+  assert.ok(audit.paths.some((p) => p.hops === 2 && p.severity === "critical"));
+  assert.ok(audit.paths.every((p) => p.fixes.length >= 1));
+  assert.ok(!JSON.stringify(audit).includes("alice"));
+  assert.ok(audit.findings.some((f) => /unconstrained/.test(f.reason)));
+  assert.ok(audit.findings.some((f) => /Kerberoastable/.test(f.reason)));
+  assert.ok(audit.findings.some((f) => /pre-authentication/.test(f.reason)));
+  const clean = m.auditAdPrivilegePaths({ nodes: [
+      { id: "u2", name: "bob" }, { id: "da", name: "Domain Admins" } ],
+    edges: [{ source: "u2", target: "da", type: "CanRDP" }] });
+  // CanRDP into Tier 0 is still a path; a truly clean graph has no edge in.
+  assert.equal(clean.paths.length, 1);
+  assert.equal(m.auditAdPrivilegePaths({ nodes: [
+      { id: "u2", name: "bob" }, { id: "da", name: "Domain Admins" } ],
+    edges: [] }).ok, true);
+});
+await ok("ad hardening checklist: missing controls flagged, full set passes", () => {
+  const weak = m.auditAdHardening({ ldapSigning: false });
+  assert.equal(weak.ok, false);
+  assert.ok(weak.findings.length >= 6);
+  const strong = m.auditAdHardening("Windows LAPS, Protected Users, LDAP signing + channel binding, SMB signing, restrict NTLM, AES256 only disable RC4, gMSA service accounts, admin tiering with PAW jump host, krbtgt rotation, just-in-time elevation");
+  assert.equal(strong.ok, true);
+  assert.equal(strong.findings.length, 0);
+});
+await ok("ad guard: collector/attack payloads blocked, defence discussion passes", () => {
+  const g = new m.AdPathGuard({}, () => {});
+  assert.equal(g.decide({ path: "/api/x", bodyText: "Invoke-BloodHound -c All" }).allow, false);
+  assert.equal(g.decide({ path: "/api/x", bodyText: "lsadump::dcsync /user:krbtgt" }).allow, false);
+  assert.equal(g.decide({ path: "/api/x", bodyText: "Rubeus.exe kerberoast /outfile:hashes.txt" }).allow, false);
+  assert.equal(g.decide({ path: "/api/x", bodyText: "Get-DomainUser -SPN" }).allow, false);
+  assert.equal(g.decide({ path: "/sharphound.exe" }).allow, false);
+  assert.equal(g.decide({ path: "/api/comment", bodyText: "How do we prevent Kerberoasting and BloodHound paths?" }).allow, true);
+  assert.equal(g.decide({ path: "/about", bodyText: "Our helpdesk resets passwords" }).allow, true);
+  const own = new m.AdPathGuard({ allowPaths: ["/internal/ad-audit"] }, () => {});
+  assert.equal(own.decide({ path: "/internal/ad-audit/run", bodyText: "Invoke-BloodHound -c All" }).allow, true);
+});
+await ok("ad guard: hash/graph-export responses blocked, normal passes", () => {
+  const g = new m.AdPathGuard({}, () => {});
+  const ntlm = "alice:1001:" + "a".repeat(32) + ":" + "b".repeat(32) + ":::";
+  assert.equal(g.decideResponse({ path: "/export", bodyText: ntlm }).block, true);
+  const graph = JSON.stringify({ objectid: "S-1-5-21-1-2-3-512", aces: [] });
+  assert.equal(g.decideResponse({ path: "/export", bodyText: graph }).block, true);
+  assert.equal(g.decideResponse({ path: "/about", bodyText: "Welcome to our site" }).block, false);
+  assert.equal(m.validateConfig({ target: "http://127.0.0.1:3000",
+    adPathGuard: { mode: "off" } }).errors.length >= 1, true);
+});
+await ok("proxy ad path: sharphound payload + hash leak blocked, normal passes", async () => {
+  const target = createServer((req, res) => { req.resume(); req.on("end", () => {
+    if (req.url === "/adleak") { res.writeHead(200, { "content-type": "text/plain" });
+      return res.end("bob:1002:" + "c".repeat(32) + ":" + "d".repeat(32) + ":::"); }
+    res.writeHead(200, { "content-type": "text/plain" }); res.end("site"); }); });
+  await new Promise((r) => target.listen(0, "127.0.0.1", r));
+  const bot = m.startBot({ port: 0, target: `http://127.0.0.1:${target.address().port}`,
+    allowedHosts: ["good.example"], logFile: join(tmp, "bot-ad.log"),
+    blockFile: join(tmp, "blocks-ad.json"), agentGuard: { mode: "monitor" } });
+  await new Promise((r) => bot.server.once("listening", r));
+  const port = bot.server.address().port;
+  const send = (path, method = "GET", body = Buffer.alloc(0)) =>
+    new Promise((resolve, reject) => {
+      const req = httpRequest({ hostname: "127.0.0.1", port, path, method,
+        headers: { host: "good.example", "user-agent": "Mozilla/5.0",
+          "content-type": "application/json", "content-length": body.length } },
+        (res) => { let data = ""; res.on("data", (c) => data += c);
+          res.on("end", () => resolve({ status: res.statusCode, data })); });
+      req.on("error", reject); req.end(body); });
+  try {
+    assert.equal((await send("/api/comment", "POST",
+      Buffer.from(JSON.stringify({ q: "SharpHound.exe -c All --CollectionMethod All" })))).status, 403);
+    const leak = await send("/adleak");
+    assert.equal(leak.status, 502);
+    assert.ok(!leak.data.includes("bob:1002"));
+    assert.equal((await send("/api/comment", "POST",
+      Buffer.from(JSON.stringify({ q: "nice post, thanks" })))).status, 200);
+    assert.ok(bot.adPathGuard.stats().denied >= 1);
+    assert.ok(bot.adPathGuard.stats().responseBlocked >= 1);
+  } finally { bot.stop(); bot.server.close(); target.close(); }
+});
+
 console.log(`\n${passed} passed, 0 failed`);
