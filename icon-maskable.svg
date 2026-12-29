@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Xgo Defence Bot">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#16325a"/><stop offset="1" stop-color="#07111f"/></linearGradient>
+<linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe08a"/><stop offset="1" stop-color="#d99a16"/></linearGradient></defs>
+<rect width="512" height="512" fill="url(#g)"/>
+<g transform="translate(256 256) scale(0.72) translate(-256 -256)">
+<path d="M256 52 408 116v128c0 104-64 176-152 216C168 420 104 348 104 244V116Z" fill="none" stroke="url(#gold)" stroke-width="26" stroke-linejoin="round"/>
+<path d="m176 176 160 160M336 176 176 336" stroke="#35c4ff" stroke-width="34" stroke-linecap="round"/>
+<circle cx="256" cy="256" r="26" fill="#f5c542"/></g>
+</svg>

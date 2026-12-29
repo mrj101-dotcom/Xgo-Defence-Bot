@@ -2693,4 +2693,23 @@ await ok("proxy deep-hlr: lookup body 403, HLR leak 502, normal 200", async () =
   } finally { bot.stop(); bot.server.close(); target.close(); }
 });
 
+await ok("pwa phone app: manifest, service worker, icons, install prompt", () => {
+  const manifest = JSON.parse(readFileSync(new URL("./manifest.webmanifest", import.meta.url), "utf8"));
+  assert.equal(manifest.display, "standalone");
+  assert.equal(manifest.start_url, "./index.html");
+  assert.ok(manifest.name && manifest.short_name);
+  assert.ok(manifest.icons.some((i) => i.purpose === "any" && i.sizes === "any"));
+  assert.ok(manifest.icons.some((i) => i.purpose === "maskable"));
+  const sw = readFileSync(new URL("./sw.js", import.meta.url), "utf8");
+  assert.ok(sw.includes("caches.open") && sw.includes("index.html"));
+  assert.ok(sw.includes("admin|account"), "service worker must never cache sensitive paths");
+  assert.ok(sw.includes('req.method !== "GET"'));
+  const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
+  assert.ok(html.includes('rel="manifest"') && html.includes("manifest.webmanifest"));
+  assert.ok(html.includes("serviceWorker") && html.includes("beforeinstallprompt"));
+  assert.ok(html.includes("Install Xgo Defence app") && html.includes("Add to Home Screen"));
+  for (const f of ["icon.svg", "icon-maskable.svg"])
+    assert.ok(readFileSync(new URL("./" + f, import.meta.url), "utf8").includes("<svg"));
+});
+
 console.log(`\n${passed} passed, 0 failed`);

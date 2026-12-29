@@ -1,0 +1,23 @@
+{
+  "name": "Xgo Decepticon Defence Bot",
+  "short_name": "Xgo Defence",
+  "description": "Defensive protective proxy for your own website — six-layer firewall, VPN-only admin, user 2FA and signed audit log. By Joel Garland.",
+  "id": "./index.html",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#07111f",
+  "theme_color": "#0a1830",
+  "lang": "en-AU",
+  "categories": ["security", "utilities", "productivity"],
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icon-maskable.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Guide", "url": "./index.html#guide", "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }] },
+    { "name": "2FA + Email", "url": "./index.html#twofactor", "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }] },
+    { "name": "Mobile defence", "url": "./index.html#mobile", "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }] }
+  ]
+}

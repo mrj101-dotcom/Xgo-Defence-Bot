@@ -718,6 +718,19 @@ US$19 · By Joel Garland
 
 Open `index.html` for the picture guide, or read on.
 
+## Phone app (installable PWA)
+
+The guide/control panel (`index.html`) is an installable phone app:
+`manifest.webmanifest` + `sw.js` + `icon.svg` / `icon-maskable.svg`.
+Open the live HTTPS link on your phone and tap **Install Xgo Defence app**
+(Android/Chrome), or Share → **Add to Home Screen** (iPhone/iPad). It
+opens full-screen from the home screen and the guide works offline; the
+service worker caches only this package's own static shell — never API,
+admin, account, login or checkout responses. Honest limit: the installed
+app is the guide/control panel only; the protective proxy itself still
+runs on your server (below), and install needs HTTPS, so a local preview
+file cannot install.
+
 ## Quick start (your server, Node 22.6+)
 
 ```bash
