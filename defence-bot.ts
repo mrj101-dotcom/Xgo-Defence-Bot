@@ -2847,6 +2847,61 @@ export function auditSensitiveFiles(paths: string[]):
   }
   return { ok: findings.length === 0, findings };
 }
+// Backdoor-access secret exposure: a planted webshell/backdoor is how
+// secrets get read out of a site (.env, config, database) after the first
+// break-in. This layer blocks known backdoor filenames/paths and backdoor
+// payload patterns at your own proxy, and audits your own file list for
+// planted shells. Detection only — it never uses, tests or improves a shell.
+const BACKDOOR_PATH = /(?:^|\/)(?:shell|cmd|backdoor|webshell|c99|r57|wso|alfa|bypasser|uploader|filemanager|fm|adminer|phpinfo|info|test|debug|console|terminal|eval|exec|system|passthru|pwn|hack|exploit|rootkit|keylogger|stealer|grabber|dumper|admin[-_]?shell|wp[-_]?shell|shell[-_]?\w*|cmd[-_]?\w*)\.(?:php\d?|phtml|asp|aspx|jsp|jspx|cfm|pl|cgi|py|rb|sh|bash|exe|dll)$/i;
+const BACKDOOR_DIR = /(?:^|\/)(?:\.hidden|\.backdoor|backdoor|webshell|c99|r57|wso|alfa|uploads?\/\.|tmp\/\.|cache\/\.)(?:\/|$)/i;
+export function inspectBackdoorPayload(text: string):
+  { score: number; reasons: string[] } {
+  const body = String(text || "").slice(0, 262_144);
+  const lower = body.toLowerCase();
+  const reasons: string[] = [];
+  let score = 0;
+  const hit = (pattern: RegExp, points: number, reason: string) => {
+    if (pattern.test(lower)) { score += points; reasons.push(reason); }
+  };
+  hit(/\b(?:eval|assert|create_function)\s*\([^)]{0,120}(?:base64_decode|gzinflate|str_rot13|\$_(?:get|post|request|cookie|files))/,
+    90, "eval of decoded/request data (webshell pattern)");
+  hit(/\b(?:system|shell_exec|passthru|exec|popen|proc_open)\s*\(\s*\$_(?:get|post|request|cookie)/,
+    90, "command execution from request data (webshell pattern)");
+  hit(/\bpreg_replace\s*\([^)]{0,80}\/e["']/, 80, "preg_replace /e code execution");
+  hit(/\bmove_uploaded_file\s*\([^)]{0,120}\$_(?:files|get|post|request)/,
+    60, "upload handling from request data");
+  hit(/\b(?:file_get_contents|readfile|fopen|include|require)(?:_once)?\s*\([^)]{0,80}(?:\.env|config|credentials|\/etc\/passwd|wp-config)/,
+    85, "backdoor reading secret/config files");
+  hit(/\b(?:base64_decode|gzinflate|gzuncompress|str_rot13)\s*\([^)]{0,80}["'][a-z0-9+/=]{40,}["']/,
+    60, "encoded payload decoded at runtime");
+  hit(/\b(?:c99|r57|wso shell|alfa shell|bypasser|webshell|backdoor|rootkit|keylogger)\b/,
+    70, "known backdoor/webshell terminology");
+  hit(/\b\$_(?:get|post|request|cookie)\s*\[\s*["'](?:cmd|command|shell|exec|eval|pass|password|key)["']\s*\]/,
+    70, "backdoor command parameter pattern");
+  return { score: Math.min(score, 100), reasons };
+}
+export function auditBackdoorFiles(paths: string[]):
+  { ok: boolean; findings: { path: string; severity: "high" | "medium";
+    reason: string }[] } {
+  const findings: { path: string; severity: "high" | "medium";
+    reason: string }[] = [];
+  for (const raw of (paths ?? []).slice(0, 10_000)) {
+    const path = String(raw || "").replace(/\\/g, "/");
+    if (!path) continue;
+    if (BACKDOOR_PATH.test("/" + path) || BACKDOOR_DIR.test("/" + path)) {
+      findings.push({ path, severity: "high",
+        reason: "known backdoor/webshell filename or hidden shell directory" });
+    } else if (/(?:^|\/)(?:uploads?|images?|media|cache|tmp)\/[^/]+\.(?:php\d?|phtml|asp|aspx|jsp|jspx|cgi|pl|sh|exe|dll)$/i.test("/" + path)) {
+      findings.push({ path, severity: "high",
+        reason: "executable file inside an uploads/media/cache folder" });
+    } else if (/^\.[^/]+$/.test(path.split("/").pop() ?? "") &&
+        !/^\.(?:gitignore|gitattributes|gitleaks\.toml|editorconfig|npmrc|env\.example)$/i.test(path.split("/").pop() ?? "")) {
+      findings.push({ path, severity: "medium",
+        reason: "hidden file — check it belongs there" });
+    }
+  }
+  return { ok: findings.length === 0, findings };
+}
 export function inspectReverseShell(text: string): { score: number; reasons: string[] } {
   const body = String(text || "").slice(0, 262_144);
   const lower = body.toLowerCase();
@@ -2897,6 +2952,15 @@ export class SecretShellGuard {
       score = Math.max(score, 90);
       reasons.push("secret-file path requested");
     }
+    if (BACKDOOR_PATH.test(decodedPath) || BACKDOOR_DIR.test(decodedPath)) {
+      score = Math.max(score, 95);
+      reasons.push("backdoor/webshell path requested");
+    }
+    const backdoor = inspectBackdoorPayload(input.bodyText ?? "");
+    if (backdoor.score) {
+      score = Math.max(score, backdoor.score);
+      reasons.push(...backdoor.reasons);
+    }
     const shell = inspectReverseShell(input.bodyText ?? "");
     if (shell.score) { score = Math.max(score, shell.score); reasons.push(...shell.reasons); }
     // Secrets in a request body are usually exfiltration or a planted
@@ -2927,9 +2991,11 @@ export class SecretShellGuard {
     }
     const secrets = scanForSecrets(input.bodyText, { ...this.options, path });
     const shell = inspectReverseShell(input.bodyText);
+    const backdoor = inspectBackdoorPayload(input.bodyText);
     const reasons = [
       ...secrets.findings.map((f) => f.type + " in response"),
       ...(shell.score >= 75 ? shell.reasons : []),
+      ...(backdoor.score >= 70 ? backdoor.reasons : []),
     ];
     if (!reasons.length) return { block: false, reasons };
     this.counts.responseBlocked++;

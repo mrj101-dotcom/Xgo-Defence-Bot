@@ -167,6 +167,14 @@ keys, webhooks or admin users):
   wallet/seed files, keystores, database dumps, backups, cloud credential
   files…) and `auditSensitiveFiles()` / `--audit-files <path...>` audits
   your own repo file list before publishing, with high/medium severity.
+  **Backdoor-access defence** — a planted webshell is how secrets get read
+  out after a break-in, so known backdoor filenames/paths (`shell.php`,
+  `c99`, `wso`, `adminer.php`, hidden shell folders, executables inside
+  uploads/media/cache) and backdoor payload patterns (eval of decoded/
+  request data, command execution from request parameters, secret-file
+  reading, encoded runtime payloads) are blocked, and
+  `auditBackdoorFiles()` audits your own file list for planted shells.
+  Detection only — it never uses or improves a shell.
   It never scans other people's systems or verifies stolen credentials.
   `secretShellGuard.allowPaths` is for your own security-tool endpoints;
   monitor mode logs first; it cannot be switched off.
@@ -229,7 +237,7 @@ node --experimental-strip-types defence-bot.ts --mfa-setup  # prints your MFA se
 2. Set secrets as environment variables — never in code or Git:
    `LOG_KEY` and `MFA_SECRET`, each 32+ characters. Optional: `KILL_SWITCH_KEY` (owner kill switch), `VPN_DEVICE_KEY` (device assertions), `DROPBOX_APP_SECRET` (Dropbox webhooks), `AAA_KEY` (role assertions).
 3. `npm start` — then test on staging before real traffic.
-4. `npm test` — 85 test groups, including live proxy + MFA + Agent Guard +
+4. `npm test` — 88 test groups, including live proxy + MFA + Agent Guard +
    Credential Guard + cross-site/cookie tests.
 
 Optional config: `vpn` (`networks`, named `peers` with expiry/scope, `requireForPersistence`, `requireDeviceAssertion`), `dropbox` (`webhookPaths`, `blockSensitivePublicLinks`), `aiDefence` (`maxRequestsPerMinute`, `maxPromptChars`, `aiPaths`), `killSwitch` (`path`, `autoEngageOnSwarm`, `autoReleaseMinutes`), `legacyGuard` (`allowPathPrefixes`), `ddosGuard` (flood limits), `sentinel` (`inspectAllWrites`, `maxDecodedBytes`, `maxCompressionRatio`, `maxResponseInspectBytes`, `allowResponsePaths`, `blockStackTraces`), `cloneGuard` (`blockScore`, `allowPaths`), `secretShellGuard` (`blockScore`, `allowPaths`, `allowResponsePaths`), `adminNetwork` (admin only from your VPN range, CIDR

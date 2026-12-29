@@ -106,6 +106,7 @@ svg{width:100%;height:auto}figcaption{color:#a9c6e8;font-size:13px;text-align:ce
 <li><b>Secret-file hunting blocked</b> — .env, .git, .aws/credentials, .ssh, id_rsa, .pem/.key, database dumps, terraform state, kubeconfig.</li>
 <li><b>Double security</b> — second pass decodes base64/hex/URL-encoded/split secrets and rescans, so encoded leaks cannot walk past.</li>
 <li><b>Gitrob-style file defence</b> — sensitive files (.env, history, web.config, wallets, dumps, backups, cloud credentials) blocked at the proxy; audit your own repo file list before publishing.</li>
+<li><b>Backdoor access blocked</b> — webshell filenames/paths, executables in uploads, eval/command-from-request payloads and secret-file reading blocked; audit your own files for planted shells.</li>
 <li><b>Reverse shells blocked</b> — bash to /dev/tcp, netcat -e, named-pipe shells, socat EXEC, script socket shells, PowerShell TCPClient, curl piped to bash, encoded payloads piped to a shell.</li>
 <li><b>Own-code scan (Gitleaks-style)</b> — scanForSecrets() checks code/config/logs you own before you publish: provider rules + keyword/entropy, narrow allowlist regex/path/stopwords, fingerprint baselines for known false positives. A ready .gitleaks.toml ships in the package for pre-commit/CI with --redact, plus a --scan-secrets CLI.</li></ul>
 <p>Honest limits: pattern/entropy based, novel encodings may slip past. Rotate any secret ever committed, run TruffleHog/gitleaks in CI on your own repos, and use an egress firewall so a shell has nowhere to connect.</p></div></section>

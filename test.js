@@ -1118,4 +1118,33 @@ await ok("gitrob guard: history/config/backup paths blocked, pages pass", () => 
   assert.equal(g.decide({ path: "/about" }).allow, true);
 });
 
+
+// Backdoor-access secret exposure
+await ok("backdoor paths blocked, normal pages pass", () => {
+  const g = new m.SecretShellGuard({}, () => {});
+  for (const path of ["/shell.php", "/uploads/cmd.php", "/c99.php",
+    "/wp-content/uploads/backdoor.php", "/adminer.php", "/phpinfo.php",
+    "/.hidden/shell.php"]) {
+    assert.equal(g.decide({ path }).allow, false, path);
+  }
+  assert.equal(g.decide({ path: "/about" }).allow, true);
+  assert.equal(g.decide({ path: "/products/shell" }).allow, true);
+});
+await ok("backdoor payload patterns blocked, normal code discussion passes", () => {
+  const g = new m.SecretShellGuard({}, () => {});
+  assert.equal(g.decide({ path: "/api/x", bodyText: "eval(base64_decode($_POST['x']))" }).allow, false);
+  assert.equal(g.decide({ path: "/api/x", bodyText: "system($_GET['cmd'])" }).allow, false);
+  assert.equal(g.decide({ path: "/api/x", bodyText: "file_get_contents('.env')" }).allow, false);
+  assert.equal(g.decide({ path: "/api/comment", bodyText: "How do I secure my PHP site?" }).allow, true);
+  assert.ok(m.inspectBackdoorPayload("preg_replace('/x/e', $y, $z)").score >= 70);
+});
+await ok("backdoor file audit: planted shells flagged, clean repo passes", () => {
+  const audit = m.auditBackdoorFiles(["src/index.js", "uploads/avatar.php",
+    "shell.php", ".hidden/x.txt", "images/logo.png", ".gitignore"]);
+  assert.equal(audit.ok, false);
+  assert.ok(audit.findings.length >= 3);
+  assert.equal(m.auditBackdoorFiles(["src/app.js", "README.md",
+    ".gitignore", ".gitleaks.toml"]).ok, true);
+});
+
 console.log(`\n${passed} passed, 0 failed`);
