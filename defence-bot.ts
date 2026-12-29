@@ -1665,7 +1665,7 @@ function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret
 
 // ===== built-in setup files =====
 const VPN_SCRIPT = "#!/usr/bin/env bash\n# Xgo hardened WireGuard VPN: admin-only split tunnel. Ubuntu/Debian.\n# Usage: sudo bash vpn-setup.sh your.server.address\n# Military-grade STYLE (zero-trust/fail-closed), not a certification.\nset -euo pipefail\n[ $# -eq 1 ] || { echo \"Usage: sudo bash vpn-setup.sh your.server.address\"; exit 1; }\n[ \"$(id -u)\" -eq 0 ] || { echo \"Run with sudo\"; exit 1; }\n[ ! -e /etc/wireguard/wg0.conf ] || { echo \"wg0.conf already exists; not overwriting\"; exit 1; }\ncase \"$1\" in *[!A-Za-z0-9.-]*|\"\") echo \"Endpoint must be a plain hostname or IP\"; exit 1;; esac\napt-get update && apt-get install -y wireguard qrencode iptables\numask 077\nserver_key=$(wg genkey); client_key=$(wg genkey); shared=$(wg genpsk)\n# No IP forwarding/NAT: VPN peers can reach ONLY this server, nothing else.\ncat > /etc/wireguard/wg0.conf <<CONF\n[Interface]\nAddress = 10.8.0.1/24\nListenPort = 51820\nPrivateKey = $server_key\nSaveConfig = false\nPostUp = iptables -I INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -I INPUT -i wg0 -j DROP; iptables -I FORWARD -i wg0 -j DROP\nPostDown = iptables -D INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -D INPUT -i wg0 -j DROP; iptables -D FORWARD -i wg0 -j DROP\n\n[Peer]\n# staff1 \u2014 rename, set an expiry in config.json vpn.peers, revoke by deleting this block + wg syncconf\nPublicKey = $(echo \"$client_key\" | wg pubkey)\nPresharedKey = $shared\nAllowedIPs = 10.8.0.2/32\nCONF\ncat > staff1.conf <<CONF\n[Interface]\nAddress = 10.8.0.2/32\nPrivateKey = $client_key\nMTU = 1280\n\n[Peer]\nPublicKey = $(echo \"$server_key\" | wg pubkey)\nPresharedKey = $shared\nEndpoint = $1:51820\nAllowedIPs = 10.8.0.1/32\nPersistentKeepalive = 25\nCONF\nchmod 600 /etc/wireguard/wg0.conf staff1.conf\nsysctl -w net.ipv4.ip_forward=0 >/dev/null\nsystemctl enable --now wg-quick@wg0\ncommand -v ufw >/dev/null && ufw allow 51820/udp\nqrencode -t ansiutf8 < staff1.conf\necho \"Done. staff1.conf is SECRET: move it to the device, then delete it here.\"\necho \"Admin paths: set vpn.networks=[\\\"10.8.0.0/24\\\"] + named vpn.peers in config.json.\"\necho \"Rotate keys yearly; revoke a lost device immediately (delete its [Peer] block).\"\n";
-const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60, \"emailCodes\": { \"enabled\": false, \"expiryMinutes\": 10, \"maxAttempts\": 5, \"resendCooldownSeconds\": 60, \"maxSendsPerHour\": 5, \"allowUserMethod\": false } },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 },\n  \"censysGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxServicesPerResponse\": 20 },\n  \"malwareGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"staticGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"scamGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"protectedBrands\": [] },\n  \"videoToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxCapturesPerResponse\": 20 },\n  \"whatsappGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"defenceToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxFindingsPerResponse\": 20 },\n  \"blackTraceGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctIdentitiesPerHour\": 20, \"maxIdentitiesPerResponse\": 10 },\n  \"agentSwarmGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"windowMinutes\": 5, \"maxSourcesPerPayload\": 5, \"maxIpsPerFingerprint\": 5, \"maxSourcesPerPathPerMinute\": 8, \"maxEndpointsPerSwarm\": 10, \"maxBurstPerMinute\": 25, \"maxSourcesPerCategory\": 6 },\n  \"userAccessGuard\": { \"mode\": \"enforce\", \"protectedPaths\": [\"/account\", \"/settings\", \"/profile\", \"/billing\"], \"freshMinutes\": 10, \"allowEmailMethod\": false },\n  \"mobileCompromiseGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctDevicesPerHour\": 20, \"maxIndicatorsPerResponse\": 20, \"requirePhoneBiometricPasskey\": false, \"protectedPaths\": [\"/account\", \"/settings\", \"/profile\", \"/billing\"], \"freshMinutes\": 10 }\n}\n";
+const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60, \"emailCodes\": { \"enabled\": false, \"expiryMinutes\": 10, \"maxAttempts\": 5, \"resendCooldownSeconds\": 60, \"maxSendsPerHour\": 5, \"allowUserMethod\": false } },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 },\n  \"censysGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxServicesPerResponse\": 20 },\n  \"malwareGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"staticGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"scamGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"protectedBrands\": [] },\n  \"videoToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxCapturesPerResponse\": 20 },\n  \"whatsappGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"defenceToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxFindingsPerResponse\": 20 },\n  \"blackTraceGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctIdentitiesPerHour\": 20, \"maxIdentitiesPerResponse\": 10 },\n  \"agentSwarmGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"windowMinutes\": 5, \"maxSourcesPerPayload\": 5, \"maxIpsPerFingerprint\": 5, \"maxSourcesPerPathPerMinute\": 8, \"maxEndpointsPerSwarm\": 10, \"maxBurstPerMinute\": 25, \"maxSourcesPerCategory\": 6 },\n  \"userAccessGuard\": { \"mode\": \"enforce\", \"protectedPaths\": [\"/account\", \"/settings\", \"/profile\", \"/billing\"], \"freshMinutes\": 10, \"allowEmailMethod\": false },\n  \"mobileCompromiseGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctDevicesPerHour\": 20, \"maxIndicatorsPerResponse\": 20, \"requirePhoneBiometricPasskey\": false, \"protectedPaths\": [\"/account\", \"/settings\", \"/profile\", \"/billing\"], \"freshMinutes\": 10 },\n  \"deepHlrGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxNumbersPerResponse\": 10 }\n}\n";
 
 // Upgrade: blocked IPs are saved to disk, so a restart no longer frees attackers.
 function keepBlocks(shield: any, file: string) {
@@ -6926,6 +6926,178 @@ export class MobileCompromiseGuard {
 }
 
 
+// ===== DEEP-HLR GUARD: phone HLR/OSINT lookup defence =====
+// Deep HLR lookups query carrier home-location-register data for a phone
+// number: carrier/network, ported status, roaming, active/reachable,
+// MSC/VLR hints and sometimes IMSI-linked data. Used on other people's
+// numbers that is tracking/stalking and SIM-swap targeting fuel. This
+// layer blocks Deep-HLR/HLR lookup abuse aimed at your site/users, blocks
+// HLR/carrier/roaming/MSC results and bulk numbers in responses, caps
+// distinct-number probing per source, and audits your own phone-number
+// privacy settings. It never looks up, tracks or profiles any number.
+// Honest limit: carriers/brokers already hold HLR data — minimising
+// number exposure, carrier PIN + port/SIM freeze, passkeys over SMS and
+// masked/rate-limited lookup responses are the backstops.
+export type DeepHlrOptions = {
+  mode?: "enforce" | "monitor";
+  blockScore?: number;
+  allowPaths?: string[];            // own consented number-check endpoints
+  allowResponsePaths?: string[];    // genuine consented carrier exports
+  maxDistinctNumbersPerHour?: number;
+  maxNumbersPerResponse?: number;
+};
+export function inspectDeepHlrPayload(text: string):
+  { score: number; reasons: string[] } {
+  let body = String(text || "").slice(0, 262_144).toLowerCase();
+  for (let i = 0; i < 2; i++) {
+    try { const d = decodeURIComponent(body.replace(/\+/g, " ")); if (d === body) break; body = d; }
+    catch { body = body.replace(/\+/g, " "); break; }
+  }
+  const reasons: string[] = []; let score = 0;
+  const hit = (pattern: RegExp, points: number, reason: string) => {
+    if (pattern.test(body)) { score += points; reasons.push(reason); }
+  };
+  hit(/\bdeep[-\s]?hlr\b[^.\n]{0,100}\b(?:lookup|check|track|find|their|victim|target|number|phone|carrier|roaming|location)\b|\b(?:lookup|check|track)\b[^.\n]{0,60}\bdeep[-\s]?hlr\b/,
+    95, "Deep-HLR phone lookup abuse");
+  hit(/\bhlr\s+(?:lookup|query|api|check)\b[^.\n]{0,100}\b(?:their|victim|target|number|phone|bulk|list|carrier|roaming|ported|active)\b|\b(?:bulk|mass)\s+hlr\b/,
+    90, "HLR lookup / bulk number checking abuse");
+  hit(/\b(?:msc|vlr|hlr|ss7)\b[^.\n]{0,80}\b(?:location|locate|track|where|cell|tower)\b[^.\n]{0,60}\b(?:phone|number|their|victim|target)?\b|\bss7\b[^.\n]{0,80}\b(?:locate|track|intercept|location)\b/,
+    100, "MSC/VLR/SS7 phone location tracking");
+  hit(/\b(?:carrier|network|ported|roaming|active|reachable)\s+(?:status|check|lookup)\b[^.\n]{0,80}\b(?:their|victim|target|number|phone)\b|\b(?:is|check\s+if)\b[^.\n]{0,60}\b(?:number|phone)\b[^.\n]{0,60}\b(?:roaming|ported|active|online|reachable)\b[^.\n]{0,40}\b(?:their|victim|target)?\b/,
+    85, "carrier/roaming/ported status probing of a number");
+  hit(/\b(?:imsi|msisdn)\b[^.\n]{0,80}\b(?:lookup|find|get|from\s+(?:phone|number)|their|victim|target)\b|\b(?:get|find)\s+(?:the\s+)?imsi\b/,
+    95, "IMSI/MSISDN harvesting from a phone number");
+  hit(/\b(?:sim\s*swap|port[-\s]?out|number\s+takeover)\b[^.\n]{0,80}\b(?:hlr|carrier|ported|target|victim|their|check)\b/,
+    95, "HLR-assisted SIM-swap/port-out targeting");
+  if (/\b(?:how\s+(?:do|to|can)|protect\w*|prevent\w*|defend\w*|defen[cs]e|stop|block|audit\s+(?:my|our|your\s+own)|my\s+own\s+(?:number|phone)|consent|carrier\s+pin|port\s+freeze|sim\s+freeze|privacy)\b/.test(body) &&
+      score < 95) score = Math.min(score, 40);
+  return { score: Math.min(score, 100), reasons };
+}
+export function auditDeepHlrPrivacy(input: any):
+  { ok: boolean; score: number;
+    findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] } {
+  const text = (typeof input === "string" ? input : JSON.stringify(input ?? {}))
+    .toLowerCase().slice(0, 262_144);
+  const findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] = [];
+  const exposed = (pattern: RegExp, severity: "critical" | "high" | "medium", reason: string, fix: string) => {
+    if (pattern.test(text)) findings.push({ severity, reason, fix });
+  };
+  exposed(/(?:phone\s+)?number\s+(?:public|published|on\s+(?:website|profile|social))|public\s+(?:phone\s+)?number/,
+    "high", "phone number published publicly",
+    "Keep personal number private; masked/relay numbers for public contact");
+  exposed(/sms[-\s]?(?:only\s+)?(?:2fa|otp|codes?)|2fa\s+by\s+sms/,
+    "high", "SMS-only 2FA (SIM-swap/HLR targeting risk)",
+    "Passkeys/authenticator 2FA; SMS only as last resort");
+  exposed(/no\s+(?:carrier\s+pin|port\s+freeze|sim\s+freeze|account\s+pin)|carrier\s+account\s+(?:no|without)\s+pin/,
+    "critical", "no carrier PIN / port-SIM freeze",
+    "Carrier account PIN + port/SIM freeze; verbal password with carrier");
+  exposed(/(?:hlr|number\s+lookup|phone\s+lookup)\s+(?:endpoint\s+)?(?:unlimited|no\s+rate\s+limit|public)|unlimited\s+(?:hlr|lookup)/,
+    "critical", "unlimited HLR/number lookup endpoint",
+    "Rate-limit + authenticate lookups; generic masked responses; abuse alerts");
+  exposed(/hlr\s+(?:data|results?)\s+(?:shared|published|public|unencrypted)|carrier\s+data\s+shared\s+openly/,
+    "high", "HLR/carrier data shared exposed",
+    "HLR results encrypted, least-privilege, short retention, never public");
+  exposed(/discoverable\s+by\s+(?:phone\s+)?number|anyone\s+can\s+find\s+(?:me|account)\s+by\s+number/,
+    "medium", "account discoverable by phone number",
+    "Discoverability-by-number off on messaging/social apps");
+  const missing = (present: RegExp, severity: "high" | "medium", reason: string, fix: string) => {
+    if (!present.test(text)) findings.push({ severity, reason, fix });
+  };
+  missing(/carrier\s+pin|port\s+freeze|sim\s+freeze/, "high",
+    "no carrier PIN/port freeze mentioned", "Carrier PIN + port/SIM freeze");
+  missing(/passkey|authenticator\s+(?:2fa|app)/, "high",
+    "no passkey/authenticator 2FA mentioned", "Passkeys/authenticator over SMS codes");
+  missing(/masked\s+(?:number|numbers|lookup)|number\s+masking|relay\s+number/, "medium",
+    "no number masking/relay mentioned", "Masked/relay numbers; never expose personal number");
+  missing(/rate[-\s]?limit\w*[^.\n]{0,40}(?:lookup|hlr|number)|lookup[^.\n]{0,40}rate[-\s]?limit/, "high",
+    "no lookup rate-limiting mentioned", "Rate-limit + authenticate number/HLR lookups");
+  missing(/broker\s+opt[-\s]?out|data[-\s]?broker\s+removal/, "medium",
+    "no data-broker opt-out mentioned", "Data-broker opt-outs for number/address listings");
+  missing(/generic\s+(?:lookup\s+)?responses?|enumeration[-\s]?safe/, "medium",
+    "no generic enumeration-safe lookup response mentioned",
+    "Generic responses so lookups cannot confirm carrier/roaming/active status");
+  const score = Math.min(100, findings.reduce((s, f) =>
+    s + (f.severity === "critical" ? 30 : f.severity === "high" ? 18 : 8), 0));
+  return { ok: !findings.some((f) => f.severity !== "medium"), score, findings };
+}
+export class DeepHlrGuard {
+  private options: DeepHlrOptions;
+  private alert: Alert;
+  private counts = { allowed: 0, denied: 0, responseBlocked: 0 };
+  private numbers = new Map<string, Map<string, number>>();
+  constructor(options: DeepHlrOptions = {},
+    alert: Alert = (m) => console.warn("[deep-hlr]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts }; }
+  private allowedPath(path: string, prefixes?: string[]): boolean {
+    return (prefixes ?? []).some((prefix) => path.startsWith(normalizePath(prefix)));
+  }
+  decide(input: { ip?: string; path?: string; query?: string;
+      bodyText?: string; headers?: Record<string, any>; now?: number }):
+    { allow: boolean; status?: number; score: number; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowPaths)) {
+      this.counts.allowed++; return { allow: true, score: 0, reasons: [] };
+    }
+    const ua = String(input.headers?.["user-agent"] ?? "");
+    const text = [input.query ?? "", input.bodyText ?? "", ua].join("\n");
+    const attack = inspectDeepHlrPayload(text);
+    const reasons = [...attack.reasons]; let score = attack.score;
+    if (/\b(?:deep-?hlr|hlr-?lookup|ss7)\b/i.test(ua)) {
+      score = Math.max(score, 90); reasons.push("Deep-HLR lookup user-agent");
+    }
+    const now = input.now ?? Date.now();
+    const found = new Set((text.match(/\+?\d[\d\s-]{7,}\d/g) ?? [])
+      .map((x) => x.replace(/\D/g, "")).filter((d) => d.length >= 8 && d.length <= 15)
+      .map((d) => createHash("sha256").update(d).digest("hex").slice(0, 16)));
+    if (found.size) {
+      const source = input.ip ?? "?";
+      const seen = this.numbers.get(source) ?? new Map<string, number>();
+      for (const [id, ts] of seen) if (now - ts > 3_600_000) seen.delete(id);
+      for (const id of found) seen.set(id, now);
+      this.numbers.set(source, seen);
+      if (seen.size > (this.options.maxDistinctNumbersPerHour ?? 20)) {
+        score = Math.max(score, 90);
+        reasons.push(`HLR number-probing cap (${seen.size}/hour)`);
+      }
+    }
+    const blockScore = this.options.blockScore ?? 55;
+    if (score < blockScore) { this.counts.allowed++; return { allow: true, score, reasons }; }
+    this.counts.denied++;
+    this.alert(`DEEP-HLR GUARD blocked ${path} from ${input.ip ?? "?"} (score ${score}): ${reasons.join("; ")}`);
+    return { allow: this.options.mode === "monitor", status: 403, score, reasons };
+  }
+  decideResponse(input: { path?: string; bodyText: string }):
+    { block: boolean; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowResponsePaths)) return { block: false, reasons: [] };
+    const reasons: string[] = [];
+    const body = input.bodyText;
+    if (/\b(?:deep[-\s]?hlr|hlr)\s+(?:result|lookup|data|report)\b[^.\n]{0,180}\b(?:carrier|roaming|ported|msc|vlr|imsi|active|reachable)\b/i.test(body))
+      reasons.push("HLR carrier/roaming/MSC result in response");
+    if (/\b(?:msc|vlr)\s*[:=]\s*[A-Za-z0-9+.-]{4,}/i.test(body) &&
+        /\b(?:phone|number|msisdn|roaming|carrier)\b/i.test(body))
+      reasons.push("MSC/VLR phone location hint in response");
+    if (/\bimsi\s*[:=]\s*\d{10,15}\b/i.test(body))
+      reasons.push("IMSI in response");
+    const phones = new Set((body.match(/\+?\d[\d\s-]{7,}\d/g) ?? [])
+      .map((x) => x.replace(/\D/g, "")).filter((d) => d.length >= 8 && d.length <= 15));
+    if (phones.size > (this.options.maxNumbersPerResponse ?? 10) &&
+        /\b(?:hlr|carrier|roaming|ported|msisdn)\b/i.test(body))
+      reasons.push(`bulk HLR phone numbers in response (${phones.size})`);
+    const attack = inspectDeepHlrPayload(body);
+    if (attack.score >= (this.options.blockScore ?? 55))
+      reasons.push("Deep-HLR pattern in response: " + attack.reasons.slice(0, 3).join("; "));
+    if (!reasons.length) return { block: false, reasons };
+    this.counts.responseBlocked++;
+    const hash = createHash("sha256").update(body).digest("hex").slice(0, 12);
+    this.alert(`DEEP-HLR GUARD response ${this.options.mode === "monitor" ? "(monitor) would block" : "blocked"} ${path}: ${reasons.join("; ")} (body sha256:${hash})`);
+    return { block: this.options.mode !== "monitor", reasons };
+  }
+}
+
+
 export const HARDENING_ROADMAP = [
   "CDN/host volumetric DDoS absorption in front of this proxy (no single server absorbs a flood).",
   "Passkeys/WebAuthn + mTLS client certificates for admin (stronger than TOTP + VPN address).",
@@ -6956,6 +7128,7 @@ export const HARDENING_ROADMAP = [
   "WhatsApp takeover defence: two-step verification PIN + recovery email, linked-device reviews, never share registration/pairing codes, carrier PIN + port/SIM freeze, encrypted backups, phone/app lock, privacy settings tight.",
   "Defence-tools hygiene: Vulhub/Exegol isolated labs only, local CyberChef (never paste secrets), TruffleHog CI + rotate leaks, Sigma tuned/tested, SysReptor reports access-controlled, capa corroborated, authorised scope only.",
   "Mobile compromise (MVT-style): automatic OS/app updates, Lockdown Mode/advanced protection if at risk, regular reboots, remove unknown profiles/MDM/apps, no jailbreak/root/sideloading, encrypted backups, strong passcode + phone biometric passkeys (double layer phone-only for sensitive areas), forensic reports/device IDs encrypted + least-privilege.",
+  "Deep-HLR phone OSINT defence: personal number private + masked/relay numbers, carrier PIN + port/SIM freeze, passkeys over SMS, discoverability-by-number off, data-broker opt-outs, HLR/number lookups authenticated + rate-limited with generic enumeration-safe responses.",
 ];
 
 
@@ -7960,7 +8133,7 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
     "gpsDevice", "offline", "blockFile", "logFile", "firewall", "captcha",
     "allowWebSockets", "maxUploadBytes", "honeytokens", "allowedMethods", "aaa", "imageGuard",
     "vpn", "dropbox", "aiDefence", "killSwitch", "legacyGuard", "ddosGuard",
-    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard", "subdomainGuard", "censysGuard", "malwareGuard", "staticGuard", "scamGuard", "videoToolsGuard", "whatsappGuard", "defenceToolsGuard", "blackTraceGuard", "agentSwarmGuard", "userAccessGuard", "mobileCompromiseGuard"]);
+    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard", "subdomainGuard", "censysGuard", "malwareGuard", "staticGuard", "scamGuard", "videoToolsGuard", "whatsappGuard", "defenceToolsGuard", "blackTraceGuard", "agentSwarmGuard", "userAccessGuard", "mobileCompromiseGuard", "deepHlrGuard"]);
   for (const key of Object.keys(config ?? {})) {
     if (!known.has(key) && !key.startsWith("_")) warnings.push("unknown config key: " + key);
   }
@@ -8375,6 +8548,23 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
       errors.push(`mobileCompromiseGuard.${field} must be between 1 and ${max}`);
     }
   }
+  if (config?.deepHlrGuard?.mode === "off") {
+    errors.push("deepHlrGuard cannot be switched off — use monitor mode to watch first");
+  }
+  if (config?.deepHlrGuard?.mode === "monitor") {
+    warnings.push("deepHlrGuard is in monitor mode — Deep-HLR hits are logged, not blocked");
+  }
+  if (config?.deepHlrGuard?.blockScore !== undefined &&
+      !(config.deepHlrGuard.blockScore >= 10 && config.deepHlrGuard.blockScore <= 100)) {
+    errors.push("deepHlrGuard.blockScore must be between 10 and 100");
+  }
+  for (const [field, max] of [["maxDistinctNumbersPerHour", 10000],
+      ["maxNumbersPerResponse", 1000]] as const) {
+    const value = config?.deepHlrGuard?.[field];
+    if (value !== undefined && !(value >= 1 && value <= max)) {
+      errors.push(`deepHlrGuard.${field} must be between 1 and ${max}`);
+    }
+  }
   for (const token of config?.honeytokens ?? []) {
     if (String(token).length < 12) errors.push("honeytokens must be at least 12 characters");
   }
@@ -8463,6 +8653,7 @@ export function startBot(config: any) {
   const agentSwarmGuard = new AgentSwarmGuard(config.agentSwarmGuard ?? {}, (m) => d.cmd.record(m));
   const userAccessGuard = new UserAccessAgentGuard(config.userAccessGuard ?? {}, (m) => d.cmd.record(m));
   const mobileCompromiseGuard = new MobileCompromiseGuard(config.mobileCompromiseGuard ?? {}, (m) => d.cmd.record(m));
+  const deepHlrGuard = new DeepHlrGuard(config.deepHlrGuard ?? {}, (m) => d.cmd.record(m));
   const handle = (req: any, res: any) => {
     req.ip = String(req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
     const l1 = firewall.layer1({ ip: req.ip, method: req.method, url: req.url,
@@ -8542,6 +8733,13 @@ export function startBot(config: any) {
       d.cmd.shield.agent.addScore(req.ip, 70, sqlEarly.reasons.join("; "));
       res.statusCode = sqlEarly.status ?? 403;
       return res.end("Blocked by SQL guard");
+    }
+    const deepHlrEarly = deepHlrGuard.decide({ ip: req.ip, path: earlyPath,
+      query: String(req.url || "").split("?")[1] ?? "", headers: req.headers });
+    if (!deepHlrEarly.allow) {
+      d.cmd.shield.agent.addScore(req.ip, 60, deepHlrEarly.reasons.join("; "));
+      res.statusCode = deepHlrEarly.status ?? 403;
+      return res.end("Blocked by Deep-HLR guard");
     }
     const osintEarly = osintPrivacyGuard.decide({ ip: req.ip, path: earlyPath,
       query: String(req.url || "").split("?")[1] ?? "", headers: req.headers });
@@ -8873,6 +9071,15 @@ export function startBot(config: any) {
             sqlBody.reasons.join("; ") || "SQL guard");
           res.statusCode = sqlBody.status ?? 403;
           return res.end("Blocked by SQL guard");
+        }
+        const deepHlrBody = deepHlrGuard.decide({ ip: req.ip, path,
+          query: rawUrl.split("?")[1] ?? "", headers: req.headers,
+          bodyText: inspectionBody.toString("utf8") });
+        if (!deepHlrBody.allow) {
+          d.cmd.shield.agent.addScore(req.ip, Math.min(deepHlrBody.score, 80),
+            deepHlrBody.reasons.join("; ") || "Deep-HLR guard");
+          res.statusCode = deepHlrBody.status ?? 403;
+          return res.end("Blocked by Deep-HLR guard");
         }
         const osintBody = osintPrivacyGuard.decide({ ip: req.ip, path,
           query: rawUrl.split("?")[1] ?? "", headers: req.headers,
@@ -9219,7 +9426,11 @@ export function startBot(config: any) {
               ? mobileCompromiseGuard.decideResponse({ path,
                   bodyText: decodedHeld.body.toString("utf8") })
               : { block: false, reasons: [] as string[] };
-            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block || blackTraceVerdict.block || agentSwarmVerdict.block || mobileVerdict.block) {
+            const deepHlrVerdict = decodedHeld.ok && decodedHeld.body
+              ? deepHlrGuard.decideResponse({ path,
+                  bodyText: decodedHeld.body.toString("utf8") })
+              : { block: false, reasons: [] as string[] };
+            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block || blackTraceVerdict.block || agentSwarmVerdict.block || mobileVerdict.block || deepHlrVerdict.block) {
               r.destroy();
               if (!res.headersSent) {
                 res.writeHead(502, { "content-type": "text/plain",
@@ -9279,7 +9490,9 @@ export function startBot(config: any) {
             bodyText: decodedHeld.body.toString("utf8") });
           const mobileVerdict = mobileCompromiseGuard.decideResponse({ path,
             bodyText: decodedHeld.body.toString("utf8") });
-          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block || blackTraceVerdict.block || agentSwarmVerdict.block || mobileVerdict.block) {
+          const deepHlrVerdict = deepHlrGuard.decideResponse({ path,
+            bodyText: decodedHeld.body.toString("utf8") });
+          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block || blackTraceVerdict.block || agentSwarmVerdict.block || mobileVerdict.block || deepHlrVerdict.block) {
             res.writeHead(502, { "content-type": "text/plain",
               "cache-control": "no-store" });
             res.end("Bad gateway");
@@ -9320,7 +9533,9 @@ export function startBot(config: any) {
       host: req.headers.host, headers: req.headers, rawHeaders: req.rawHeaders });
     if (!l1.allow) return reject(l1.status ?? 403, "Forbidden");
     const wsPath = normalizePath(String(req.url || "/").split("?")[0]);
-    if (!mobileCompromiseGuard.decide({ ip, path: wsPath,
+    if (!deepHlrGuard.decide({ ip, path: wsPath,
+          query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
+        !mobileCompromiseGuard.decide({ ip, path: wsPath,
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
         !userAccessGuard.decide({ ip, path: wsPath, headers: req.headers }).allow ||
         !agentSwarmGuard.decide({ ip, path: wsPath,
@@ -9394,7 +9609,7 @@ export function startBot(config: any) {
   });
   server.listen(config.port, () => console.log("Defence bot listening on port " + config.port));
   return { server, saveBlocks, firewall, aaaGuard, vpnGuard, dropboxGuard, aiGuard,
-    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard, subdomainGuard, censysGuard, malwareGuard, staticGuard, scamGuard, videoToolsGuard, whatsappGuard, defenceToolsGuard, blackTraceGuard, agentSwarmGuard, userAccessGuard, mobileCompromiseGuard,
+    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard, subdomainGuard, censysGuard, malwareGuard, staticGuard, scamGuard, videoToolsGuard, whatsappGuard, defenceToolsGuard, blackTraceGuard, agentSwarmGuard, userAccessGuard, mobileCompromiseGuard, deepHlrGuard,
     imageGuard: firewall.imageGuard, ...d };
 }
 
@@ -9836,6 +10051,26 @@ if (process.argv[1]?.endsWith("defence-bot.ts")) {
         if (!result.ok) process.exitCode = 1;
       } catch (e: any) {
         console.log(`Could not audit mobile compromise (${e.message})`);
+        process.exitCode = 2;
+      }
+    }
+  } else if (process.argv.includes("--audit-deep-hlr")) {
+    const file = process.argv[process.argv.indexOf("--audit-deep-hlr") + 1];
+    if (!file) {
+      console.log("Usage: defence-bot.ts --audit-deep-hlr <settings.txt|json>");
+      process.exitCode = 2;
+    } else {
+      try {
+        const result = auditDeepHlrPrivacy(readFileSync(file, "utf8"));
+        console.log(`Deep-HLR phone privacy risk score ${result.score}/100`);
+        for (const finding of result.findings) {
+          console.log(`${finding.severity.toUpperCase()} ${finding.reason} — ${finding.fix}`);
+        }
+        console.log(result.ok ? "No critical/high Deep-HLR phone privacy exposure found"
+          : "Deep-HLR phone privacy exposure found — fix the items above, then re-audit");
+        if (!result.ok) process.exitCode = 1;
+      } catch (e: any) {
+        console.log(`Could not audit Deep-HLR privacy (${e.message})`);
         process.exitCode = 2;
       }
     }

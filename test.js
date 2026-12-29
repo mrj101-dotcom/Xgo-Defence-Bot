@@ -2642,4 +2642,55 @@ await ok("proxy mobile compromise: spyware body 403, IOC leak 502, normal 200", 
   } finally { bot.stop(); bot.server.close(); target.close(); }
 });
 
+
+await ok("deep-hlr guard: lookup/location/imsi abuse blocked, privacy help passes", () => {
+  const g = new m.DeepHlrGuard({}, () => {});
+  assert.equal(g.decide({ ip: "3.3.3.1", path: "/x", bodyText: "deep hlr lookup their phone number carrier roaming location" }).allow, false);
+  assert.equal(g.decide({ ip: "3.3.3.2", path: "/x", bodyText: "ss7 locate track phone location" }).allow, false);
+  assert.equal(g.decide({ ip: "3.3.3.3", path: "/x", bodyText: "how do I protect my own number, carrier pin port freeze privacy" }).allow, true);
+  assert.equal(g.decide({ ip: "3.3.3.4", path: "/x", bodyText: "normal phone checkout help" }).allow, true);
+});
+await ok("deep-hlr audit: exposed number vs hardened privacy", () => {
+  const weak = m.auditDeepHlrPrivacy("phone number public, sms only 2fa, no carrier pin, unlimited hlr lookup endpoint, hlr data shared publicly");
+  assert.equal(weak.ok, false); assert.ok(weak.findings.length >= 5);
+  const strong = m.auditDeepHlrPrivacy("carrier pin port freeze, passkey authenticator 2fa, masked relay number, rate limit hlr lookup, broker opt-out, generic lookup responses enumeration-safe");
+  assert.equal(strong.ok, true); assert.equal(strong.findings.length, 0);
+});
+await ok("deep-hlr guard: HLR/IMSI response DLP, probing cap, config-off refused", () => {
+  const g = new m.DeepHlrGuard({}, () => {});
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "HLR result carrier roaming ported msc active" }).block, true);
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "imsi: 505010123456789" }).block, true);
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "normal page" }).block, false);
+  const capped = new m.DeepHlrGuard({ maxDistinctNumbersPerHour: 2 }, () => {});
+  capped.decide({ ip: "4.4.4.4", path: "/x", bodyText: "+61400000001 +61400000002" });
+  assert.equal(capped.decide({ ip: "4.4.4.4", path: "/x", bodyText: "+61400000003" }).allow, false);
+  assert.ok(m.validateConfig({ target: "http://127.0.0.1:3000", deepHlrGuard: { mode: "off" } }).errors.some((e) => e.includes("deepHlrGuard")));
+});
+await ok("proxy deep-hlr: lookup body 403, HLR leak 502, normal 200", async () => {
+  const target = createServer((req, res) => { let b = ""; req.on("data", (c) => b += c); req.on("end", () => {
+    res.writeHead(200, { "content-type": "text/plain" });
+    res.end(req.url === "/leak" ? "HLR result carrier roaming ported msc active" : "site"); }); });
+  await new Promise((r) => target.listen(0, "127.0.0.1", r));
+  const bot = m.startBot({ port: 0, target: `http://127.0.0.1:${target.address().port}`,
+    allowedHosts: ["good.example"], mfaPaths: [],
+    logFile: join(tmp, "bot-hlr.log"), blockFile: join(tmp, "blocks-hlr.json"),
+    agentGuard: { mode: "monitor" } });
+  await new Promise((r) => bot.server.once("listening", r));
+  const port = bot.server.address().port;
+  const send = (path, method = "GET", body = "") => new Promise((resolve, reject) => {
+    const req = httpRequest({ hostname: "127.0.0.1", port, path, method,
+      headers: { host: "good.example", "user-agent": "Mozilla/5.0",
+        "content-type": "text/plain", "content-length": Buffer.byteLength(body) } },
+      (res) => { let data = ""; res.on("data", (c) => data += c);
+        res.on("end", () => resolve({ status: res.statusCode, data })); });
+    req.on("error", reject); req.end(body); });
+  try {
+    assert.equal((await send("/contact", "POST", "deep hlr lookup their phone number roaming")).status, 403);
+    assert.equal((await send("/leak")).status, 502);
+    assert.equal((await send("/")).status, 200);
+    assert.ok(bot.deepHlrGuard.stats().denied >= 1);
+    assert.ok(bot.deepHlrGuard.stats().responseBlocked >= 1);
+  } finally { bot.stop(); bot.server.close(); target.close(); }
+});
+
 console.log(`\n${passed} passed, 0 failed`);

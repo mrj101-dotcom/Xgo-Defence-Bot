@@ -290,5 +290,13 @@
       "/billing"
     ],
     "freshMinutes": 10
+  },
+  "deepHlrGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "maxDistinctNumbersPerHour": 20,
+    "maxNumbersPerResponse": 10
   }
 }

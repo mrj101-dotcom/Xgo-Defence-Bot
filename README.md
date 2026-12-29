@@ -597,6 +597,26 @@ keys, webhooks or admin users):
   cannot prove a phone is clean — updates, Lockdown Mode, reboots,
   removing unknown profiles/apps, passkeys and expert help are the
   backstops.
+- **Deep-HLR Guard (phone HLR/OSINT lookup defence)** — Deep HLR
+  lookups query carrier data for a number (carrier, ported, roaming,
+  active/reachable, MSC/VLR hints, IMSI-linked data); on other
+  people's numbers that is tracking and SIM-swap targeting fuel. This
+  layer blocks Deep-HLR/HLR lookup abuse, MSC/VLR/SS7 location
+  tracking, carrier/roaming/ported probing, IMSI harvesting and
+  HLR-assisted SIM-swap targeting aimed at your site, blocks
+  HLR/carrier/roaming/MSC results, IMSI and bulk HLR numbers in
+  responses (hash-only logging, both response paths), and caps
+  distinct-number probing per source. `auditDeepHlrPrivacy()` /
+  `--audit-deep-hlr <file>` audits your own number privacy (public
+  number, SMS-only 2FA, no carrier PIN/port freeze, unlimited lookup
+  endpoint, exposed HLR data, discoverability-by-number, plus missing
+  carrier PIN/port freeze, passkeys, masking/relay, lookup
+  rate-limiting, broker opt-outs and generic enumeration-safe
+  responses) with fixes. It cannot be switched off; monitor mode logs
+  first; `allowPaths` for own consented number-check endpoints. It
+  never looks up any number. Honest limit: carriers/brokers already
+  hold HLR data — number privacy, carrier PIN + port/SIM freeze and
+  passkeys over SMS are the backstops.
 - **2FA security (for the user)** — two parts. (1) Owner/admin: the TOTP
   authenticator gate now does **step-up** — sensitive/persistence changes
   (API keys, webhooks, roles, backups…) need a *fresh* 2FA pass within
@@ -711,10 +731,10 @@ node --experimental-strip-types defence-bot.ts --mfa-setup  # prints your MFA se
 2. Set secrets as environment variables — never in code or Git:
    `LOG_KEY` and `MFA_SECRET`, each 32+ characters. Optional: `KILL_SWITCH_KEY` (owner kill switch), `VPN_DEVICE_KEY` (device assertions), `DROPBOX_APP_SECRET` (Dropbox webhooks), `AAA_KEY` (role assertions).
 3. `npm start` — then test on staging before real traffic.
-4. `npm test` — 171 test groups, including live proxy + MFA/2FA + every
+4. `npm test` — 175 test groups, including live proxy + MFA/2FA + every
    guard (Agent, Credential, Image, VPN, Dropbox, AI/kill switch,
    Legacy/DDoS, Sentinel, Clone, Secret/Shell, AD Paths, Exploit, SQL,
-   OSINT Privacy, Subdomains, Censys, Malware, Static, Scam, Video Tools, WhatsApp, Defence Tools, BlackTrace, Agent Swarm, User Access, Mobile Compromise)
+   OSINT Privacy, Subdomains, Censys, Malware, Static, Scam, Video Tools, WhatsApp, Defence Tools, BlackTrace, Agent Swarm, User Access, Mobile Compromise, Deep-HLR)
    + cross-site/cookie tests.
 
 Optional config: `vpn` (`networks`, named `peers` with expiry/scope, `requireForPersistence`, `requireDeviceAssertion`), `dropbox` (`webhookPaths`, `blockSensitivePublicLinks`), `aiDefence` (`maxRequestsPerMinute`, `maxPromptChars`, `aiPaths`), `killSwitch` (`path`, `autoEngageOnSwarm`, `autoReleaseMinutes`), `legacyGuard` (`allowPathPrefixes`), `ddosGuard` (flood limits), `sentinel` (`inspectAllWrites`, `maxDecodedBytes`, `maxCompressionRatio`, `maxResponseInspectBytes`, `allowResponsePaths`, `blockStackTraces`), `cloneGuard` (`blockScore`, `allowPaths`), `secretShellGuard` (`blockScore`, `allowPaths`, `allowResponsePaths`), `adminNetwork` (admin only from your VPN range, CIDR
