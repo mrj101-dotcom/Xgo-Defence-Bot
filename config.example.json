@@ -274,5 +274,21 @@
     ],
     "freshMinutes": 10,
     "allowEmailMethod": false
+  },
+  "mobileCompromiseGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "maxDistinctDevicesPerHour": 20,
+    "maxIndicatorsPerResponse": 20,
+    "requirePhoneBiometricPasskey": false,
+    "protectedPaths": [
+      "/account",
+      "/settings",
+      "/profile",
+      "/billing"
+    ],
+    "freshMinutes": 10
   }
 }

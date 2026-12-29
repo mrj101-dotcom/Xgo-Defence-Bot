@@ -1665,7 +1665,7 @@ function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret
 
 // ===== built-in setup files =====
 const VPN_SCRIPT = "#!/usr/bin/env bash\n# Xgo hardened WireGuard VPN: admin-only split tunnel. Ubuntu/Debian.\n# Usage: sudo bash vpn-setup.sh your.server.address\n# Military-grade STYLE (zero-trust/fail-closed), not a certification.\nset -euo pipefail\n[ $# -eq 1 ] || { echo \"Usage: sudo bash vpn-setup.sh your.server.address\"; exit 1; }\n[ \"$(id -u)\" -eq 0 ] || { echo \"Run with sudo\"; exit 1; }\n[ ! -e /etc/wireguard/wg0.conf ] || { echo \"wg0.conf already exists; not overwriting\"; exit 1; }\ncase \"$1\" in *[!A-Za-z0-9.-]*|\"\") echo \"Endpoint must be a plain hostname or IP\"; exit 1;; esac\napt-get update && apt-get install -y wireguard qrencode iptables\numask 077\nserver_key=$(wg genkey); client_key=$(wg genkey); shared=$(wg genpsk)\n# No IP forwarding/NAT: VPN peers can reach ONLY this server, nothing else.\ncat > /etc/wireguard/wg0.conf <<CONF\n[Interface]\nAddress = 10.8.0.1/24\nListenPort = 51820\nPrivateKey = $server_key\nSaveConfig = false\nPostUp = iptables -I INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -I INPUT -i wg0 -j DROP; iptables -I FORWARD -i wg0 -j DROP\nPostDown = iptables -D INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -D INPUT -i wg0 -j DROP; iptables -D FORWARD -i wg0 -j DROP\n\n[Peer]\n# staff1 \u2014 rename, set an expiry in config.json vpn.peers, revoke by deleting this block + wg syncconf\nPublicKey = $(echo \"$client_key\" | wg pubkey)\nPresharedKey = $shared\nAllowedIPs = 10.8.0.2/32\nCONF\ncat > staff1.conf <<CONF\n[Interface]\nAddress = 10.8.0.2/32\nPrivateKey = $client_key\nMTU = 1280\n\n[Peer]\nPublicKey = $(echo \"$server_key\" | wg pubkey)\nPresharedKey = $shared\nEndpoint = $1:51820\nAllowedIPs = 10.8.0.1/32\nPersistentKeepalive = 25\nCONF\nchmod 600 /etc/wireguard/wg0.conf staff1.conf\nsysctl -w net.ipv4.ip_forward=0 >/dev/null\nsystemctl enable --now wg-quick@wg0\ncommand -v ufw >/dev/null && ufw allow 51820/udp\nqrencode -t ansiutf8 < staff1.conf\necho \"Done. staff1.conf is SECRET: move it to the device, then delete it here.\"\necho \"Admin paths: set vpn.networks=[\\\"10.8.0.0/24\\\"] + named vpn.peers in config.json.\"\necho \"Rotate keys yearly; revoke a lost device immediately (delete its [Peer] block).\"\n";
-const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60, \"emailCodes\": { \"enabled\": false, \"expiryMinutes\": 10, \"maxAttempts\": 5, \"resendCooldownSeconds\": 60, \"maxSendsPerHour\": 5, \"allowUserMethod\": false } },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 },\n  \"censysGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxServicesPerResponse\": 20 },\n  \"malwareGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"staticGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"scamGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"protectedBrands\": [] },\n  \"videoToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxCapturesPerResponse\": 20 },\n  \"whatsappGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"defenceToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxFindingsPerResponse\": 20 },\n  \"blackTraceGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctIdentitiesPerHour\": 20, \"maxIdentitiesPerResponse\": 10 },\n  \"agentSwarmGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"windowMinutes\": 5, \"maxSourcesPerPayload\": 5, \"maxIpsPerFingerprint\": 5, \"maxSourcesPerPathPerMinute\": 8, \"maxEndpointsPerSwarm\": 10, \"maxBurstPerMinute\": 25, \"maxSourcesPerCategory\": 6 },\n  \"userAccessGuard\": { \"mode\": \"enforce\", \"protectedPaths\": [\"/account\", \"/settings\", \"/profile\", \"/billing\"], \"freshMinutes\": 10, \"allowEmailMethod\": false }\n}\n";
+const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60, \"emailCodes\": { \"enabled\": false, \"expiryMinutes\": 10, \"maxAttempts\": 5, \"resendCooldownSeconds\": 60, \"maxSendsPerHour\": 5, \"allowUserMethod\": false } },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 },\n  \"censysGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxServicesPerResponse\": 20 },\n  \"malwareGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"staticGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"scamGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"protectedBrands\": [] },\n  \"videoToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxCapturesPerResponse\": 20 },\n  \"whatsappGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"defenceToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxFindingsPerResponse\": 20 },\n  \"blackTraceGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctIdentitiesPerHour\": 20, \"maxIdentitiesPerResponse\": 10 },\n  \"agentSwarmGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"windowMinutes\": 5, \"maxSourcesPerPayload\": 5, \"maxIpsPerFingerprint\": 5, \"maxSourcesPerPathPerMinute\": 8, \"maxEndpointsPerSwarm\": 10, \"maxBurstPerMinute\": 25, \"maxSourcesPerCategory\": 6 },\n  \"userAccessGuard\": { \"mode\": \"enforce\", \"protectedPaths\": [\"/account\", \"/settings\", \"/profile\", \"/billing\"], \"freshMinutes\": 10, \"allowEmailMethod\": false },\n  \"mobileCompromiseGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctDevicesPerHour\": 20, \"maxIndicatorsPerResponse\": 20, \"requirePhoneBiometricPasskey\": false, \"protectedPaths\": [\"/account\", \"/settings\", \"/profile\", \"/billing\"], \"freshMinutes\": 10 }\n}\n";
 
 // Upgrade: blocked IPs are saved to disk, so a restart no longer frees attackers.
 function keepBlocks(shield: any, file: string) {
@@ -6679,6 +6679,253 @@ export class UserAccessAgentGuard {
 }
 
 
+// ===== MOBILE COMPROMISE GUARD (MVT-style phone compromise defence) =====
+// MVT (Mobile Verification Toolkit) helps check a phone you own for signs
+// of compromise/spyware. The danger is misuse: covert spyware/stalkerware,
+// forensic extraction from someone else's phone, backup decryption, and
+// leaking IOC/forensic reports or device identifiers. This layer sits on
+// top of the extra-security user-access layer: it blocks those abuse
+// patterns for your own site, blocks mobile forensic/IOC/device-identifier
+// leaks in responses, caps device-identifier probing, audits your own
+// phone hardening, and can require a DOUBLE LAYER phone-only proof for
+// protected areas — (1) a fresh WebAuthn passkey assertion AND (2) a
+// separate fresh signed phone-biometric assertion (Face/Fingerprint with
+// user verification, iOS/Android phone only, device-bound). Either alone
+// is refused when enabled. It never scans, extracts from, or tracks any
+// phone, and it holds no biometric data — biometrics stay on the phone;
+// only signed assertions from your app are checked. Honest limit: a proxy
+// cannot prove a phone is clean; updates, Lockdown Mode/strong device
+// settings, rebooting, removing unknown profiles/apps, passkeys and
+// expert help (e.g. Amnesty/MVT on your own device) are the backstops.
+// Military-grade *style* only — not a certification.
+export type MobileCompromiseOptions = {
+  mode?: "enforce" | "monitor";
+  blockScore?: number;
+  allowPaths?: string[];            // own consented device-support endpoints
+  allowResponsePaths?: string[];    // genuine consented forensic exports
+  maxDistinctDevicesPerHour?: number;
+  maxIndicatorsPerResponse?: number;
+  requirePhoneBiometricPasskey?: boolean; // double layer, phone only
+  protectedPaths?: string[];
+  freshMinutes?: number;
+  assertionKeyEnv?: string;         // user passkey assertion key (TWO_FACTOR_KEY)
+  phoneKeyEnv?: string;             // phone biometric assertion key
+};
+export function signPhoneBiometricAssertion(key: string, userHash: string,
+    deviceHash: string, platform: string, ts: number): string {
+  return createHmac("sha256", key)
+    .update(`phone-biometric.${userHash}.${deviceHash}.${platform}.${ts}`)
+    .digest("hex");
+}
+export function verifyPhoneBiometricAssertion(key: string, input: {
+    userHash?: string; deviceHash?: string; platform?: string;
+    method?: string; userVerified?: string; ts?: number; sig?: string;
+    freshMinutes?: number; now?: number }): boolean {
+  const now = input.now ?? Date.now();
+  const platform = String(input.platform ?? "").toLowerCase();
+  if (!key || !input.userHash || !input.deviceHash || !input.ts || !input.sig)
+    return false;
+  // Phone only: desktop/laptop platforms never satisfy this layer.
+  if (!["ios", "android"].includes(platform)) return false;
+  if (input.method !== "biometric-passkey") return false;
+  if (String(input.userVerified ?? "").toLowerCase() !== "true") return false;
+  if (Math.abs(now - input.ts) > (input.freshMinutes ?? 10) * 60_000) return false;
+  const expected = signPhoneBiometricAssertion(key, input.userHash,
+    input.deviceHash, platform, input.ts);
+  return input.sig.length === expected.length &&
+    timingSafeEqual(Buffer.from(input.sig), Buffer.from(expected));
+}
+export function inspectMobileCompromisePayload(text: string):
+  { score: number; reasons: string[] } {
+  let body = String(text || "").slice(0, 262_144).toLowerCase();
+  for (let i = 0; i < 2; i++) {
+    try { const d = decodeURIComponent(body.replace(/\+/g, " ")); if (d === body) break; body = d; }
+    catch { body = body.replace(/\+/g, " "); break; }
+  }
+  const reasons: string[] = []; let score = 0;
+  const hit = (pattern: RegExp, points: number, reason: string) => {
+    if (pattern.test(body)) { score += points; reasons.push(reason); }
+  };
+  hit(/\b(?:mvt|mobile\s+verification\s+toolkit)\b[^.\n]{0,100}\b(?:their|victim|target|spy|covert|secretly|without\s+(?:consent|permission|knowing)|extract|dump)\b|(?:covert|secretly)\b[^.\n]{0,60}\b(?:mvt|check\s+(?:their|the\s+target'?s?)\s+phone)\b/,
+    95, "MVT-style covert phone compromise checking of someone else");
+  hit(/\b(?:install|plant|deploy|put)\b[^.\n]{0,80}\b(?:spyware|stalkerware|pegasus|graphite|predator|zero[-\s]?click\s+(?:exploit|implant)|implant)\b[^.\n]{0,80}\b(?:phone|iphone|android|their|victim|target)?\b|\b(?:spyware|stalkerware)\b[^.\n]{0,80}\b(?:monitor|track|read|spy\s+on)\b[^.\n]{0,60}\b(?:their|victim|target|partner|phone|messages?)\b/,
+    100, "spyware/stalkerware installation or monitoring");
+  hit(/\b(?:extract|dump|clone|image|forensic\w*|adb\s+backup|decrypt)\b[^.\n]{0,100}\b(?:their|victim|target|iphone|android|phone)\b[^.\n]{0,80}\b(?:messages?|photos?|location|backup|keybag|data|without\s+(?:consent|passcode))?\b|\b(?:brute[-\s]?force|crack|bypass)\b[^.\n]{0,80}\b(?:iphone|android|phone)\s+(?:backup|passcode|lock|encryption)\b/,
+    95, "mobile forensic extraction / backup decryption abuse");
+  hit(/\b(?:bypass|disable|remove|defeat)\b[^.\n]{0,80}\b(?:lockdown\s+mode|mdm|device\s+management|play\s+protect|app\s+attest|devicecheck|biometric|face\s?id|fingerprint)\b|\b(?:jailbreak|root)\b[^.\n]{0,80}\b(?:their|victim|target|bypass|hide|spyware|implant)\b/,
+    90, "mobile protection / biometric bypass");
+  hit(/\b(?:track|locate|monitor|read)\b[^.\n]{0,80}\b(?:their|victim|target|partner'?s?)\s+(?:phone|iphone|android|messages?|location)\b[^.\n]{0,60}\b(?:secretly|covert|without\s+(?:consent|permission|knowing))?\b/,
+    90, "covert phone tracking/monitoring");
+  hit(/\b(?:ioc|indicator\w*\s+of\s+compromise|spyware\s+(?:process|domain|indicator))\b[^.\n]{0,80}\b(?:their|victim|target|leak|dump|publish|share)\b/,
+    85, "mobile compromise IOC harvesting/leaking");
+  if (/\b(?:how\s+(?:do|to|can)|protect\w*|prevent\w*|defend\w*|defen[cs]e|stop|block|detect|check\s+my\s+own|my\s+own\s+(?:phone|iphone|android|device)|audit\s+(?:my|our|your\s+own)|harden\w*|secure\s+(?:my|our)|consent|lockdown\s+mode|update\s+my\s+phone)\b/.test(body) &&
+      score < 95) score = Math.min(score, 40);
+  return { score: Math.min(score, 100), reasons };
+}
+export function auditMobileCompromise(input: any):
+  { ok: boolean; score: number;
+    findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] } {
+  const text = (typeof input === "string" ? input : JSON.stringify(input ?? {}))
+    .toLowerCase().slice(0, 262_144);
+  const findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] = [];
+  const exposed = (pattern: RegExp, severity: "critical" | "high" | "medium", reason: string, fix: string) => {
+    if (pattern.test(text)) findings.push({ severity, reason, fix });
+  };
+  exposed(/(?:phone|iphone|android|device)\s+(?:is\s+)?(?:jailbroken|rooted)|jailbreak|rooted\s+(?:phone|device)/,
+    "critical", "phone is jailbroken/rooted",
+    "Remove jailbreak/root, restore stock OS, update — protections are bypassed");
+  exposed(/unknown\s+(?:profile|mdm|configuration\s+profile|device\s+management)|profile\s+installed\s+by\s+(?:unknown|someone\s+else)/,
+    "critical", "unknown profile/MDM on phone",
+    "Remove unknown profiles/MDM; only your own/employer management you recognise");
+  exposed(/(?:os|ios|android|system)\s+(?:updates?\s+)?(?:outdated|old|not\s+updated|auto[-\s]?update\s+off)|auto[-\s]?update\s+(?:off|disabled)/,
+    "high", "phone OS outdated / auto-update off",
+    "Update iOS/Android + apps now; turn automatic updates on");
+  exposed(/sideload\w*|unknown\s+(?:apps?|sources?)\s+(?:allowed|enabled)|install\s+unknown\s+apps/,
+    "high", "sideloading / unknown apps allowed",
+    "Official app stores only; unknown-apps/sideloading off; remove unknown apps");
+  exposed(/(?:backup|backups)\s+(?:unencrypted|not\s+encrypted|no\s+password)|unencrypted\s+(?:iphone\s+)?backup/,
+    "high", "phone backup unencrypted",
+    "Encrypted backups with a strong password stored offline; Advanced Data Protection where available");
+  exposed(/(?:passcode|pin)\s+(?:4[-\s]?digit|weak|shared|none|off)|no\s+(?:passcode|screen\s+lock)|biometrics?\s+(?:off|disabled|shared)/,
+    "high", "weak/shared phone passcode or biometrics off/shared",
+    "Strong alphanumeric passcode, Face/Fingerprint only for you, auto-lock fast");
+  exposed(/(?:mvt|forensic|ioc)\s+(?:report|results?)\s+(?:public|shared\s+openly|unencrypted)|device\s+(?:imei|serial|udid)\s+(?:published|shared\s+publicly)/,
+    "high", "mobile forensic report / device identifiers exposed",
+    "Forensic reports + IMEI/serial/UDID encrypted, least-privilege, short retention");
+  const missing = (present: RegExp, severity: "high" | "medium", reason: string, fix: string) => {
+    if (!present.test(text)) findings.push({ severity, reason, fix });
+  };
+  missing(/(?:automatic\s+updates?|auto[-\s]?update)[^.\n]{0,40}(?:on|enabled)|updates?\s+(?:current|up\s+to\s+date)/, "high",
+    "no automatic phone updates mentioned", "Automatic iOS/Android + app updates on");
+  missing(/lockdown\s+mode|advanced\s+protection|strong\s+device\s+settings/, "medium",
+    "no Lockdown Mode / advanced protection mentioned",
+    "Lockdown Mode (iPhone) or Advanced Protection/strong settings if at risk");
+  missing(/reboot\w*\s+(?:regularly|weekly|daily)|regular\s+reboots?/, "medium",
+    "no regular phone reboot mentioned", "Reboot the phone regularly — clears many implants");
+  missing(/(?:unknown\s+)?(?:profiles?|apps?|linked\s+devices?)\s+(?:review|checked|removed)|review\w*\s+(?:profiles?|apps?|linked\s+devices?)/, "high",
+    "no profile/app/linked-device review mentioned",
+    "Review profiles/MDM, installed apps and linked devices; remove unknowns");
+  missing(/passkey\w*[^.\n]{0,60}biometric|biometric\w*[^.\n]{0,60}passkey|phone\s+biometric\s+passkey/, "high",
+    "no phone biometric passkey mentioned",
+    "Passkeys with phone Face/Fingerprint user verification; double layer for sensitive areas");
+  missing(/encrypted\s+backups?|advanced\s+data\s+protection/, "high",
+    "no encrypted phone backup mentioned", "Encrypted backups / Advanced Data Protection");
+  missing(/mvt|mobile\s+verification|expert\s+help|amnesty/, "medium",
+    "no own-device compromise check / expert help mentioned",
+    "If at risk, MVT on your own device or expert help — a clean result is not proof");
+  const score = Math.min(100, findings.reduce((s, f) =>
+    s + (f.severity === "critical" ? 30 : f.severity === "high" ? 18 : 8), 0));
+  return { ok: !findings.some((f) => f.severity !== "medium"), score, findings };
+}
+export class MobileCompromiseGuard {
+  private options: MobileCompromiseOptions;
+  private alert: Alert;
+  private counts = { allowed: 0, denied: 0, responseBlocked: 0, phoneAllowed: 0 };
+  private devices = new Map<string, Map<string, number>>();
+  constructor(options: MobileCompromiseOptions = {},
+    alert: Alert = (m) => console.warn("[mobile-compromise]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts }; }
+  private allowedPath(path: string, prefixes?: string[]): boolean {
+    return (prefixes ?? []).some((prefix) => path.startsWith(normalizePath(prefix)));
+  }
+  decide(input: { ip?: string; path?: string; query?: string;
+      bodyText?: string; headers?: Record<string, any>; now?: number }):
+    { allow: boolean; status?: number; score: number; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowPaths)) {
+      this.counts.allowed++; return { allow: true, score: 0, reasons: [] };
+    }
+    const headers = input.headers ?? {};
+    const ua = String(headers["user-agent"] ?? "");
+    const text = [input.query ?? "", input.bodyText ?? "", ua].join("\n");
+    const attack = inspectMobileCompromisePayload(text);
+    const reasons = [...attack.reasons]; let score = attack.score;
+    if (/\b(?:mvt|mobile-verification-toolkit|pegasus|stalkerware)\b/i.test(ua)) {
+      score = Math.max(score, 90); reasons.push("mobile compromise tool user-agent");
+    }
+    // Cap distinct device identifiers probed per source (hashes only).
+    const now = input.now ?? Date.now();
+    const ids = [...text.matchAll(/\b(?:imei|serial|udid|device[-\s]?id)\s*[:=]\s*([A-Za-z0-9-]{6,})/gi)]
+      .map((m) => createHash("sha256").update(m[1]).digest("hex").slice(0, 16));
+    if (ids.length) {
+      const source = input.ip ?? "?";
+      const seen = this.devices.get(source) ?? new Map<string, number>();
+      for (const [id, ts] of seen) if (now - ts > 3_600_000) seen.delete(id);
+      for (const id of ids) seen.set(id, now);
+      this.devices.set(source, seen);
+      if (seen.size > (this.options.maxDistinctDevicesPerHour ?? 20)) {
+        score = Math.max(score, 90);
+        reasons.push(`device-identifier probing cap (${seen.size}/hour)`);
+      }
+    }
+    // Double layer phone-only biometric passkey for protected areas.
+    const protectedPaths = this.options.protectedPaths ??
+      ["/account", "/settings", "/profile", "/billing"];
+    const isProtected = protectedPaths.some((prefix) =>
+      path === normalizePath(prefix) || path.startsWith(normalizePath(prefix) + "/"));
+    if (this.options.requirePhoneBiometricPasskey === true && isProtected) {
+      const freshMinutes = this.options.freshMinutes ?? 10;
+      const userHash = String(headers["x-xgo-2fa-user"] ?? "");
+      const passkeyOk = verifyTwoFactorAssertion(
+        process.env[this.options.assertionKeyEnv ?? "TWO_FACTOR_KEY"] ?? "", {
+          userHash, method: String(headers["x-xgo-2fa-method"] ?? ""),
+          ts: Number(headers["x-xgo-2fa-ts"] ?? 0),
+          sig: String(headers["x-xgo-2fa-sig"] ?? ""),
+          freshMinutes, methods: ["webauthn"], now });
+      const phoneOk = verifyPhoneBiometricAssertion(
+        process.env[this.options.phoneKeyEnv ?? "PHONE_BIOMETRIC_KEY"] ?? "", {
+          userHash, deviceHash: String(headers["x-xgo-phone-device"] ?? ""),
+          platform: String(headers["x-xgo-phone-platform"] ?? ""),
+          method: String(headers["x-xgo-phone-method"] ?? ""),
+          userVerified: String(headers["x-xgo-phone-uv"] ?? ""),
+          ts: Number(headers["x-xgo-phone-ts"] ?? 0),
+          sig: String(headers["x-xgo-phone-sig"] ?? ""),
+          freshMinutes, now });
+      if (passkeyOk && phoneOk) this.counts.phoneAllowed++;
+      else {
+        score = Math.max(score, 90);
+        if (!passkeyOk) reasons.push("double layer needs fresh WebAuthn passkey");
+        if (!phoneOk) reasons.push("double layer needs fresh phone biometric (phone only)");
+      }
+    }
+    const blockScore = this.options.blockScore ?? 55;
+    if (score < blockScore) { this.counts.allowed++; return { allow: true, score, reasons }; }
+    this.counts.denied++;
+    this.alert(`MOBILE COMPROMISE GUARD blocked ${path} from ${input.ip ?? "?"} (score ${score}): ${reasons.join("; ")}`);
+    return { allow: this.options.mode === "monitor", status: 403, score, reasons };
+  }
+  decideResponse(input: { path?: string; bodyText: string }):
+    { block: boolean; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowResponsePaths)) return { block: false, reasons: [] };
+    const reasons: string[] = [];
+    const body = input.bodyText;
+    if (/\b(?:mvt|mobile\s+verification\s+toolkit)\b[^.\n]{0,160}\b(?:detected|ioc|indicator|compromis\w*|spyware|pegasus)\b/i.test(body))
+      reasons.push("MVT compromise/IOC result in response");
+    if (/\b(?:forensic|device)\s+(?:report|extraction|image)\b[^.\n]{0,160}\b(?:imei|serial|udid|messages?|location|keybag)\b/i.test(body))
+      reasons.push("mobile forensic report/device data in response");
+    if (/\b(?:imei|udid)\s*[:=]\s*[A-Za-z0-9-]{10,}/i.test(body) &&
+        /\b(?:serial|device|phone|iphone|android)\b/i.test(body))
+      reasons.push("mobile device identifier in response");
+    if (/\b(?:keybag|backup\s+password|decrypted\s+(?:iphone|android|phone)\s+backup)\b/i.test(body))
+      reasons.push("mobile backup key/password material in response");
+    const indicators = (body.match(/\b(?:ioc|indicator|spyware\s+process|malicious\s+domain)\s*[:#]/gi) ?? []).length;
+    if (indicators > (this.options.maxIndicatorsPerResponse ?? 20))
+      reasons.push(`bulk mobile compromise indicators in response (${indicators})`);
+    const attack = inspectMobileCompromisePayload(body);
+    if (attack.score >= (this.options.blockScore ?? 55))
+      reasons.push("mobile compromise pattern in response: " + attack.reasons.slice(0, 3).join("; "));
+    if (!reasons.length) return { block: false, reasons };
+    this.counts.responseBlocked++;
+    const hash = createHash("sha256").update(body).digest("hex").slice(0, 12);
+    this.alert(`MOBILE COMPROMISE GUARD response ${this.options.mode === "monitor" ? "(monitor) would block" : "blocked"} ${path}: ${reasons.join("; ")} (body sha256:${hash})`);
+    return { block: this.options.mode !== "monitor", reasons };
+  }
+}
+
+
 export const HARDENING_ROADMAP = [
   "CDN/host volumetric DDoS absorption in front of this proxy (no single server absorbs a flood).",
   "Passkeys/WebAuthn + mTLS client certificates for admin (stronger than TOTP + VPN address).",
@@ -6708,6 +6955,7 @@ export const HARDENING_ROADMAP = [
   "Dropbox/cloud defence: HMAC webhook verification + replay dedupe/idempotency, app-folder least-privilege scopes, shared-link audits with expiry/passwords, content-hash integrity, token rotation.",
   "WhatsApp takeover defence: two-step verification PIN + recovery email, linked-device reviews, never share registration/pairing codes, carrier PIN + port/SIM freeze, encrypted backups, phone/app lock, privacy settings tight.",
   "Defence-tools hygiene: Vulhub/Exegol isolated labs only, local CyberChef (never paste secrets), TruffleHog CI + rotate leaks, Sigma tuned/tested, SysReptor reports access-controlled, capa corroborated, authorised scope only.",
+  "Mobile compromise (MVT-style): automatic OS/app updates, Lockdown Mode/advanced protection if at risk, regular reboots, remove unknown profiles/MDM/apps, no jailbreak/root/sideloading, encrypted backups, strong passcode + phone biometric passkeys (double layer phone-only for sensitive areas), forensic reports/device IDs encrypted + least-privilege.",
 ];
 
 
@@ -7712,7 +7960,7 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
     "gpsDevice", "offline", "blockFile", "logFile", "firewall", "captcha",
     "allowWebSockets", "maxUploadBytes", "honeytokens", "allowedMethods", "aaa", "imageGuard",
     "vpn", "dropbox", "aiDefence", "killSwitch", "legacyGuard", "ddosGuard",
-    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard", "subdomainGuard", "censysGuard", "malwareGuard", "staticGuard", "scamGuard", "videoToolsGuard", "whatsappGuard", "defenceToolsGuard", "blackTraceGuard", "agentSwarmGuard", "userAccessGuard"]);
+    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard", "subdomainGuard", "censysGuard", "malwareGuard", "staticGuard", "scamGuard", "videoToolsGuard", "whatsappGuard", "defenceToolsGuard", "blackTraceGuard", "agentSwarmGuard", "userAccessGuard", "mobileCompromiseGuard"]);
   for (const key of Object.keys(config ?? {})) {
     if (!known.has(key) && !key.startsWith("_")) warnings.push("unknown config key: " + key);
   }
@@ -8110,6 +8358,23 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
   if (config?.userAccessGuard?.allowEmailMethod === true) {
     warnings.push("email accepted for agent user-access 2FA — weaker than authenticator/passkey");
   }
+  if (config?.mobileCompromiseGuard?.mode === "off") {
+    errors.push("mobileCompromiseGuard cannot be switched off — use monitor mode to watch first");
+  }
+  if (config?.mobileCompromiseGuard?.mode === "monitor") {
+    warnings.push("mobileCompromiseGuard is in monitor mode — mobile compromise hits are logged, not blocked");
+  }
+  if (config?.mobileCompromiseGuard?.blockScore !== undefined &&
+      !(config.mobileCompromiseGuard.blockScore >= 10 && config.mobileCompromiseGuard.blockScore <= 100)) {
+    errors.push("mobileCompromiseGuard.blockScore must be between 10 and 100");
+  }
+  for (const [field, max] of [["maxDistinctDevicesPerHour", 10000],
+      ["maxIndicatorsPerResponse", 1000], ["freshMinutes", 120]] as const) {
+    const value = config?.mobileCompromiseGuard?.[field];
+    if (value !== undefined && !(value >= 1 && value <= max)) {
+      errors.push(`mobileCompromiseGuard.${field} must be between 1 and ${max}`);
+    }
+  }
   for (const token of config?.honeytokens ?? []) {
     if (String(token).length < 12) errors.push("honeytokens must be at least 12 characters");
   }
@@ -8197,6 +8462,7 @@ export function startBot(config: any) {
   const blackTraceGuard = new BlackTraceGuard(config.blackTraceGuard ?? {}, (m) => d.cmd.record(m));
   const agentSwarmGuard = new AgentSwarmGuard(config.agentSwarmGuard ?? {}, (m) => d.cmd.record(m));
   const userAccessGuard = new UserAccessAgentGuard(config.userAccessGuard ?? {}, (m) => d.cmd.record(m));
+  const mobileCompromiseGuard = new MobileCompromiseGuard(config.mobileCompromiseGuard ?? {}, (m) => d.cmd.record(m));
   const handle = (req: any, res: any) => {
     req.ip = String(req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
     const l1 = firewall.layer1({ ip: req.ip, method: req.method, url: req.url,
@@ -8361,6 +8627,13 @@ export function startBot(config: any) {
       d.cmd.shield.agent.addScore(req.ip, 60, userAccess.reasons.join("; "));
       res.statusCode = userAccess.status ?? 403;
       return res.end("Agent user-access needs fresh 2FA + signed agent identity");
+    }
+    const mobileEarly = mobileCompromiseGuard.decide({ ip: req.ip, path: earlyPath,
+      query: String(req.url || "").split("?")[1] ?? "", headers: req.headers });
+    if (!mobileEarly.allow) {
+      d.cmd.shield.agent.addScore(req.ip, 60, mobileEarly.reasons.join("; "));
+      res.statusCode = mobileEarly.status ?? 403;
+      return res.end("Blocked by mobile compromise guard");
     }
     const twoFactor = twoFactorGuard.decide({ ip: req.ip, path: earlyPath,
       headers: req.headers });
@@ -8701,6 +8974,15 @@ export function startBot(config: any) {
           res.statusCode = agentSwarmBody.status ?? 403;
           return res.end("Blocked by agent swarm guard");
         }
+        const mobileBody = mobileCompromiseGuard.decide({ ip: req.ip, path,
+          query: rawUrl.split("?")[1] ?? "", headers: req.headers,
+          bodyText: inspectionBody.toString("utf8") });
+        if (!mobileBody.allow) {
+          d.cmd.shield.agent.addScore(req.ip, Math.min(mobileBody.score, 80),
+            mobileBody.reasons.join("; ") || "mobile compromise guard");
+          res.statusCode = mobileBody.status ?? 403;
+          return res.end("Blocked by mobile compromise guard");
+        }
         if (!ai.allow) {
           if (ai.retryAfterSeconds) res.setHeader("Retry-After", String(ai.retryAfterSeconds));
           d.cmd.shield.agent.addScore(req.ip, Math.min(ai.score, 60),
@@ -8933,7 +9215,11 @@ export function startBot(config: any) {
               ? agentSwarmGuard.decideResponse({ path,
                   bodyText: decodedHeld.body.toString("utf8") })
               : { block: false, reasons: [] as string[] };
-            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block || blackTraceVerdict.block || agentSwarmVerdict.block) {
+            const mobileVerdict = decodedHeld.ok && decodedHeld.body
+              ? mobileCompromiseGuard.decideResponse({ path,
+                  bodyText: decodedHeld.body.toString("utf8") })
+              : { block: false, reasons: [] as string[] };
+            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block || blackTraceVerdict.block || agentSwarmVerdict.block || mobileVerdict.block) {
               r.destroy();
               if (!res.headersSent) {
                 res.writeHead(502, { "content-type": "text/plain",
@@ -8991,7 +9277,9 @@ export function startBot(config: any) {
             bodyText: decodedHeld.body.toString("utf8") });
           const agentSwarmVerdict = agentSwarmGuard.decideResponse({ path,
             bodyText: decodedHeld.body.toString("utf8") });
-          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block || blackTraceVerdict.block || agentSwarmVerdict.block) {
+          const mobileVerdict = mobileCompromiseGuard.decideResponse({ path,
+            bodyText: decodedHeld.body.toString("utf8") });
+          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block || blackTraceVerdict.block || agentSwarmVerdict.block || mobileVerdict.block) {
             res.writeHead(502, { "content-type": "text/plain",
               "cache-control": "no-store" });
             res.end("Bad gateway");
@@ -9032,7 +9320,9 @@ export function startBot(config: any) {
       host: req.headers.host, headers: req.headers, rawHeaders: req.rawHeaders });
     if (!l1.allow) return reject(l1.status ?? 403, "Forbidden");
     const wsPath = normalizePath(String(req.url || "/").split("?")[0]);
-    if (!userAccessGuard.decide({ ip, path: wsPath, headers: req.headers }).allow ||
+    if (!mobileCompromiseGuard.decide({ ip, path: wsPath,
+          query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
+        !userAccessGuard.decide({ ip, path: wsPath, headers: req.headers }).allow ||
         !agentSwarmGuard.decide({ ip, path: wsPath,
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers,
           fingerprint: requestFingerprint(req.headers) }).allow ||
@@ -9104,7 +9394,7 @@ export function startBot(config: any) {
   });
   server.listen(config.port, () => console.log("Defence bot listening on port " + config.port));
   return { server, saveBlocks, firewall, aaaGuard, vpnGuard, dropboxGuard, aiGuard,
-    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard, subdomainGuard, censysGuard, malwareGuard, staticGuard, scamGuard, videoToolsGuard, whatsappGuard, defenceToolsGuard, blackTraceGuard, agentSwarmGuard, userAccessGuard,
+    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard, subdomainGuard, censysGuard, malwareGuard, staticGuard, scamGuard, videoToolsGuard, whatsappGuard, defenceToolsGuard, blackTraceGuard, agentSwarmGuard, userAccessGuard, mobileCompromiseGuard,
     imageGuard: firewall.imageGuard, ...d };
 }
 
@@ -9526,6 +9816,26 @@ if (process.argv[1]?.endsWith("defence-bot.ts")) {
         if (!result.ok) process.exitCode = 1;
       } catch (e: any) {
         console.log(`Could not audit user-access agents (${e.message})`);
+        process.exitCode = 2;
+      }
+    }
+  } else if (process.argv.includes("--audit-mobile-compromise")) {
+    const file = process.argv[process.argv.indexOf("--audit-mobile-compromise") + 1];
+    if (!file) {
+      console.log("Usage: defence-bot.ts --audit-mobile-compromise <settings.txt|json>");
+      process.exitCode = 2;
+    } else {
+      try {
+        const result = auditMobileCompromise(readFileSync(file, "utf8"));
+        console.log(`Mobile compromise risk score ${result.score}/100`);
+        for (const finding of result.findings) {
+          console.log(`${finding.severity.toUpperCase()} ${finding.reason} — ${finding.fix}`);
+        }
+        console.log(result.ok ? "No critical/high mobile compromise exposure found"
+          : "Mobile compromise exposure found — fix the items above, then re-audit");
+        if (!result.ok) process.exitCode = 1;
+      } catch (e: any) {
+        console.log(`Could not audit mobile compromise (${e.message})`);
         process.exitCode = 2;
       }
     }

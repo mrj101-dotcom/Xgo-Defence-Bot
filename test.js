@@ -2575,4 +2575,71 @@ await ok("proxy user access agents: agent blocked from account, human passes", a
 });
 
 
+
+await ok("mobile compromise guard: spyware/forensic abuse blocked, own-phone defence passes", () => {
+  const g = new m.MobileCompromiseGuard({}, () => {});
+  assert.equal(g.decide({ ip: "1.1.1.1", path: "/x", bodyText: "install spyware on their phone and monitor their messages secretly" }).allow, false);
+  assert.equal(g.decide({ ip: "1.1.1.2", path: "/x", bodyText: "extract forensic dump from victim iphone backup without passcode" }).allow, false);
+  assert.equal(g.decide({ ip: "1.1.1.3", path: "/x", bodyText: "how do I protect my own phone, check my own phone with MVT, lockdown mode and update my phone" }).allow, true);
+  assert.equal(g.decide({ ip: "1.1.1.4", path: "/x", bodyText: "normal mobile checkout help" }).allow, true);
+});
+await ok("mobile compromise audit: weak vs hardened phone", () => {
+  const weak = m.auditMobileCompromise("phone is jailbroken, unknown profile installed, os outdated auto-update off, sideloading unknown apps allowed, unencrypted backup, 4-digit passcode shared");
+  assert.equal(weak.ok, false); assert.ok(weak.findings.length >= 5);
+  const strong = m.auditMobileCompromise("automatic updates on, lockdown mode, reboot regularly, review profiles apps linked devices, phone biometric passkey, encrypted backups advanced data protection, mvt expert help");
+  assert.equal(strong.ok, true); assert.equal(strong.findings.length, 0);
+});
+await ok("mobile compromise DLP + config-off + double-layer phone biometric passkey", () => {
+  const g = new m.MobileCompromiseGuard({}, () => {});
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "MVT detected IOC spyware indicator pegasus" }).block, true);
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "forensic report imei: 123456789012345 serial device" }).block, true);
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "normal page" }).block, false);
+  assert.ok(m.validateConfig({ target: "http://127.0.0.1:3000", mobileCompromiseGuard: { mode: "off" } }).errors.some((e) => e.includes("mobileCompromiseGuard")));
+  process.env.TWO_FACTOR_KEY = "test-two-factor-key-1234567890";
+  process.env.PHONE_BIOMETRIC_KEY = "test-phone-biometric-key-123456";
+  const now = Date.now(); const userHash = "u".repeat(16); const deviceHash = "d".repeat(16);
+  const headers = {
+    "x-xgo-2fa-user": userHash, "x-xgo-2fa-method": "webauthn",
+    "x-xgo-2fa-ts": String(now),
+    "x-xgo-2fa-sig": m.signTwoFactorAssertion(process.env.TWO_FACTOR_KEY, userHash, "webauthn", now),
+    "x-xgo-phone-device": deviceHash, "x-xgo-phone-platform": "ios",
+    "x-xgo-phone-method": "biometric-passkey", "x-xgo-phone-uv": "true",
+    "x-xgo-phone-ts": String(now),
+    "x-xgo-phone-sig": m.signPhoneBiometricAssertion(process.env.PHONE_BIOMETRIC_KEY, userHash, deviceHash, "ios", now),
+  };
+  const strict = new m.MobileCompromiseGuard({ requirePhoneBiometricPasskey: true }, () => {});
+  assert.equal(strict.decide({ ip: "2.2.2.2", path: "/account", headers, now }).allow, true);
+  assert.equal(strict.decide({ ip: "2.2.2.2", path: "/account", headers: { ...headers, "x-xgo-phone-platform": "windows",
+    "x-xgo-phone-sig": m.signPhoneBiometricAssertion(process.env.PHONE_BIOMETRIC_KEY, userHash, deviceHash, "windows", now) }, now }).allow, false);
+  const { "x-xgo-phone-sig": _drop, ...oneLayer } = headers;
+  assert.equal(strict.decide({ ip: "2.2.2.2", path: "/account", headers: oneLayer, now }).allow, false);
+  assert.equal(strict.decide({ ip: "2.2.2.2", path: "/", headers: {}, now }).allow, true);
+});
+await ok("proxy mobile compromise: spyware body 403, IOC leak 502, normal 200", async () => {
+  const target = createServer((req, res) => { let b = ""; req.on("data", (c) => b += c); req.on("end", () => {
+    res.writeHead(200, { "content-type": "text/plain" });
+    res.end(req.url === "/leak" ? "MVT detected IOC spyware indicator pegasus" : "site"); }); });
+  await new Promise((r) => target.listen(0, "127.0.0.1", r));
+  const bot = m.startBot({ port: 0, target: `http://127.0.0.1:${target.address().port}`,
+    allowedHosts: ["good.example"], mfaPaths: [],
+    logFile: join(tmp, "bot-mobile.log"), blockFile: join(tmp, "blocks-mobile.json"),
+    agentGuard: { mode: "monitor" } });
+  await new Promise((r) => bot.server.once("listening", r));
+  const port = bot.server.address().port;
+  const send = (path, method = "GET", body = "") => new Promise((resolve, reject) => {
+    const req = httpRequest({ hostname: "127.0.0.1", port, path, method,
+      headers: { host: "good.example", "user-agent": "Mozilla/5.0",
+        "content-type": "text/plain", "content-length": Buffer.byteLength(body) } },
+      (res) => { let data = ""; res.on("data", (c) => data += c);
+        res.on("end", () => resolve({ status: res.statusCode, data })); });
+    req.on("error", reject); req.end(body); });
+  try {
+    assert.equal((await send("/contact", "POST", "install spyware on their phone secretly")).status, 403);
+    assert.equal((await send("/leak")).status, 502);
+    assert.equal((await send("/")).status, 200);
+    assert.ok(bot.mobileCompromiseGuard.stats().denied >= 1);
+    assert.ok(bot.mobileCompromiseGuard.stats().responseBlocked >= 1);
+  } finally { bot.stop(); bot.server.close(); target.close(); }
+});
+
 console.log(`\n${passed} passed, 0 failed`);

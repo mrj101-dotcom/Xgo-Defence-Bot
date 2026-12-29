@@ -564,6 +564,39 @@ keys, webhooks or admin users):
   cannot be switched off; monitor mode logs first. Honest limit: a
   perfectly disguised agent may not look agent-like — session binding,
   passkeys, AAA and persistence MFA are the other layers.
+- **Mobile Compromise Guard (MVT-style phone compromise defence, on
+  top of extra security)** — MVT helps check a phone you own for signs
+  of compromise/spyware; this layer blocks misuse aimed at your site:
+  covert spyware/stalkerware, forensic extraction or backup decryption
+  from someone else's phone, Lockdown/MDM/biometric bypass, covert
+  phone tracking, and IOC harvesting. Response DLP blocks MVT IOC
+  results, forensic reports, device identifiers (IMEI/serial/UDID),
+  backup key material and bulk indicators, hash-only logging, on both
+  response paths; device-identifier probing is capped per source.
+  `auditMobileCompromise()` / `--audit-mobile-compromise <file>` audits
+  your own phone hardening (jailbreak/root, unknown profiles/MDM,
+  outdated OS/auto-update off, sideloading, unencrypted backups,
+  weak/shared passcode, exposed forensic reports, plus missing
+  automatic updates, Lockdown Mode/advanced protection, regular
+  reboots, profile/app/linked-device reviews, phone biometric
+  passkeys, encrypted backups and own-device MVT/expert help) with
+  fixes. **Double layer phone biometrics passkey:** set
+  `mobileCompromiseGuard.requirePhoneBiometricPasskey: true` and
+  protected areas (`/account`, `/settings`, `/profile`, `/billing` by
+  default) require BOTH a fresh WebAuthn passkey assertion
+  (`x-xgo-2fa-*`, method `webauthn`, key `TWO_FACTOR_KEY`) AND a
+  separate fresh signed phone-biometric assertion
+  (`signPhoneBiometricAssertion`, key `PHONE_BIOMETRIC_KEY`, headers
+  `x-xgo-phone-*`) recording Face/Fingerprint user verification on an
+  iOS/Android **phone only** — desktop platforms, either layer alone,
+  stale or unsigned assertions are refused. Biometrics never leave
+  the phone; the bot holds no biometric data, only checks signed
+  assertions your app issues after the phone verifies the user. It
+  cannot be switched off; monitor mode logs first; `allowPaths` for
+  own consented device-support endpoints. Honest limit: a proxy
+  cannot prove a phone is clean — updates, Lockdown Mode, reboots,
+  removing unknown profiles/apps, passkeys and expert help are the
+  backstops.
 - **2FA security (for the user)** — two parts. (1) Owner/admin: the TOTP
   authenticator gate now does **step-up** — sensitive/persistence changes
   (API keys, webhooks, roles, backups…) need a *fresh* 2FA pass within
@@ -678,10 +711,10 @@ node --experimental-strip-types defence-bot.ts --mfa-setup  # prints your MFA se
 2. Set secrets as environment variables — never in code or Git:
    `LOG_KEY` and `MFA_SECRET`, each 32+ characters. Optional: `KILL_SWITCH_KEY` (owner kill switch), `VPN_DEVICE_KEY` (device assertions), `DROPBOX_APP_SECRET` (Dropbox webhooks), `AAA_KEY` (role assertions).
 3. `npm start` — then test on staging before real traffic.
-4. `npm test` — 167 test groups, including live proxy + MFA/2FA + every
+4. `npm test` — 171 test groups, including live proxy + MFA/2FA + every
    guard (Agent, Credential, Image, VPN, Dropbox, AI/kill switch,
    Legacy/DDoS, Sentinel, Clone, Secret/Shell, AD Paths, Exploit, SQL,
-   OSINT Privacy, Subdomains, Censys, Malware, Static, Scam, Video Tools, WhatsApp, Defence Tools)
+   OSINT Privacy, Subdomains, Censys, Malware, Static, Scam, Video Tools, WhatsApp, Defence Tools, BlackTrace, Agent Swarm, User Access, Mobile Compromise)
    + cross-site/cookie tests.
 
 Optional config: `vpn` (`networks`, named `peers` with expiry/scope, `requireForPersistence`, `requireDeviceAssertion`), `dropbox` (`webhookPaths`, `blockSensitivePublicLinks`), `aiDefence` (`maxRequestsPerMinute`, `maxPromptChars`, `aiPaths`), `killSwitch` (`path`, `autoEngageOnSwarm`, `autoReleaseMinutes`), `legacyGuard` (`allowPathPrefixes`), `ddosGuard` (flood limits), `sentinel` (`inspectAllWrites`, `maxDecodedBytes`, `maxCompressionRatio`, `maxResponseInspectBytes`, `allowResponsePaths`, `blockStackTraces`), `cloneGuard` (`blockScore`, `allowPaths`), `secretShellGuard` (`blockScore`, `allowPaths`, `allowResponsePaths`), `adminNetwork` (admin only from your VPN range, CIDR
