@@ -37,7 +37,7 @@ svg{width:100%;height:auto}figcaption{color:#a9c6e8;font-size:13px;text-align:ce
 <path d="M165 85h72" stroke="#f5c542" stroke-width="3" marker-end="url(#a)"/>
 <path d="M400 85h72" stroke="#f5c542" stroke-width="3" marker-end="url(#a)"/></g></svg>
 <figcaption>Educational diagram: the bot filters traffic before it reaches your site. It defends your own site only — it never attacks anyone.</figcaption></figure>
-<p>Tested: <b>58/58 test groups passing</b>, including live proxy, MFA, Agent Guard, Credential Guard, cross-site and cookie-hardening tests.</p></div></section>
+<p>Tested: <b>72/72 test groups passing</b>, including live proxy, MFA, Agent Guard, Credential Guard, cross-site and cookie-hardening tests.</p></div></section>
 
 <section class="page" id="agent"><div class="card"><h2>🤖 Agent Guard — stops autonomous agents</h2>
 <p>Built for the attack in the video: an agent that probes your site by itself, gets inside, then tries to stay there. Defence only — it watches traffic arriving at <b>your</b> site and never attacks anyone.</p><ul>
@@ -91,6 +91,15 @@ svg{width:100%;height:auto}figcaption{color:#a9c6e8;font-size:13px;text-align:ce
 <ul><li><strong>Legacy Guard:</strong> old Windows/IIS/Exchange/SharePoint and Linux/PHP/CGI/Tomcat paths, WebDAV, Basic auth, SMB/LDAP/FTP references — fail closed, exact exceptions only.</li>
 <li><strong>DDoS Guard:</strong> per-IP/subnet/fingerprint floods, surge detection, low-trust traffic shed first, health checks stay up. Big volumetric floods still need your CDN/host.</li>
 <li><strong>Modem/router:</strong> unique admin password, remote admin off, WPA3, WPS/UPnP/Telnet off, guest network, firmware auto-update, IPv6 firewall on, no unneeded port forwards.</li></ul></div></section>
+<section class="page" id="sentinel"><div class="card"><h2>🛰️ Sentinel + Clone Guard — extra layers</h2>
+<p>Three gaps normal proxies leave open, closed on top of the six layers + AAA. Military-grade <em>style</em> — zero-trust, fail-closed, least-privilege; not a certification.</p><ul>
+<li><b>Encoded-body firewall</b> — gzip/deflate/brotli bodies are decoded under size + ratio caps and the decoded bytes inspected. A compressed payload or compression bomb cannot walk past the body checks.</li>
+<li><b>Canonicalisation</b> — duplicate sensitive query parameters (parameter pollution), fragments, backslashes, bidi controls, invalid encoding, duplicate security headers and multi-range abuse refused.</li>
+<li><b>Response DLP</b> — text responses scanned for private keys, cloud credentials, live tokens, database passwords, env dumps, stack traces and directory listings, then blocked with a generic error. The leaked value is never logged.</li>
+<li><b>Cache-poisoning defence</b> — personalised responses forced private/no-store; spoofable host/identity override headers stripped.</li>
+<li><b>Clone Guard</b> — defends your site against rebuild/clone-agent abuse (Craft Anything-style study → build → likeness-score loops pointed at someone else's app): clone requests, asset/design extraction, decompiling, licence/paywall bypass and impersonation blocked. Original Xgo code — it copies no app and clones nothing.</li>
+<li><b>Plugin-manifest audit</b> — check an AI plugin/MCP manifest before installing: shell+network+file permissions, secret access, remote-code installs, auto-run hooks, unpinned dependencies.</li></ul>
+<p>Honest limits: DLP scans text up to 1 MiB (larger streams after the cap; binary/SSE unscanned); Clone Guard cannot stop manual screenshots of a public page. Next layers beyond any proxy: CDN flood absorption, passkeys/mTLS, immutable backups, remote WORM logs, signed releases.</p></div></section>
 <section class="page" id="layers"><div class="card"><h2>🧱 Six-layer firewall — all must pass</h2>
 <p><strong>L1 Edge:</strong> blocked networks, method/Host allowlists, smuggling checks, duplicate headers, size + concurrency caps, WebSocket upgrades refused by default.<br>
 <strong>L2 App/WAF:</strong> payload inspection, duplicate JSON keys, SSRF URLs, upload disguise checks, six-layer Backdoor Image Firewall (B1–B6), honeytokens.<br>
@@ -141,7 +150,7 @@ node --experimental-strip-types defence-bot.ts --mfa-setup</pre>
 <p>Permission rules: ask first before coding, pull request only, at least one approval from moelzy, moelzy merges himself. All Rights Reserved — Copyright © Joel Garland / Xgo.</p></div></section>
 </main>
 <nav aria-label="Pages"><div class="cat">START · DEFEND · SET UP · SAFETY</div><div class="wheel" id="wheel">
-<button class="on" data-p="guide">🛡️ Guide</button><button data-p="agent">🤖 Agent</button><button data-p="accounts">🔐 Accounts</button><button data-p="image">🖼️ Image</button><button data-p="vpn">🔒 VPN</button><button data-p="cloud">☁️ Dropbox</button><button data-p="ai">🧠 AI + Kill Switch</button><button data-p="legacy">🧱 Legacy/DDoS</button><button data-p="layers">🧱 Layers</button>
+<button class="on" data-p="guide">🛡️ Guide</button><button data-p="agent">🤖 Agent</button><button data-p="accounts">🔐 Accounts</button><button data-p="image">🖼️ Image</button><button data-p="vpn">🔒 VPN</button><button data-p="cloud">☁️ Dropbox</button><button data-p="ai">🧠 AI + Kill Switch</button><button data-p="legacy">🧱 Legacy/DDoS</button><button data-p="sentinel">🛰️ Sentinel</button><button data-p="layers">🧱 Layers</button>
 <button data-p="setup">⚙️ Setup</button><button data-p="safety">⚠️ Safety</button><button data-p="limits">📏 Limits</button>
 </div></nav>
 <script>

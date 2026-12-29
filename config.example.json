@@ -111,5 +111,18 @@
     "perIpPerMinute": 600,
     "perSubnetPerMinute": 3000,
     "globalPerMinute": 6000
+  },
+  "sentinel": {
+    "mode": "enforce",
+    "inspectAllWrites": true,
+    "maxDecodedBytes": 1048576,
+    "maxCompressionRatio": 100,
+    "maxResponseInspectBytes": 1048576,
+    "allowResponsePaths": []
+  },
+  "cloneGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": []
   }
 }

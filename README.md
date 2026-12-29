@@ -98,6 +98,39 @@ keys, webhooks or admin users):
   WPA2-AES, WPS/UPnP/Telnet/FTP/SNMP off, guest network for visitors/IoT,
   firmware auto-update, IPv6 firewall on, no unneeded port forwards/DMZ.
   Guidance only — it never logs into or scans a router.
+- **Sentinel Guard (extra layers on top)** — closes three gaps normal
+  proxies leave: **encoded bodies** (gzip/deflate/brotli request bodies are
+  decoded under size + ratio caps and the decoded bytes inspected, so a
+  compressed payload or compression bomb cannot walk past body checks;
+  original bytes forwarded unchanged), **canonicalisation** (duplicate
+  sensitive query parameters/parameter pollution, fragments, backslashes,
+  bidi controls, invalid/overlong percent-encoding, duplicate security
+  headers, multi-range abuse refused before the app can parse them
+  differently from the firewall), and **response DLP** (text responses are
+  scanned for private keys, cloud credentials, live API tokens, database
+  URLs with passwords, env dumps, stack traces and directory listings, then
+  blocked with a generic 502 — the leaked value is never logged, only the
+  reason + a body hash). Every small write body is inspected, not only
+  sensitive routes. Cache-poisoning defence: personalised
+  (cookie/Authorization) responses are forced `private, no-store` with
+  `Vary: Cookie, Authorization`, and spoofable host/identity override
+  headers (`X-Host`, `CF-Connecting-IP`, `True-Client-IP`, …) are stripped.
+  `sentinel.allowResponsePaths` exempts genuine secret-export endpoints;
+  `monitor` mode logs first.
+- **Clone Guard (anti-rebuild/clone-agent defence, original Xgo)** — for
+  "show it an app, an AI rebuilds it" tools (Craft Anything-style
+  study → build → likeness-score loops): legitimate on your **own** work,
+  abusive pointed at someone else's. Clone Guard scores AI/plugin-endpoint
+  payloads for clone/rebuild requests, likeness-score refinement loops,
+  asset/design-token extraction, decompiling, licence/paywall/watermark
+  bypass, impersonation and multi-width study/capture patterns, and blocks
+  at score 55+ (`cloneGuard.allowPaths` / monitor mode for your own agent
+  endpoints). `auditPluginManifest()` audits an AI plugin/MCP/skill
+  manifest **before** you install it: shell+network+file permissions,
+  secret/environment access, `curl | bash` installs, remote executables,
+  auto-run hooks, unpinned dependencies and approval-skipping. It copies no
+  app, clones nothing and never attacks the tool — it only defends your own
+  site and warns you about plugins you hand it.
 - **Agent Guard** — behavioural scoring of every request: rapid endpoint
   enumeration, sensitive-endpoint probing, error harvesting, sequential
   record-ID walking, query fuzzing, write-operation spread, machine-regular
@@ -157,10 +190,10 @@ node --experimental-strip-types defence-bot.ts --mfa-setup  # prints your MFA se
 2. Set secrets as environment variables — never in code or Git:
    `LOG_KEY` and `MFA_SECRET`, each 32+ characters. Optional: `KILL_SWITCH_KEY` (owner kill switch), `VPN_DEVICE_KEY` (device assertions), `DROPBOX_APP_SECRET` (Dropbox webhooks), `AAA_KEY` (role assertions).
 3. `npm start` — then test on staging before real traffic.
-4. `npm test` — 67 test groups, including live proxy + MFA + Agent Guard +
+4. `npm test` — 72 test groups, including live proxy + MFA + Agent Guard +
    Credential Guard + cross-site/cookie tests.
 
-Optional config: `vpn` (`networks`, named `peers` with expiry/scope, `requireForPersistence`, `requireDeviceAssertion`), `dropbox` (`webhookPaths`, `blockSensitivePublicLinks`), `aiDefence` (`maxRequestsPerMinute`, `maxPromptChars`, `aiPaths`), `killSwitch` (`path`, `autoEngageOnSwarm`, `autoReleaseMinutes`), `legacyGuard` (`allowPathPrefixes`), `ddosGuard` (flood limits), `adminNetwork` (admin only from your VPN range, CIDR
+Optional config: `vpn` (`networks`, named `peers` with expiry/scope, `requireForPersistence`, `requireDeviceAssertion`), `dropbox` (`webhookPaths`, `blockSensitivePublicLinks`), `aiDefence` (`maxRequestsPerMinute`, `maxPromptChars`, `aiPaths`), `killSwitch` (`path`, `autoEngageOnSwarm`, `autoReleaseMinutes`), `legacyGuard` (`allowPathPrefixes`), `ddosGuard` (flood limits), `sentinel` (`inspectAllWrites`, `maxDecodedBytes`, `maxCompressionRatio`, `maxResponseInspectBytes`, `allowResponsePaths`, `blockStackTraces`), `cloneGuard` (`blockScore`, `allowPaths`), `adminNetwork` (admin only from your VPN range, CIDR
 `"10.8.0.0/24"` or prefix `"10.8.0."`), `trustedNetworks`/`blockedNetworks`
 (CIDR ranges, IPv4/IPv6, blocked wins), `allowedHosts` (your real hostnames —
 set this), `trustedOrigins`, `crossSiteGuard` (default `true`),
@@ -234,6 +267,23 @@ signed log, then switch to `"enforce"` and allowlist your own IP first.
   past, and legitimate security-research prompts may be blocked (`monitor`
   mode watches first). The kill switch is owner-only by design; losing
   `KILL_SWITCH_KEY` means rotating it on the server, there is no back door.
+- Sentinel response DLP scans text responses up to
+  `maxResponseInspectBytes` (1 MiB default); larger text is scanned to the
+  cap then streamed, and binary/SSE streams pass through unscanned. A
+  genuine secret-returning endpoint (key export) needs
+  `sentinel.allowResponsePaths`. Inspecting every small write body can slow
+  chatty APIs — `sentinel.inspectAllWrites: false` returns to
+  sensitive-routes-only, knowingly.
+- Clone Guard is pattern/behaviour based: it cannot stop someone screenshotting
+  a public page by hand, and legitimate own-work rebuild prompts may need
+  `cloneGuard.allowPaths`/monitor mode. Plugin-manifest audit is a warning
+  system, not a sandbox — only install plugins you trust, least-privilege.
+- Next layers beyond any proxy (see `HARDENING_ROADMAP` in code): CDN
+  volumetric absorption, passkeys/mTLS for admin, immutable backups +
+  restore drills, remote WORM log shipping + signed alerts, dependency
+  pinning/SBOM/signed releases, certificate-transparency + DNS CAA/DNSSEC +
+  email DMARC, upload AV scan/re-encode, app-server egress allowlist, and
+  shared state (Redis) for multi-instance deployments.
 - Legacy Guard fails closed and may block a genuine old app path — allowlist
   the exact prefix knowingly, or run `monitor` first and read the signed log.
 - DDoS Guard sheds application-layer floods; a large volumetric attack must

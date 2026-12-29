@@ -6,6 +6,7 @@ import { appendFileSync, readFileSync, readdirSync } from "node:fs";
 import { createServer } from "node:https";
 import { createInterface } from "node:readline";
 import { createServer as createHttpServer, request as httpRequest } from "node:http";
+import { gunzipSync, inflateSync, inflateRawSync, brotliDecompressSync } from "node:zlib";
 
 // ===== defender =====
 // Defender bot: rate limits, probe blocking, login lockout, alerts.
@@ -1317,7 +1318,7 @@ function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret
 
 // ===== built-in setup files =====
 const VPN_SCRIPT = "#!/usr/bin/env bash\n# Xgo hardened WireGuard VPN: admin-only split tunnel. Ubuntu/Debian.\n# Usage: sudo bash vpn-setup.sh your.server.address\n# Military-grade STYLE (zero-trust/fail-closed), not a certification.\nset -euo pipefail\n[ $# -eq 1 ] || { echo \"Usage: sudo bash vpn-setup.sh your.server.address\"; exit 1; }\n[ \"$(id -u)\" -eq 0 ] || { echo \"Run with sudo\"; exit 1; }\n[ ! -e /etc/wireguard/wg0.conf ] || { echo \"wg0.conf already exists; not overwriting\"; exit 1; }\ncase \"$1\" in *[!A-Za-z0-9.-]*|\"\") echo \"Endpoint must be a plain hostname or IP\"; exit 1;; esac\napt-get update && apt-get install -y wireguard qrencode iptables\numask 077\nserver_key=$(wg genkey); client_key=$(wg genkey); shared=$(wg genpsk)\n# No IP forwarding/NAT: VPN peers can reach ONLY this server, nothing else.\ncat > /etc/wireguard/wg0.conf <<CONF\n[Interface]\nAddress = 10.8.0.1/24\nListenPort = 51820\nPrivateKey = $server_key\nSaveConfig = false\nPostUp = iptables -I INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -I INPUT -i wg0 -j DROP; iptables -I FORWARD -i wg0 -j DROP\nPostDown = iptables -D INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -D INPUT -i wg0 -j DROP; iptables -D FORWARD -i wg0 -j DROP\n\n[Peer]\n# staff1 \u2014 rename, set an expiry in config.json vpn.peers, revoke by deleting this block + wg syncconf\nPublicKey = $(echo \"$client_key\" | wg pubkey)\nPresharedKey = $shared\nAllowedIPs = 10.8.0.2/32\nCONF\ncat > staff1.conf <<CONF\n[Interface]\nAddress = 10.8.0.2/32\nPrivateKey = $client_key\nMTU = 1280\n\n[Peer]\nPublicKey = $(echo \"$server_key\" | wg pubkey)\nPresharedKey = $shared\nEndpoint = $1:51820\nAllowedIPs = 10.8.0.1/32\nPersistentKeepalive = 25\nCONF\nchmod 600 /etc/wireguard/wg0.conf staff1.conf\nsysctl -w net.ipv4.ip_forward=0 >/dev/null\nsystemctl enable --now wg-quick@wg0\ncommand -v ufw >/dev/null && ufw allow 51820/udp\nqrencode -t ansiutf8 < staff1.conf\necho \"Done. staff1.conf is SECRET: move it to the device, then delete it here.\"\necho \"Admin paths: set vpn.networks=[\\\"10.8.0.0/24\\\"] + named vpn.peers in config.json.\"\necho \"Rotate keys yearly; revoke a lost device immediately (delete its [Peer] block).\"\n";
-const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" }\n}\n";
+const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" }\n}\n";
 
 // Upgrade: blocked IPs are saved to disk, so a restart no longer frees attackers.
 function keepBlocks(shield: any, file: string) {
@@ -2263,6 +2264,7 @@ export class DoubleFirewall {
   // sanitised too (CORS wildcard+credentials, open redirects off sensitive
   // pages, banner/version leaks, cacheable secrets).
   layer4(input: { status?: number; path?: string; host?: string;
+    requestHeaders?: Record<string, string | string[] | undefined>;
     headers: Record<string, string | string[] | undefined> }):
     { headers: Record<string, string | string[] | undefined>; reasons: string[] } {
     const headers = { ...input.headers };
@@ -2292,9 +2294,335 @@ export class DoubleFirewall {
         reasons.push("sensitive response marked no-store");
       }
     }
+    // Cache-poisoning / personalised-response guard: a response produced for
+    // a cookie/Authorization request must never be stored by a shared cache,
+    // however cacheable the upstream app claims it is.
+    const reqHeaders = input.requestHeaders ?? {};
+    const personalised = Boolean(reqHeaders.cookie || reqHeaders.authorization);
+    const cacheControl = get("cache-control").toLowerCase();
+    if (personalised && /(?:public|s-maxage|max-age)/.test(cacheControl) &&
+        !/(?:private|no-store|no-cache)/.test(cacheControl)) {
+      headers["cache-control"] = "private, no-store";
+      reasons.push("personalised response removed from shared cache");
+    }
+    if (personalised && !/cookie/i.test(get("vary"))) {
+      headers.vary = [get("vary"), "Cookie", "Authorization"].filter(Boolean).join(", ");
+      reasons.push("added Vary: Cookie, Authorization");
+    }
+    for (const cacheHeader of ["age", "x-cache", "x-cache-hits", "cf-cache-status"]) {
+      if (headers[cacheHeader] !== undefined) delete headers[cacheHeader];
+    }
     return { headers, reasons };
   }
 }
+
+
+// ===== SENTINEL GUARD: extra layers on top of the six + AAA =====
+// Three gaps a normal WAF/proxy often leaves open, closed here:
+//  1. Encoded bodies — gzip/deflate/brotli request bodies were inspected as
+//     gibberish, so a compressed payload could walk past every body check
+//     (and a compression bomb could expand inside the app). Bodies are now
+//     decoded under a hard size + ratio cap and the DECODED bytes inspected;
+//     the original bytes are forwarded unchanged.
+//  2. Canonicalisation — parameter pollution (duplicate sensitive query
+//     keys), fragments/backslashes/bidi controls in URLs, invalid percent
+//     encoding, duplicate security headers, multi-range abuse and unknown
+//     Expect values are refused before the app can interpret them differently
+//     from the firewall (parser-differential attacks).
+//  3. Response DLP — text responses are scanned for high-confidence secret
+//     leakage (private keys, cloud credentials, database URLs with passwords,
+//     env dumps, stack traces, directory listings) and blocked with a generic
+//     502. The leaked value is never logged; only the reason + a body hash.
+// Plus Clone Guard (below): defensive detection of rebuild/clone-agent abuse
+// against your own site/app. Military-grade *style* only — zero-trust,
+// fail-closed, least-privilege; not a certification or government approval.
+export type SentinelOptions = {
+  mode?: "enforce" | "monitor";
+  inspectAllWrites?: boolean;        // buffer+inspect every small write body
+  maxDecodedBytes?: number;          // decoded request-body cap
+  maxCompressionRatio?: number;      // decoded:encoded ratio cap
+  maxResponseInspectBytes?: number;  // response DLP scan cap
+  allowResponsePaths?: string[];     // paths allowed to return secrets (exports)
+  blockStackTraces?: boolean;
+};
+export function decodeContentEncoding(body: Buffer, header: string | string[] | undefined,
+  maxBytes = 1_048_576, maxRatio = 100):
+  { ok: boolean; body?: Buffer; encodings: string[]; reasons: string[] } {
+  const encodings = String(Array.isArray(header) ? header.join(",") : header ?? "")
+    .toLowerCase().split(",").map((e) => e.trim()).filter(Boolean)
+    .filter((e) => e !== "identity" && e !== "none");
+  if (!encodings.length) return { ok: true, body, encodings, reasons: [] };
+  if (encodings.length > 2) {
+    return { ok: false, encodings, reasons: ["too many content-encodings"] };
+  }
+  let current = body;
+  // Encodings are listed in the order they were applied; undo in reverse.
+  for (const encoding of [...encodings].reverse()) {
+    try {
+      const opts = { maxOutputLength: maxBytes + 1 };
+      if (encoding === "gzip" || encoding === "x-gzip") current = gunzipSync(current, opts);
+      else if (encoding === "br") current = brotliDecompressSync(current, opts);
+      else if (encoding === "deflate") {
+        try { current = inflateSync(current, opts); }
+        catch { current = inflateRawSync(current, opts); }
+      } else {
+        return { ok: false, encodings,
+          reasons: ["unsupported content-encoding: " + encoding] };
+      }
+    } catch {
+      return { ok: false, encodings,
+        reasons: ["undecodable or oversize " + encoding + " body (compression-bomb guard)"] };
+    }
+    if (current.length > maxBytes) {
+      return { ok: false, encodings,
+        reasons: ["decoded body exceeds inspection cap (compression-bomb guard)"] };
+    }
+  }
+  if (body.length > 0 && current.length > 65_536 &&
+      current.length / Math.max(body.length, 1) > maxRatio) {
+    return { ok: false, encodings,
+      reasons: ["compression ratio too high (compression-bomb guard)"] };
+  }
+  return { ok: true, body: current, encodings, reasons: [] };
+}
+
+export function inspectResponseLeak(text: string, blockStackTraces = true):
+  { score: number; reasons: string[] } {
+  const body = String(text || "").slice(0, 1_048_576);
+  const reasons: string[] = [];
+  let score = 0;
+  const hit = (pattern: RegExp, points: number, reason: string) => {
+    if (pattern.test(body)) { score = Math.max(score, points); reasons.push(reason); }
+  };
+  hit(/-----BEGIN (?:RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----/, 100, "private key in response");
+  hit(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/, 100, "AWS access key id in response");
+  hit(/\b(?:ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}|sk_live_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{30,})\b/,
+    100, "live API token in response");
+  hit(/\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp):\/\/[^\s"']+:[^\s"'@]+@/i,
+    100, "database URL with password in response");
+  hit(/(?:^|\n)\s*(?:AWS_SECRET_ACCESS_KEY|DATABASE_URL|CLIENT_SECRET|API_SECRET|PRIVATE_KEY|JWT_SECRET|SESSION_SECRET)\s*=\s*\S+/,
+    100, "environment secret assignment in response");
+  hit(/<title>\s*Index of \//i, 80, "directory listing in response");
+  if (blockStackTraces) {
+    hit(/Traceback \(most recent call last\)|Fatal error:.*\bin\s+\/[^\s]+\.php|Stack trace:\s*\n#0\s/i,
+      80, "stack trace in response");
+    hit(/\bat\s+[\w$.<>]+\s+\((?:\/home\/|\/var\/www\/|\/srv\/|[A-Za-z]:\\)[^\s)]+:\d+:\d+\)/,
+      80, "server file path + stack frame in response");
+    hit(/SQLSTATE\[\w+\].*(?:SELECT|INSERT|UPDATE|DELETE)\s/i, 80,
+      "database error with query in response");
+  }
+  return { score, reasons };
+}
+
+const SENTINEL_SENSITIVE_QUERY = new Set(["id", "user", "userid", "user_id", "account",
+  "accountid", "role", "admin", "is_admin", "redirect", "next", "url", "callback",
+  "return", "returnurl", "token", "api_key", "apikey", "password", "email", "amount",
+  "price", "total", "quantity", "qty"]);
+export class SentinelGuard {
+  private options: SentinelOptions;
+  private alert: Alert;
+  private counts = { requestDenied: 0, responseBlocked: 0, decoded: 0, skippedLarge: 0 };
+  constructor(options: SentinelOptions = {},
+    alert: Alert = (m) => console.warn("[sentinel]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts }; }
+  private enforce() { return this.options.mode !== "monitor"; }
+
+  decideRequest(input: { ip?: string; method?: string; url?: string;
+    headers?: Record<string, string | string[] | undefined>;
+    rawHeaders?: string[] }):
+    { allow: boolean; status?: number; reasons: string[] } {
+    const reasons: string[] = [];
+    const url = String(input.url || "/");
+    const headers = input.headers ?? {};
+    if (url.includes("#")) reasons.push("fragment in request URL");
+    if (url.includes("\\")) reasons.push("backslash in request URL");
+    if (/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(url)) {
+      reasons.push("control/bidi character in URL");
+    }
+    if (/%u[0-9a-f]{4}/i.test(url)) reasons.push("legacy %u encoding in URL");
+    if (/%(?:c0|c1)%[89ab][0-9a-f]/i.test(url)) reasons.push("overlong UTF-8 encoding in URL");
+    if (/%(?![0-9a-f]{2})/i.test(url)) reasons.push("invalid percent encoding in URL");
+    // Parameter pollution: the firewall may read the first value while the
+    // app reads the last (or vice versa) — refuse duplicates of sensitive keys.
+    const query = url.split("?")[1] ?? "";
+    if (query) {
+      const seen = new Map<string, string>();
+      for (const pair of query.split("&")) {
+        const eq = pair.indexOf("=");
+        const key = (eq < 0 ? pair : pair.slice(0, eq)).toLowerCase();
+        const value = eq < 0 ? "" : pair.slice(eq + 1);
+        let decodedKey = key;
+        try { decodedKey = decodeURIComponent(key.replace(/\+/g, " ")).toLowerCase(); } catch { /* keep */ }
+        if (SENTINEL_SENSITIVE_QUERY.has(decodedKey) && seen.has(decodedKey) &&
+            seen.get(decodedKey) !== value) {
+          reasons.push("duplicate sensitive query parameter: " + decodedKey);
+          break;
+        }
+        seen.set(decodedKey, value);
+      }
+    }
+    const range = String(headers.range ?? "");
+    if (range && (range.split(",").length > 8 || !/^bytes=[\d,\-\s]+$/i.test(range))) {
+      reasons.push("abusive Range header");
+    }
+    const expect = String(headers.expect ?? "").toLowerCase();
+    if (expect && expect !== "100-continue") reasons.push("unsupported Expect header");
+    if (input.rawHeaders) {
+      const counts = new Map<string, number>();
+      for (let i = 0; i < input.rawHeaders.length; i += 2) {
+        const name = String(input.rawHeaders[i]).toLowerCase();
+        counts.set(name, (counts.get(name) ?? 0) + 1);
+      }
+      for (const name of ["content-type", "authorization", "origin",
+          "transfer-encoding", "content-encoding", "expect", "range"]) {
+        if ((counts.get(name) ?? 0) > 1) reasons.push("duplicate " + name + " header");
+      }
+    }
+    if (!reasons.length) return { allow: true, reasons };
+    this.counts.requestDenied++;
+    this.alert(`SENTINEL blocked canonicalisation abuse from ${input.ip ?? "?"}: ${reasons.join("; ")}`);
+    return { allow: !this.enforce(), status: 400, reasons };
+  }
+
+  // Returns block=true when the response must not reach the visitor.
+  decideResponse(input: { path?: string; status?: number; bodyText: string }):
+    { block: boolean; score: number; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    const allowed = (this.options.allowResponsePaths ?? [])
+      .some((prefix) => path.startsWith(normalizePath(prefix)));
+    if (allowed) return { block: false, score: 0, reasons: [] };
+    const leak = inspectResponseLeak(input.bodyText,
+      this.options.blockStackTraces !== false);
+    if (leak.score < 80) return { block: false, score: leak.score, reasons: leak.reasons };
+    this.counts.responseBlocked++;
+    const hash = createHash("sha256").update(input.bodyText).digest("hex").slice(0, 12);
+    this.alert(`SENTINEL response DLP ${this.enforce() ? "blocked" : "(monitor) would block"} ` +
+      `${path} status ${input.status ?? "?"}: ${leak.reasons.join("; ")} (body sha256:${hash})`);
+    return { block: this.enforce(), score: leak.score, reasons: leak.reasons };
+  }
+  noteDecoded() { this.counts.decoded++; }
+  noteSkippedLarge() { this.counts.skippedLarge++; }
+}
+
+// ===== CLONE GUARD: anti-rebuild/clone-agent defence (original Xgo) =====
+// Tools in the "show it an app, an AI rebuilds it" family (e.g. Craft
+// Anything-style study→build→likeness-score loops) are legitimate on your
+// OWN work, but the same loop pointed at someone else's site/app harvests
+// screenshots at several widths, design tokens, assets, fonts, links and
+// form outlines, then iterates until the copy matches. This guard defends
+// YOUR site/app against that pattern and audits AI-plugin manifests before
+// you install them. It copies no app, clones nothing, and never attacks the
+// tool — it only watches traffic arriving at your own proxy and scores
+// manifests you hand it. Legitimate own-work rebuilds: allowlist your IP /
+// use monitor mode / set cloneGuard.allowPaths for your own agent endpoints.
+export type CloneGuardOptions = {
+  mode?: "enforce" | "monitor";
+  allowPaths?: string[];
+  blockScore?: number;
+};
+export function inspectClonePayload(text: string): { score: number; reasons: string[] } {
+  const body = String(text || "").slice(0, 262_144);
+  const lower = body.toLowerCase();
+  const reasons: string[] = [];
+  let score = 0;
+  const hit = (pattern: RegExp, points: number, reason: string) => {
+    if (pattern.test(lower)) { score += points; reasons.push(reason); }
+  };
+  hit(/\b(?:clone|copy|recreate|rebuild|replicate|carbon[- ]copy|pixel[- ]perfect)\b[^.\n]{0,80}\b(?:website|site|app|game|ui|interface|page|design)\b/,
+    45, "clone/rebuild request");
+  hit(/\b(?:likeness|similarity|visual[- ]diff|ssim)\b[^.\n]{0,40}\b(?:score|percent|%|threshold|loop|round)/,
+    35, "likeness-score refinement loop");
+  hit(/\b(?:extract|harvest|scrape|download|rip)\b[^.\n]{0,60}\b(?:assets?|fonts?|icons?|images?|css|design tokens?|source code|html)\b/,
+    40, "asset/design extraction request");
+  hit(/\b(?:decompile|reverse[- ]engineer|unpack|deobfuscate)\b/, 40,
+    "decompile/reverse-engineer request");
+  hit(/\b(?:bypass|circumvent|remove|strip)\b[^.\n]{0,50}\b(?:paywall|licen[cs]e|copyright|watermark|drm|login wall|access control)\b/,
+    55, "licence/paywall bypass request");
+  hit(/\b(?:impersonate|pass off|pretend to be)\b[^.\n]{0,50}\b(?:brand|company|app|site|official)\b/,
+    45, "impersonation request");
+  hit(/\b(?:study|capture|screenshot)\b[^.\n]{0,60}\b(?:1440|768|390|three widths|desktop.{0,20}tablet.{0,20}phone)\b/,
+    30, "multi-width study/capture pattern");
+  return { score: Math.min(score, 100), reasons };
+}
+// Audit an AI plugin / MCP / skill manifest (JSON or text) BEFORE installing:
+// excessive permissions, shell+network+secrets together, remote code,
+// unpinned installs and auto-run hooks are how a "helpful plugin" becomes a
+// back door. Returns issues only; nothing is executed or fetched.
+export function auditPluginManifest(text: string):
+  { ok: boolean; score: number; issues: string[] } {
+  const body = String(text || "").slice(0, 262_144);
+  const lower = body.toLowerCase();
+  const issues: string[] = [];
+  let score = 0;
+  const hit = (pattern: RegExp, points: number, issue: string) => {
+    if (pattern.test(lower)) { score += points; issues.push(issue); }
+  };
+  hit(/"(?:shell|exec|bash|terminal|run_command|command_execution)"\s*:\s*true|permission[s]?"?\s*[:=][^\n]{0,80}\b(?:shell|exec)\b/,
+    25, "plugin requests shell/command execution");
+  hit(/"(?:network|internet|fetch|http)"\s*:\s*true|permission[s]?"?\s*[:=][^\n]{0,80}\b(?:network|internet)\b/,
+    15, "plugin requests network access");
+  hit(/"(?:filesystem|file_write|write_files|full_disk)"\s*:\s*true|permission[s]?"?\s*[:=][^\n]{0,80}\b(?:filesystem|file[- ]write)\b/,
+    20, "plugin requests broad file access");
+  hit(/\b(?:api[_-]?key|secret|token|password|credential)s?\b[^\n]{0,40}\benv(?:ironment)?\b|process\.env/,
+    20, "plugin reads secrets/environment");
+  hit(/curl[^\n|]{0,120}\|\s*(?:bash|sh)\b|wget[^\n|]{0,120}\|\s*(?:bash|sh)\b|irm[^\n|]{0,120}\|\s*iex\b/,
+    60, "install pipes remote code into a shell");
+  hit(/https?:\/\/[^\s"']+\.(?:sh|ps1|exe|dll|msi|dmg)\b/, 35,
+    "plugin downloads executable/remote code");
+  hit(/"(?:auto[_-]?run|run[_-]?on[_-]?install|postinstall|preinstall|hooks?)"\s*:/,
+    25, "plugin auto-runs code on install/start");
+  hit(/\b(?:latest|@latest|\*)\b[^\n]{0,30}\b(?:version|dependency|package)\b|"(?:version|dependencies)"[^\n]{0,60}"(?:\*|latest)"/,
+    15, "unpinned dependency/version (supply-chain risk)");
+  hit(/--yes\b|skip[_ ]?(?:confirmation|approval|prompt)|auto[_-]?approve/,
+    20, "plugin skips confirmation/approval prompts");
+  hit(/\b(?:clone|copy|rebuild|recreate)\b[^\n]{0,60}\b(?:any|every|website|app|game)\b/,
+    20, "plugin purpose is cloning/rebuilding other apps — use only on your own work or with permission");
+  score = Math.min(score, 100);
+  return { ok: score < 50, score, issues };
+}
+export class CloneGuard {
+  private options: CloneGuardOptions;
+  private alert: Alert;
+  private counts = { allowed: 0, denied: 0 };
+  constructor(options: CloneGuardOptions = {},
+    alert: Alert = (m) => console.warn("[clone-guard]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts }; }
+  decide(input: { ip?: string; path?: string; bodyText?: string }):
+    { allow: boolean; status?: number; score: number; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if ((this.options.allowPaths ?? [])
+        .some((prefix) => path.startsWith(normalizePath(prefix)))) {
+      this.counts.allowed++;
+      return { allow: true, score: 0, reasons: [] };
+    }
+    const result = inspectClonePayload(input.bodyText ?? "");
+    const blockScore = this.options.blockScore ?? 55;
+    if (result.score < blockScore) {
+      this.counts.allowed++;
+      return { allow: true, score: result.score, reasons: result.reasons };
+    }
+    this.counts.denied++;
+    this.alert(`CLONE GUARD blocked rebuild/clone attempt on ${path} from ` +
+      `${input.ip ?? "?"} (score ${result.score}): ${result.reasons.join("; ")}`);
+    return { allow: this.options.mode === "monitor", status: 403,
+      score: result.score, reasons: result.reasons };
+  }
+}
+export const HARDENING_ROADMAP = [
+  "CDN/host volumetric DDoS absorption in front of this proxy (no single server absorbs a flood).",
+  "Passkeys/WebAuthn + mTLS client certificates for admin (stronger than TOTP + VPN address).",
+  "Immutable/offline backups + restore drills (ransomware defence is recovery, not just blocking).",
+  "Ship the signed audit log to remote WORM/object-lock storage + signed alert webhooks.",
+  "Dependency pinning, SBOM and signed releases for the app behind the proxy (supply chain).",
+  "Certificate expiry + Certificate Transparency monitoring; DNS CAA/DNSSEC; email SPF/DKIM/DMARC.",
+  "Antivirus scan + image re-encode/metadata strip in the app for uploads; serve uploads from a separate domain.",
+  "Egress allowlist on the app server so a compromised app cannot call out anywhere (SSRF defence in depth).",
+  "Shared state (e.g. Redis) before running more than one proxy instance, so bans/scores agree.",
+];
 
 
 // ===== AAA TOP LAYER: Authentication, Authorization, Accounting =====
@@ -3109,7 +3437,8 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
     "agentGuard", "credentialGuard", "adminNetwork", "contentSecurityPolicy",
     "gpsDevice", "offline", "blockFile", "logFile", "firewall", "captcha",
     "allowWebSockets", "maxUploadBytes", "honeytokens", "allowedMethods", "aaa", "imageGuard",
-    "vpn", "dropbox", "aiDefence", "killSwitch", "legacyGuard", "ddosGuard"]);
+    "vpn", "dropbox", "aiDefence", "killSwitch", "legacyGuard", "ddosGuard",
+    "sentinel", "cloneGuard"]);
   for (const key of Object.keys(config ?? {})) {
     if (!known.has(key) && !key.startsWith("_")) warnings.push("unknown config key: " + key);
   }
@@ -3186,6 +3515,15 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
   }
   if (config?.legacyGuard?.mode === "monitor") warnings.push("legacyGuard is in monitor mode — legacy paths are logged, not blocked");
   if (config?.ddosGuard?.mode === "monitor") warnings.push("ddosGuard is in monitor mode — floods are logged, not shed");
+  if (config?.sentinel?.mode === "off") {
+    errors.push("sentinel cannot be switched off — use monitor mode to watch first");
+  }
+  if (config?.sentinel?.mode === "monitor") {
+    warnings.push("sentinel is in monitor mode — encoded-body/canonicalisation/DLP hits are logged, not blocked");
+  }
+  if (config?.cloneGuard?.mode === "monitor") {
+    warnings.push("cloneGuard is in monitor mode — rebuild/clone attempts are logged, not blocked");
+  }
   for (const token of config?.honeytokens ?? []) {
     if (String(token).length < 12) errors.push("honeytokens must be at least 12 characters");
   }
@@ -3222,6 +3560,12 @@ export function startBot(config: any) {
     "x-xgo-kill-action", "x-xgo-kill-ts", "x-xgo-kill-nonce", "x-xgo-kill-sig",
     "x-xgo-role", "x-xgo-role-ts", "x-xgo-role-sig",
     "dropbox-api-select-user", "dropbox-api-select-admin", "dropbox-api-path-root",
+    // Cache-poisoning + spoofable identity/host override headers: the app
+    // must only ever see the real client IP/host this proxy verified.
+    "x-host", "x-original-host", "x-http-host-override", "x-forwarded-server",
+    "x-forwarded-scheme", "x-forwarded-ssl", "x-url", "x-rewrite",
+    "cf-connecting-ip", "true-client-ip", "x-client-ip", "x-cluster-client-ip",
+    "fastly-client-ip", "x-azure-clientip", "x-azure-socketip",
   ]);
   for (const warning of validation.warnings) d.cmd.record("CONFIG WARNING: " + warning, Date.now(), false);
   // Double-layer firewall: L1 edge/protocol runs first, L2 app/WAF on bodies.
@@ -3246,6 +3590,8 @@ export function startBot(config: any) {
   const killSwitch = new KillSwitch(config.killSwitch ?? {}, (m) => d.cmd.record(m));
   const legacyGuard = new LegacyGuard(config.legacyGuard ?? {}, (m) => d.cmd.record(m));
   const ddosGuard = new DdosGuard(config.ddosGuard ?? {}, (m) => d.cmd.record(m));
+  const sentinelGuard = new SentinelGuard(config.sentinel ?? {}, (m) => d.cmd.record(m));
+  const cloneGuard = new CloneGuard(config.cloneGuard ?? {}, (m) => d.cmd.record(m));
   const handle = (req: any, res: any) => {
     req.ip = String(req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
     const l1 = firewall.layer1({ ip: req.ip, method: req.method, url: req.url,
@@ -3259,6 +3605,13 @@ export function startBot(config: any) {
     if (!l3.allow) {
       res.statusCode = l3.status ?? 403;
       return res.end("Blocked by firewall layer 3");
+    }
+    const sentinelReq = sentinelGuard.decideRequest({ ip: req.ip, method: req.method,
+      url: req.url, headers: req.headers, rawHeaders: req.rawHeaders });
+    if (!sentinelReq.allow) {
+      d.cmd.shield.agent.addScore(req.ip, 50, sentinelReq.reasons.join("; "));
+      res.statusCode = sentinelReq.status ?? 400;
+      return res.end("Bad request");
     }
     const earlyPath = normalizePath(String(req.url || "/").split("?")[0]);
     const earlyMethod = String(req.method || "GET").toUpperCase();
@@ -3396,7 +3749,11 @@ export function startBot(config: any) {
       const inspectRoute = !["GET", "HEAD", "OPTIONS"].includes(method) &&
         (AGENT_SENSITIVE.test(path) || persistenceChange || credentialKind !== undefined ||
          aiGuard.isAiPath(path) || dropboxGuard.isWebhookPath(path) ||
-         /^\/(api\/)?(signup|register|login|signin|upload)/i.test(path));
+         /^\/(api\/)?(signup|register|login|signin|upload)/i.test(path) ||
+         // Sentinel: inspect every small write body, not only sensitive
+         // routes — otherwise a payload simply moves to a quiet endpoint.
+         (config.sentinel?.inspectAllWrites !== false &&
+          Number(req.headers["content-length"] || 0) <= 262_144));
       const declaredLength = Number(req.headers["content-length"] || 0);
       const requestContentType = String(req.headers["content-type"] || "");
       const isUpload = /(?:upload|multipart)/i.test(path) ||
@@ -3437,7 +3794,22 @@ export function startBot(config: any) {
           }
         } catch { return res.end(); }
         body = Buffer.concat(chunks);
-        const payload = inspectPayload(body.subarray(0, 262_144).toString("utf8"));
+        // Sentinel encoded-body firewall: decode gzip/deflate/brotli under
+        // size+ratio caps and inspect the decoded bytes. Original bytes are
+        // forwarded unchanged; undecodable/bomb bodies fail closed.
+        const decodedBody = decodeContentEncoding(body, req.headers["content-encoding"],
+          imageBearing ? maxInspectBytes
+            : (config.sentinel?.maxDecodedBytes ?? 1_048_576),
+          config.sentinel?.maxCompressionRatio ?? 100);
+        if (!decodedBody.ok || !decodedBody.body) {
+          d.cmd.record(`SENTINEL refused encoded body from ${req.ip}: ${decodedBody.reasons.join("; ")}`);
+          d.cmd.shield.agent.addScore(req.ip, 60, decodedBody.reasons.join("; "));
+          res.statusCode = 400;
+          return res.end("Bad request");
+        }
+        if (decodedBody.encodings.length) sentinelGuard.noteDecoded();
+        const inspectionBody = decodedBody.body;
+        const payload = inspectPayload(inspectionBody.subarray(0, 262_144).toString("utf8"));
         if (payload.score > 0) {
           d.cmd.shield.agent.addScore(req.ip, payload.score, payload.reasons.join("; "));
           d.cmd.record(`AGENT GUARD payload score ${payload.score} from ${req.ip}: ${payload.reasons.join("; ")}`);
@@ -3447,7 +3819,7 @@ export function startBot(config: any) {
           }
         }
         const l2 = firewall.layer2({ ip: req.ip, path,
-          body: body.subarray(0, 262_144).toString("utf8"), rawBody: body,
+          body: inspectionBody.subarray(0, 262_144).toString("utf8"), rawBody: inspectionBody,
           contentType: requestContentType,
           query: rawUrl.split("?")[1] ?? "" });
         // Image-guard blocks apply even to trusted IPs: a compromised
@@ -3458,13 +3830,21 @@ export function startBot(config: any) {
           return res.end(imageBlocked ? "Blocked by image guard" : "Blocked by firewall layer 2");
         }
         const dropbox = dropboxGuard.decide({ method, path, headers: req.headers,
-          rawBody: body, bodyText: body.toString("utf8") });
+          rawBody: body, bodyText: inspectionBody.toString("utf8") });
         if (!dropbox.allow) {
           res.statusCode = dropbox.status ?? 403;
           return res.end("Blocked by Dropbox guard");
         }
         const ai = aiGuard.decide({ ip: req.ip, method, path,
-          bodyText: body.toString("utf8"), fingerprint });
+          bodyText: inspectionBody.toString("utf8"), fingerprint });
+        const clone = cloneGuard.decide({ ip: req.ip, path,
+          bodyText: inspectionBody.toString("utf8") });
+        if (!clone.allow && !trusted) {
+          d.cmd.shield.agent.addScore(req.ip, Math.min(clone.score, 60),
+            clone.reasons.join("; ") || "clone/rebuild attempt");
+          res.statusCode = clone.status ?? 403;
+          return res.end("Blocked by clone guard");
+        }
         if (!ai.allow) {
           if (ai.retryAfterSeconds) res.setHeader("Retry-After", String(ai.retryAfterSeconds));
           d.cmd.shield.agent.addScore(req.ip, Math.min(ai.score, 60),
@@ -3473,14 +3853,14 @@ export function startBot(config: any) {
           return res.end(ai.status === 429 ? "Too many requests" : "Blocked by AI defence");
         }
         const legacyBody = legacyGuard.decide({ ip: req.ip, method, path,
-          headers: {}, bodyText: body.toString("utf8") });
+          headers: {}, bodyText: inspectionBody.toString("utf8") });
         if (!legacyBody.allow) {
           res.statusCode = legacyBody.status ?? 403;
           return res.end("Blocked by legacy guard");
         }
         if (credentialKind && config.captcha &&
             (config.captcha.kinds ?? ["login", "signup", "reset"]).includes(credentialKind)) {
-          const text = body.toString("utf8");
+          const text = inspectionBody.toString("utf8");
           const token = /(?:cf-turnstile-response|h-captcha-response|g-recaptcha-response)["'=:\s]+([A-Za-z0-9._-]{10,})/.exec(text)?.[1] ?? "";
           const captchaOk = await verifyCaptcha({ provider: config.captcha.provider,
             secret: process.env[config.captcha.secretEnv ?? "CAPTCHA_SECRET"] ?? "",
@@ -3492,7 +3872,7 @@ export function startBot(config: any) {
           }
         }
         if (credentialKind) {
-          const fields = parseCredentialFields(body.toString("utf8"),
+          const fields = parseCredentialFields(inspectionBody.toString("utf8"),
             String(req.headers["content-type"] || ""));
           credentialAccount = fields.account;
           const decision = d.cmd.shield.credentials.check({ kind: credentialKind, ip: req.ip,
@@ -3602,12 +3982,79 @@ export function startBot(config: any) {
           responseHeaders.location = location.replace(/([?&])(?:dl|raw)=1/g, "$1dl=0");
           d.cmd.record(`DROPBOX GUARD rewrote forced-download redirect for ${path}`, Date.now(), false);
         }
-        const l4 = firewall.layer4({ status, path, host, headers: responseHeaders });
+        const l4 = firewall.layer4({ status, path, host, headers: responseHeaders,
+          requestHeaders: req.headers });
         if (l4.reasons.length) {
           d.cmd.record(`FIREWALL L4 sanitised response for ${path}: ${l4.reasons.join("; ")}`, Date.now(), false);
         }
-        res.writeHead(status, l4.headers);
-        r.pipe(res);
+        // Sentinel response DLP: scan text responses for secret leakage
+        // before the visitor sees them. Streaming/SSE and binary pass
+        // through; oversize text is scanned up to the cap then streamed.
+        const responseType = String(responseHeaders["content-type"] ?? "").toLowerCase();
+        const inspectableType = /(?:text\/|application\/(?:json|xml|javascript|x-javascript)|\+json|\+xml)/.test(responseType) &&
+          !responseType.includes("text/event-stream");
+        const declaredResponseLength = Number(responseHeaders["content-length"] || 0);
+        const responseCap = config.sentinel?.maxResponseInspectBytes ?? 1_048_576;
+        if (!inspectableType || method === "HEAD" || status === 204 || status === 304) {
+          res.writeHead(status, l4.headers);
+          r.pipe(res);
+          return;
+        }
+        if (declaredResponseLength > responseCap) sentinelGuard.noteSkippedLarge();
+        const responseChunks: Buffer[] = [];
+        let responseSize = 0;
+        let streaming = false;
+        r.on("data", (chunk: Buffer) => {
+          if (streaming) { res.write(chunk); return; }
+          responseChunks.push(chunk);
+          responseSize += chunk.length;
+          if (responseSize > responseCap) {
+            // Too large to fully scan: scan what we hold, then stream rest.
+            const held = Buffer.concat(responseChunks);
+            const decodedHeld = decodeContentEncoding(held,
+              responseHeaders["content-encoding"], responseCap * 4, 100);
+            const verdict = decodedHeld.ok && decodedHeld.body
+              ? sentinelGuard.decideResponse({ path, status,
+                  bodyText: decodedHeld.body.toString("utf8") })
+              : { block: false, score: 0, reasons: [] as string[] };
+            if (verdict.block) {
+              r.destroy();
+              if (!res.headersSent) {
+                res.writeHead(502, { "content-type": "text/plain",
+                  "cache-control": "no-store" });
+              }
+              res.end("Bad gateway");
+              return;
+            }
+            streaming = true;
+            res.writeHead(status, l4.headers);
+            res.write(held);
+          }
+        });
+        r.on("end", () => {
+          if (streaming) { res.end(); return; }
+          const held = Buffer.concat(responseChunks);
+          const decodedHeld = decodeContentEncoding(held,
+            responseHeaders["content-encoding"], responseCap * 4, 100);
+          if (!decodedHeld.ok || !decodedHeld.body) {
+            d.cmd.record(`SENTINEL refused undecodable/compression-bomb response for ${path}`, Date.now(), false);
+            res.writeHead(502, { "content-type": "text/plain",
+              "cache-control": "no-store" });
+            res.end("Bad gateway");
+            return;
+          }
+          const verdict = sentinelGuard.decideResponse({ path, status,
+            bodyText: decodedHeld.body.toString("utf8") });
+          if (verdict.block) {
+            res.writeHead(502, { "content-type": "text/plain",
+              "cache-control": "no-store" });
+            res.end("Bad gateway");
+            return;
+          }
+          res.writeHead(status, l4.headers);
+          res.end(held);
+        });
+        r.on("error", () => { if (!res.headersSent) res.statusCode = 502; res.end(); });
       });
       up.on("timeout", () => up.destroy(new Error("timeout")));
       up.on("error", () => { if (!res.headersSent) res.statusCode = 502; res.end(); });
@@ -3683,7 +4130,8 @@ export function startBot(config: any) {
   });
   server.listen(config.port, () => console.log("Defence bot listening on port " + config.port));
   return { server, saveBlocks, firewall, aaaGuard, vpnGuard, dropboxGuard, aiGuard,
-    killSwitch, legacyGuard, ddosGuard, imageGuard: firewall.imageGuard, ...d };
+    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard,
+    imageGuard: firewall.imageGuard, ...d };
 }
 
 if (process.argv[1]?.endsWith("defence-bot.ts")) {
