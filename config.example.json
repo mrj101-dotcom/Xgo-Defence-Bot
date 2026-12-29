@@ -173,5 +173,13 @@
     "allowResponsePaths": [],
     "maxDistinctNumbersPerHour": 20,
     "maxPhonesPerResponse": 10
+  },
+  "subdomainGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "maxDistinctHostsPerHour": 30,
+    "maxSubdomainsPerResponse": 20
   }
 }

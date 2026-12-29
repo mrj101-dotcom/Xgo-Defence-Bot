@@ -1548,4 +1548,90 @@ await ok("proxy osint: tracking query + bulk leak blocked, normal passes", async
   } finally { bot.stop(); bot.server.close(); target.close(); }
 });
 
+
+// Subdomain Guard (Subfinder subdomain-discovery defence)
+await ok("subdomain guard: tool/brute/axfr/takeover/vhost blocked, normal passes", () => {
+  const g = new m.SubdomainGuard({}, () => {});
+  assert.equal(g.decide({ path: "/api/x", bodyText: "subfinder -d example.com -all -recursive" }).allow, false);
+  assert.equal(g.decide({ path: "/api/x", bodyText: "amass enum -passive -d example.com" }).allow, false);
+  assert.equal(g.decide({ path: "/api/x", bodyText: "shuffledns -d example.com -w wordlist.txt -r resolvers.txt" }).allow, false);
+  assert.equal(g.decide({ path: "/search", query: "q=enumerate all subdomains of example.com" }).allow, false);
+  assert.equal(g.decide({ path: "/api/x", bodyText: "dig @ns1.example.com example.com AXFR" }).allow, false);
+  assert.equal(g.decide({ path: "/api/x", bodyText: "subdomain takeover check dangling cname" }).allow, false);
+  assert.equal(g.decide({ path: "/api/x", bodyText: "ffuf -w hosts.txt -H Host: FUZZ.example.com" }).allow, false);
+  assert.equal(g.decide({ path: "/item", query: "id=1", headers: { "user-agent": "subfinder/2.6" } }).allow, false);
+  assert.equal(g.decide({ path: "/about", bodyText: "Visit our shop at www.example.com" }).allow, true);
+  assert.equal(g.decide({ path: "/api/comment", bodyText: "How do we protect our subdomains from enumeration and takeover?" }).allow, true);
+  const own = new m.SubdomainGuard({ allowPaths: ["/internal/recon"] }, () => {});
+  assert.equal(own.decide({ path: "/internal/recon/run", bodyText: "subfinder -d example.com" }).allow, true);
+});
+await ok("subdomain guard: distinct-host probing capped", () => {
+  const g = new m.SubdomainGuard({ maxDistinctHostsPerHour: 3 }, () => {});
+  for (let i = 1; i <= 3; i++) {
+    assert.equal(g.decide({ ip: "203.0.113.20", path: "/",
+      headers: { host: "host" + i + ".example.com" } }).allow, true);
+  }
+  const fourth = g.decide({ ip: "203.0.113.20", path: "/",
+    headers: { host: "host4.example.com" } });
+  assert.equal(fourth.allow, false);
+  assert.ok(fourth.reasons.join(" ").includes("hostname probing"));
+  assert.equal(g.stats().probingBlocked, 1);
+  assert.equal(g.decide({ ip: "203.0.113.21", path: "/",
+    headers: { host: "host4.example.com" } }).allow, true);
+});
+await ok("subdomain hygiene audit: dangling/wildcard/axfr flagged, hardened passes", () => {
+  const weak = m.auditSubdomainHygiene("dangling cname to deleted bucket, staging subdomain public exposed, wildcard dns enabled, zone transfer allowed anyone, forgotten subdomain");
+  assert.equal(weak.ok, false);
+  assert.ok(weak.findings.some((f) => f.severity === "critical"));
+  assert.ok(weak.findings.length >= 8);
+  const strong = m.auditSubdomainHygiene("subdomain inventory with owners, certificate transparency monitoring, caa record and dnssec, dangling cname audit monthly, vpn and mfa on admin hosts, decommissioning cleanup process");
+  assert.equal(strong.ok, true);
+  assert.equal(strong.findings.length, 0);
+});
+await ok("subdomain guard: inventory/takeover/internal responses blocked, config-off refused", () => {
+  const g = new m.SubdomainGuard({}, () => {});
+  const inventory = Array.from({ length: 21 }, (_, i) =>
+    "host" + i + ".example.com").join(", ");
+  assert.equal(g.decideResponse({ path: "/export", bodyText: inventory }).block, true);
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "NoSuchBucket - the specified bucket does not exist" }).block, true);
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "db01.internal and app02.corp" }).block, true);
+  assert.equal(g.decideResponse({ path: "/about", bodyText: "See www.example.com" }).block, false);
+  assert.equal(m.validateConfig({ target: "http://127.0.0.1:3000",
+    subdomainGuard: { mode: "off" } }).errors.length >= 1, true);
+});
+await ok("proxy subdomain: enumeration query + inventory leak blocked, normal passes", async () => {
+  const inventory = Array.from({ length: 21 }, (_, i) =>
+    "node" + i + ".example.com").join(", ");
+  const target = createServer((req, res) => { req.resume(); req.on("end", () => {
+    if (req.url === "/export") { res.writeHead(200, { "content-type": "text/plain" });
+      return res.end(inventory); }
+    res.writeHead(200, { "content-type": "text/plain" }); res.end("site"); }); });
+  await new Promise((r) => target.listen(0, "127.0.0.1", r));
+  const bot = m.startBot({ port: 0, target: `http://127.0.0.1:${target.address().port}`,
+    allowedHosts: ["good.example"], logFile: join(tmp, "bot-subdomain.log"),
+    blockFile: join(tmp, "blocks-subdomain.json"), agentGuard: { mode: "monitor" } });
+  await new Promise((r) => bot.server.once("listening", r));
+  const port = bot.server.address().port;
+  const send = (path, method = "GET", body = Buffer.alloc(0)) =>
+    new Promise((resolve, reject) => {
+      const req = httpRequest({ hostname: "127.0.0.1", port, path, method,
+        headers: { host: "good.example", "user-agent": "Mozilla/5.0",
+          "content-type": "application/json", "content-length": body.length } },
+        (res) => { let data = ""; res.on("data", (c) => data += c);
+          res.on("end", () => resolve({ status: res.statusCode, data })); });
+      req.on("error", reject); req.end(body); });
+  try {
+    assert.equal((await send("/search?q=" +
+      encodeURIComponent("enumerate all subdomains of example.com"))).status, 403);
+    assert.equal((await send("/api/x", "POST",
+      Buffer.from(JSON.stringify({ q: "subfinder -d example.com -all" })))).status, 403);
+    const leak = await send("/export");
+    assert.equal(leak.status, 502);
+    assert.ok(!leak.data.includes("node0.example.com"));
+    assert.equal((await send("/search?q=hello")).status, 200);
+    assert.ok(bot.subdomainGuard.stats().denied >= 2);
+    assert.ok(bot.subdomainGuard.stats().responseBlocked >= 1);
+  } finally { bot.stop(); bot.server.close(); target.close(); }
+});
+
 console.log(`\n${passed} passed, 0 failed`);

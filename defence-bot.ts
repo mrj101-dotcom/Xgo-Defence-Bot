@@ -1470,7 +1470,7 @@ function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret
 
 // ===== built-in setup files =====
 const VPN_SCRIPT = "#!/usr/bin/env bash\n# Xgo hardened WireGuard VPN: admin-only split tunnel. Ubuntu/Debian.\n# Usage: sudo bash vpn-setup.sh your.server.address\n# Military-grade STYLE (zero-trust/fail-closed), not a certification.\nset -euo pipefail\n[ $# -eq 1 ] || { echo \"Usage: sudo bash vpn-setup.sh your.server.address\"; exit 1; }\n[ \"$(id -u)\" -eq 0 ] || { echo \"Run with sudo\"; exit 1; }\n[ ! -e /etc/wireguard/wg0.conf ] || { echo \"wg0.conf already exists; not overwriting\"; exit 1; }\ncase \"$1\" in *[!A-Za-z0-9.-]*|\"\") echo \"Endpoint must be a plain hostname or IP\"; exit 1;; esac\napt-get update && apt-get install -y wireguard qrencode iptables\numask 077\nserver_key=$(wg genkey); client_key=$(wg genkey); shared=$(wg genpsk)\n# No IP forwarding/NAT: VPN peers can reach ONLY this server, nothing else.\ncat > /etc/wireguard/wg0.conf <<CONF\n[Interface]\nAddress = 10.8.0.1/24\nListenPort = 51820\nPrivateKey = $server_key\nSaveConfig = false\nPostUp = iptables -I INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -I INPUT -i wg0 -j DROP; iptables -I FORWARD -i wg0 -j DROP\nPostDown = iptables -D INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -D INPUT -i wg0 -j DROP; iptables -D FORWARD -i wg0 -j DROP\n\n[Peer]\n# staff1 \u2014 rename, set an expiry in config.json vpn.peers, revoke by deleting this block + wg syncconf\nPublicKey = $(echo \"$client_key\" | wg pubkey)\nPresharedKey = $shared\nAllowedIPs = 10.8.0.2/32\nCONF\ncat > staff1.conf <<CONF\n[Interface]\nAddress = 10.8.0.2/32\nPrivateKey = $client_key\nMTU = 1280\n\n[Peer]\nPublicKey = $(echo \"$server_key\" | wg pubkey)\nPresharedKey = $shared\nEndpoint = $1:51820\nAllowedIPs = 10.8.0.1/32\nPersistentKeepalive = 25\nCONF\nchmod 600 /etc/wireguard/wg0.conf staff1.conf\nsysctl -w net.ipv4.ip_forward=0 >/dev/null\nsystemctl enable --now wg-quick@wg0\ncommand -v ufw >/dev/null && ufw allow 51820/udp\nqrencode -t ansiutf8 < staff1.conf\necho \"Done. staff1.conf is SECRET: move it to the device, then delete it here.\"\necho \"Admin paths: set vpn.networks=[\\\"10.8.0.0/24\\\"] + named vpn.peers in config.json.\"\necho \"Rotate keys yearly; revoke a lost device immediately (delete its [Peer] block).\"\n";
-const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60 },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 }\n}\n";
+const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60 },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 }\n}\n";
 
 // Upgrade: blocked IPs are saved to disk, so a restart no longer frees attackers.
 function keepBlocks(shield: any, file: string) {
@@ -4210,6 +4210,238 @@ export class OsintPrivacyGuard {
 }
 
 
+// ===== SUBDOMAIN GUARD: Subfinder subdomain-discovery defence =====
+// Subfinder (and Amass, Sublist3r, assetfinder, chaos) enumerates every
+// subdomain of a target from passive sources + brute force — the map an
+// attacker uses to find the forgotten dev/staging/admin host, the dangling
+// DNS record ripe for subdomain takeover, and the unpatched old app. This
+// layer defends your OWN domains/site: discovery tool commands/user-agents,
+// subdomain brute-force/permutation, DNS zone-transfer attempts,
+// certificate-transparency bulk scraping, vhost fuzzing and takeover
+// fingerprinting are blocked in path, query, headers and body; probing many
+// distinct hostnames from one source is capped; responses leaking subdomain
+// inventories, zone dumps, internal hostnames or takeover fingerprints are
+// blocked; and an audit checks your own subdomain hygiene. It never
+// enumerates, resolves or probes anyone else's domain. Honest limit:
+// passive sources (CT logs, DNS datasets) already know your public
+// subdomains — the real defence is hygiene: no dangling records, no exposed
+// dev/staging, wildcard care, CAA/DNSSEC and CT monitoring. Military-grade
+// *style* only — not a certification.
+export type SubdomainOptions = {
+  mode?: "enforce" | "monitor";
+  blockScore?: number;
+  allowPaths?: string[];          // own authorised recon/audit endpoints
+  allowResponsePaths?: string[];  // genuine consented inventory exports
+  maxDistinctHostsPerHour?: number; // hostname-probing cap per source IP
+  maxSubdomainsPerResponse?: number; // inventory-leak threshold
+};
+export function inspectSubdomainPayload(text: string):
+  { score: number; reasons: string[] } {
+  let body = String(text || "").slice(0, 262_144).toLowerCase();
+  for (let i = 0; i < 2; i++) {
+    try { const d = decodeURIComponent(body.replace(/\+/g, " ")); if (d === body) break; body = d; }
+    catch { body = body.replace(/\+/g, " "); break; }
+  }
+  const reasons: string[] = [];
+  let score = 0;
+  const hit = (pattern: RegExp, points: number, reason: string) => {
+    if (pattern.test(body)) { score += points; reasons.push(reason); }
+  };
+  // Subdomain-discovery tooling.
+  hit(/\b(?:subfinder|amass|sublist3r|assetfinder|findomain|knockpy|dnsrecon|dnsenum|fierce|chaos-client|subbrute|aquatone|dnsx|httpx)\b[^.\n]{0,160}(?:--?[a-z]|\b(?:enum|enumerate|scan|discover|brute|wordlist|domain|target|passive|active|recursive)\b)/,
+    90, "subdomain-discovery tool command");
+  hit(/\b(?:subfinder|amass|sublist3r|assetfinder|findomain|dnsrecon|dnsenum)\b/,
+    45, "subdomain-discovery tool terminology");
+  hit(/\b(?:altdns|dnsgen|shuffledns|massdns|puredns|gobuster\s+dns|ffuf)\b[^.\n]{0,160}(?:--?[a-z]|\b(?:wordlist|brute|fuzz|permut\w*|resolve|wildcard)\b)/,
+    90, "subdomain brute-force/permutation tool command");
+  // Enumeration intent.
+  hit(/\b(?:enumerate|discover|find|list|dump|brute\s?force|fuzz)\b[^.\n]{0,60}\b(?:all\s+)?(?:subdomains?|sub-domains?|hostnames?|vhosts?|virtual\s+hosts?)\b/,
+    80, "subdomain enumeration request");
+  hit(/\bsubdomains?\s+(?:enumeration|discovery|brute\s?force|takeover|wordlist)\b/,
+    70, "subdomain enumeration/takeover terminology");
+  // DNS zone transfer / record harvesting.
+  hit(/\b(?:axfr|zone\s+transfer|dig\s+[^.\n]{0,80}\baxfr\b|host\s+-l\b|nslookup\s+-type\s*=\s*any)\b/,
+    90, "DNS zone-transfer attempt");
+  hit(/\b(?:dump|harvest|extract|list)\b[^.\n]{0,60}\b(?:dns\s+records?|zone\s+file|all\s+records?)\b/,
+    75, "DNS record harvesting");
+  // Certificate-transparency bulk scraping.
+  hit(/\b(?:crt\.sh|certspotter|censys|securitytrails|virustotal|passivetotal|dnsdumpster)\b[^.\n]{0,120}\b(?:scrape|bulk|dump|export|api|all\s+subdomains?|enumerate)\b/,
+    80, "certificate-transparency / passive-DNS bulk scraping");
+  // Subdomain takeover hunting.
+  hit(/\b(?:subdomain\s+takeover|dangling\s+(?:dns|cname)|take\s+over\s+(?:the\s+)?subdomain|claim\s+(?:the\s+)?(?:bucket|app|site)\b[^.\n]{0,40}\bcname\b)/,
+    85, "subdomain-takeover hunting");
+  hit(/\b(?:check|scan|find)\b[^.\n]{0,60}\b(?:dangling|unclaimed|orphaned)\b[^.\n]{0,40}\b(?:cname|dns|subdomain|bucket)\b/,
+    80, "dangling-DNS takeover check");
+  // Vhost / Host-header fuzzing.
+  hit(/\b(?:vhost|virtual\s+host|host\s+header)\s+(?:fuzz\w*|brute\w*|enumeration|discovery)\b/,
+    85, "vhost/Host-header fuzzing");
+  hit(/\bffuf\b[^.\n]{0,160}\bhost\s*:/, 85, "ffuf Host-header fuzzing");
+  // Wildcard probing.
+  hit(/\bwildcard\s+(?:dns\s+)?(?:probe|probing|check|bypass|detection)\b[^.\n]{0,60}\b(?:subdomain|brute|enumerate|fuzz)\b/,
+    70, "wildcard-DNS probing for enumeration");
+  if (/\b(?:how\s+(?:do|to|can)|protect\w*|prevent\w*|defend\w*|defen[cs]e|stop|block|audit\s+(?:my|our|your\s+own))\b/.test(body) &&
+      !/--?[a-z]\b/.test(body) && score < 90) {
+    score = Math.min(score, 40);
+  }
+  return { score: Math.min(score, 100), reasons };
+}
+// Audit subdomain hygiene OF YOUR OWN domains that you hand in (settings /
+// inventory summary text — never credentials). Flags what Subfinder finds
+// and attackers use, with a fix for each.
+export function auditSubdomainHygiene(input: any):
+  { ok: boolean; score: number;
+    findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] } {
+  const text = (typeof input === "string" ? input : JSON.stringify(input ?? {}))
+    .toLowerCase().slice(0, 262_144);
+  const findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] = [];
+  const exposed = (pattern: RegExp, severity: "critical" | "high" | "medium",
+    reason: string, fix: string) => {
+    if (pattern.test(text)) findings.push({ severity, reason, fix });
+  };
+  exposed(/dangling\s+(?:dns|cname|record)\s+(?:to|pointing|found|present|exists)|cname\s+to\s+(?:deleted|removed|unclaimed)|orphaned\s+(?:dns|record|subdomain)/,
+    "critical", "dangling DNS/CNAME record (subdomain takeover waiting to happen)",
+    "Delete the record or reclaim the target service; audit CNAMEs monthly");
+  exposed(/(?:dev|staging|test|uat|beta|old|legacy|backup|admin|internal|vpn|mail|ftp)\s*(?:\.|-)?\s*(?:subdomain|host|site)?\s*(?:public|exposed|internet|open|no\s+auth|unprotected)/,
+    "high", "dev/staging/admin/internal subdomain publicly exposed",
+    "VPN + MFA only for non-public hosts; remove from public DNS where possible");
+  exposed(/wildcard\s+(?:dns|record|\*\.)\s*(?:enabled|on|pointing|resolves)/,
+    "high", "wildcard DNS record (every guessed name resolves; hides takeover/probing)",
+    "Remove wildcard or point it at a locked-down catch-all that serves nothing");
+  exposed(/zone\s+transfer\s+(?:allowed|open|enabled|anyone)|axfr\s+(?:allowed|open|enabled)/,
+    "critical", "DNS zone transfer open to anyone (full subdomain map in one query)",
+    "Restrict AXFR to your secondary nameservers only");
+  exposed(/subdomains?\s+(?:unknown|unmonitored|not\s+inventoried|no\s+inventory)|forgotten\s+(?:subdomain|host|site)/,
+    "high", "unknown/forgotten subdomains (the ones attackers find first)",
+    "Maintain a subdomain inventory with owners; decommission orphans");
+  exposed(/takeover\s+(?:possible|vulnerable|found)|unclaimed\s+(?:bucket|app|site)\s+(?:linked|cname)/,
+    "critical", "subdomain-takeover candidate present",
+    "Reclaim or remove the dangling target today; check cloud buckets/apps");
+  const missing = (present: RegExp, severity: "high" | "medium",
+    reason: string, fix: string) => {
+    if (!present.test(text)) findings.push({ severity, reason, fix });
+  };
+  missing(/inventory|asset\s+list|subdomain\s+(?:list|register|owners?)/,
+    "high", "no subdomain inventory/ownership mentioned",
+    "Inventory every subdomain with an owner and purpose; review quarterly");
+  missing(/certificate\s+transparency|ct\s+(?:log\s+)?monitor|cert\s+monitor/,
+    "medium", "no certificate-transparency monitoring mentioned",
+    "Monitor CT logs for new certs/subdomains you did not create");
+  missing(/caa\s+record|dnssec/,
+    "medium", "no CAA record / DNSSEC mentioned",
+    "Publish CAA (only your CA may issue) and enable DNSSEC");
+  missing(/dangling|takeover\s+(?:check|audit|monitor)|cname\s+(?:audit|review|check)/,
+    "high", "no dangling-DNS/takeover checking mentioned",
+    "Scheduled dangling-CNAME checks, especially after decommissioning");
+  missing(/vpn|mfa|authentication|access\s+control|ip\s+allowlist/,
+    "medium", "no access control for non-public subdomains mentioned",
+    "VPN/MFA/IP-allowlist on admin/dev/staging hosts");
+  missing(/decommission|sunset|remove\s+(?:old|unused)|cleanup/,
+    "medium", "no decommissioning/cleanup process mentioned",
+    "Decommissioning checklist: DNS, certs, cloud resources, monitoring");
+  const score = Math.min(100, findings.reduce((sum, f) =>
+    sum + (f.severity === "critical" ? 30 : f.severity === "high" ? 18 : 8), 0));
+  return { ok: !findings.some((f) => f.severity !== "medium"), score, findings };
+}
+const SUBDOMAIN_LEAK = [
+  [/\bnosuchbucket\b|there is(?:n't| not) a github pages site here|no such app|heroku\s*\|\s*no such app|the specified bucket does not exist|azurewebsites\.net[^.\n]{0,80}404|fastly error: unknown domain/i,
+    "subdomain-takeover fingerprint in response"],
+  [/\b(?:soa|ns|mx|txt|cname)\s+record\b[^.\n]{0,200}\b(?:soa|ns|mx|txt|cname)\s+record\b/i,
+    "DNS zone/record dump in response"],
+  [/\b[a-z0-9-]+\.(?:internal|corp|intranet|local|lan|home)\b[^.\n]{0,160}\b[a-z0-9-]+\.(?:internal|corp|intranet|local|lan|home)\b/i,
+    "internal hostnames in response"],
+] as [RegExp, string][];
+export function extractSubdomainCount(text: string): number {
+  const hosts = new Set<string>();
+  for (const match of String(text || "").slice(0, 262_144)
+      .matchAll(/\b(?:[a-z0-9-]+\.){2,}[a-z]{2,}\b/gi)) {
+    hosts.add(match[0].toLowerCase());
+  }
+  return hosts.size;
+}
+export class SubdomainGuard {
+  private options: SubdomainOptions;
+  private alert: Alert;
+  private counts = { allowed: 0, denied: 0, responseBlocked: 0, probingBlocked: 0 };
+  private seen = new Map<string, { hosts: Set<string>; resetAt: number }>();
+  constructor(options: SubdomainOptions = {},
+    alert: Alert = (m) => console.warn("[subdomain]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts }; }
+  private allowedPath(path: string, prefixes?: string[]): boolean {
+    return (prefixes ?? []).some((prefix) =>
+      path.startsWith(normalizePath(prefix)));
+  }
+  decide(input: { ip?: string; path?: string; query?: string;
+      bodyText?: string; headers?: Record<string, any> }):
+    { allow: boolean; status?: number; score: number; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowPaths)) {
+      this.counts.allowed++;
+      return { allow: true, score: 0, reasons: [] };
+    }
+    const attack = inspectSubdomainPayload(
+      [input.query ?? "", input.bodyText ?? ""].join("\n"));
+    const reasons = [...attack.reasons];
+    let score = attack.score;
+    const ua = String(input.headers?.["user-agent"] ?? "").toLowerCase();
+    if (/\b(?:subfinder|amass|sublist3r|assetfinder|findomain|dnsrecon|dnsenum|shuffledns|massdns|puredns)\b/.test(ua)) {
+      score = Math.max(score, 90);
+      reasons.push("subdomain-discovery tool user-agent");
+    }
+    // Hostname-probing cap: many distinct Host values from one source in an
+    // hour is vhost/subdomain discovery, whatever the payload says.
+    const ip = input.ip ?? "?";
+    const host = String(input.headers?.host ?? "").toLowerCase().split(":")[0];
+    if (host) {
+      const now = Date.now();
+      let entry = this.seen.get(ip);
+      if (!entry || entry.resetAt <= now) {
+        entry = { hosts: new Set<string>(), resetAt: now + 3_600_000 };
+        this.seen.set(ip, entry);
+      }
+      entry.hosts.add(host);
+      if (this.seen.size > 10_000) this.seen.clear();
+      const cap = this.options.maxDistinctHostsPerHour ?? 30;
+      if (entry.hosts.size > cap) {
+        this.counts.probingBlocked++;
+        score = Math.max(score, 90);
+        reasons.push(`hostname probing (${entry.hosts.size} distinct hosts/hour)`);
+      }
+    }
+    const blockScore = this.options.blockScore ?? 55;
+    if (score < blockScore) {
+      this.counts.allowed++;
+      return { allow: true, score, reasons };
+    }
+    this.counts.denied++;
+    this.alert(`SUBDOMAIN GUARD blocked ${path} from ${ip} ` +
+      `(score ${score}): ${reasons.join("; ")}`);
+    return { allow: this.options.mode === "monitor", status: 403, score, reasons };
+  }
+  decideResponse(input: { path?: string; bodyText: string }):
+    { block: boolean; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowResponsePaths)) {
+      return { block: false, reasons: [] };
+    }
+    const reasons = SUBDOMAIN_LEAK.filter(([pattern]) => pattern.test(input.bodyText))
+      .map(([, reason]) => reason);
+    const distinct = extractSubdomainCount(input.bodyText);
+    const cap = this.options.maxSubdomainsPerResponse ?? 20;
+    if (distinct > cap) {
+      reasons.push(`subdomain inventory in response (${distinct} distinct hostnames)`);
+    }
+    if (!reasons.length) return { block: false, reasons };
+    this.counts.responseBlocked++;
+    const hash = createHash("sha256").update(input.bodyText).digest("hex").slice(0, 12);
+    this.alert(`SUBDOMAIN GUARD response ${this.options.mode === "monitor" ? "(monitor) would block" : "blocked"} ` +
+      `${path}: ${reasons.join("; ")} (body sha256:${hash})`);
+    return { block: this.options.mode !== "monitor", reasons };
+  }
+}
+
+
 export const HARDENING_ROADMAP = [
   "CDN/host volumetric DDoS absorption in front of this proxy (no single server absorbs a flood).",
   "Passkeys/WebAuthn + mTLS client certificates for admin (stronger than TOTP + VPN address).",
@@ -4226,6 +4458,7 @@ export const HARDENING_ROADMAP = [
   "SQL injection defence: parameterised queries everywhere, least-privilege DB account, database never internet-facing, generic DB errors, backups + audit logging.",
   "Exploit-exposure management: patch criticals in days, EDR everywhere, disable SMBv1, RDP/database/management ports never internet-facing, retire end-of-life software.",
   "Phone privacy: discoverability-by-number off, carrier PIN + port/SIM freeze, passkeys over SMS 2FA, data-broker opt-outs, masked numbers, rate-limited generic lookup responses.",
+  "Subdomain hygiene: inventory with owners, no dangling DNS/CNAMEs, dev/staging/admin VPN+MFA only, no wildcard serving content, AXFR restricted, CAA + DNSSEC, CT-log monitoring.",
 ];
 
 
@@ -5042,7 +5275,7 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
     "gpsDevice", "offline", "blockFile", "logFile", "firewall", "captcha",
     "allowWebSockets", "maxUploadBytes", "honeytokens", "allowedMethods", "aaa", "imageGuard",
     "vpn", "dropbox", "aiDefence", "killSwitch", "legacyGuard", "ddosGuard",
-    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard"]);
+    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard", "subdomainGuard"]);
   for (const key of Object.keys(config ?? {})) {
     if (!known.has(key) && !key.startsWith("_")) warnings.push("unknown config key: " + key);
   }
@@ -5205,6 +5438,23 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
       errors.push(`osintPrivacyGuard.${field} must be between 1 and ${max}`);
     }
   }
+  if (config?.subdomainGuard?.mode === "off") {
+    errors.push("subdomainGuard cannot be switched off — use monitor mode to watch first");
+  }
+  if (config?.subdomainGuard?.mode === "monitor") {
+    warnings.push("subdomainGuard is in monitor mode — subdomain-discovery hits are logged, not blocked");
+  }
+  if (config?.subdomainGuard?.blockScore !== undefined &&
+      !(config.subdomainGuard.blockScore >= 10 && config.subdomainGuard.blockScore <= 100)) {
+    errors.push("subdomainGuard.blockScore must be between 10 and 100");
+  }
+  for (const [field, max] of [["maxDistinctHostsPerHour", 1000],
+      ["maxSubdomainsPerResponse", 1000]] as const) {
+    const value = config?.subdomainGuard?.[field];
+    if (value !== undefined && !(value >= 1 && value <= max)) {
+      errors.push(`subdomainGuard.${field} must be between 1 and ${max}`);
+    }
+  }
   for (const token of config?.honeytokens ?? []) {
     if (String(token).length < 12) errors.push("honeytokens must be at least 12 characters");
   }
@@ -5280,6 +5530,7 @@ export function startBot(config: any) {
   const twoFactorGuard = new TwoFactorGuard(config.twoFactor ?? {}, (m) => d.cmd.record(m));
   const sqlGuard = new SqlGuard(config.sqlGuard ?? {}, (m) => d.cmd.record(m));
   const osintPrivacyGuard = new OsintPrivacyGuard(config.osintPrivacyGuard ?? {}, (m) => d.cmd.record(m));
+  const subdomainGuard = new SubdomainGuard(config.subdomainGuard ?? {}, (m) => d.cmd.record(m));
   const handle = (req: any, res: any) => {
     req.ip = String(req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
     const l1 = firewall.layer1({ ip: req.ip, method: req.method, url: req.url,
@@ -5366,6 +5617,13 @@ export function startBot(config: any) {
       d.cmd.shield.agent.addScore(req.ip, 60, osintEarly.reasons.join("; "));
       res.statusCode = osintEarly.status ?? 403;
       return res.end("Blocked by OSINT privacy guard");
+    }
+    const subdomainEarly = subdomainGuard.decide({ ip: req.ip, path: earlyPath,
+      query: String(req.url || "").split("?")[1] ?? "", headers: req.headers });
+    if (!subdomainEarly.allow) {
+      d.cmd.shield.agent.addScore(req.ip, 60, subdomainEarly.reasons.join("; "));
+      res.statusCode = subdomainEarly.status ?? 403;
+      return res.end("Blocked by subdomain guard");
     }
     const twoFactor = twoFactorGuard.decide({ ip: req.ip, path: earlyPath,
       headers: req.headers });
@@ -5615,6 +5873,15 @@ export function startBot(config: any) {
           res.statusCode = osintBody.status ?? 403;
           return res.end("Blocked by OSINT privacy guard");
         }
+        const subdomainBody = subdomainGuard.decide({ ip: req.ip, path,
+          query: rawUrl.split("?")[1] ?? "", headers: req.headers,
+          bodyText: inspectionBody.toString("utf8") });
+        if (!subdomainBody.allow) {
+          d.cmd.shield.agent.addScore(req.ip, Math.min(subdomainBody.score, 80),
+            subdomainBody.reasons.join("; ") || "subdomain guard");
+          res.statusCode = subdomainBody.status ?? 403;
+          return res.end("Blocked by subdomain guard");
+        }
         if (!ai.allow) {
           if (ai.retryAfterSeconds) res.setHeader("Retry-After", String(ai.retryAfterSeconds));
           d.cmd.shield.agent.addScore(req.ip, Math.min(ai.score, 60),
@@ -5807,7 +6074,11 @@ export function startBot(config: any) {
               ? osintPrivacyGuard.decideResponse({ path,
                   bodyText: decodedHeld.body.toString("utf8") })
               : { block: false, reasons: [] as string[] };
-            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block) {
+            const subdomainVerdict = decodedHeld.ok && decodedHeld.body
+              ? subdomainGuard.decideResponse({ path,
+                  bodyText: decodedHeld.body.toString("utf8") })
+              : { block: false, reasons: [] as string[] };
+            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block) {
               r.destroy();
               if (!res.headersSent) {
                 res.writeHead(502, { "content-type": "text/plain",
@@ -5845,7 +6116,9 @@ export function startBot(config: any) {
             bodyText: decodedHeld.body.toString("utf8") });
           const osintVerdict = osintPrivacyGuard.decideResponse({ path,
             bodyText: decodedHeld.body.toString("utf8") });
-          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block) {
+          const subdomainVerdict = subdomainGuard.decideResponse({ path,
+            bodyText: decodedHeld.body.toString("utf8") });
+          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block) {
             res.writeHead(502, { "content-type": "text/plain",
               "cache-control": "no-store" });
             res.end("Bad gateway");
@@ -5886,7 +6159,9 @@ export function startBot(config: any) {
       host: req.headers.host, headers: req.headers, rawHeaders: req.rawHeaders });
     if (!l1.allow) return reject(l1.status ?? 403, "Forbidden");
     const wsPath = normalizePath(String(req.url || "/").split("?")[0]);
-    if (!osintPrivacyGuard.decide({ ip, path: wsPath,
+    if (!subdomainGuard.decide({ ip, path: wsPath,
+          query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
+        !osintPrivacyGuard.decide({ ip, path: wsPath,
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
         !sqlGuard.decide({ ip, path: wsPath,
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
@@ -5936,7 +6211,7 @@ export function startBot(config: any) {
   });
   server.listen(config.port, () => console.log("Defence bot listening on port " + config.port));
   return { server, saveBlocks, firewall, aaaGuard, vpnGuard, dropboxGuard, aiGuard,
-    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard,
+    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard, subdomainGuard,
     imageGuard: firewall.imageGuard, ...d };
 }
 
@@ -6074,6 +6349,28 @@ if (process.argv[1]?.endsWith("defence-bot.ts")) {
         if (!result.ok) process.exitCode = 1;
       } catch (e: any) {
         console.log(`Could not audit phone privacy (${e.message})`);
+        process.exitCode = 2;
+      }
+    }
+  } else if (process.argv.includes("--audit-subdomains")) {
+    // Audit subdomain hygiene of YOUR OWN domains (text/JSON file,
+    // never credentials).
+    const file = process.argv[process.argv.indexOf("--audit-subdomains") + 1];
+    if (!file) {
+      console.log("Usage: defence-bot.ts --audit-subdomains <settings.txt|json>");
+      process.exitCode = 2;
+    } else {
+      try {
+        const result = auditSubdomainHygiene(readFileSync(file, "utf8"));
+        console.log(`Subdomain-hygiene risk score ${result.score}/100`);
+        for (const finding of result.findings) {
+          console.log(`${finding.severity.toUpperCase()} ${finding.reason} — ${finding.fix}`);
+        }
+        console.log(result.ok ? "No critical/high subdomain exposure found"
+          : "Subdomain exposure found — fix the items above, then re-audit");
+        if (!result.ok) process.exitCode = 1;
+      } catch (e: any) {
+        console.log(`Could not audit subdomains (${e.message})`);
         process.exitCode = 2;
       }
     }

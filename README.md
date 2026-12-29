@@ -281,6 +281,32 @@ keys, webhooks or admin users):
   footprint. `osintPrivacyGuard.allowPaths` is for your own consented
   lookup/support endpoints; monitor mode logs first; it cannot be
   switched off.
+- **Subdomain Guard (Subfinder subdomain-discovery defence)** —
+  Subfinder/Amass/Sublist3r enumerate every subdomain of a target — the map
+  to the forgotten dev/staging/admin host, the dangling DNS record ripe
+  for takeover, and the unpatched old app. This layer blocks discovery
+  tool commands/user-agents (Subfinder, Amass, Sublist3r, assetfinder,
+  findomain, dnsrecon…), subdomain brute-force/permutation
+  (shuffledns/massdns/puredns/altdns), enumeration requests, DNS
+  zone-transfer (AXFR) attempts, certificate-transparency/passive-DNS bulk
+  scraping, subdomain-takeover hunting, vhost/Host-header fuzzing and
+  wildcard probing — in path, query, headers and body, including
+  WebSocket upgrades; defence discussion passes. **Hostname-probing cap:**
+  many distinct Host values from one source in an hour (default 30) is
+  blocked whatever the payload says. Responses leaking subdomain
+  inventories (default >20 distinct hostnames), zone/record dumps,
+  internal hostnames or takeover fingerprints (NoSuchBucket, unclaimed
+  GitHub Pages/Heroku/Azure…) are blocked (hash-only logging).
+  `auditSubdomainHygiene()` / `--audit-subdomains <file>` audits your own
+  domains: dangling DNS/CNAMEs, exposed dev/staging/admin, wildcard DNS,
+  open zone transfer, forgotten subdomains, takeover candidates, and
+  missing inventory / CT monitoring / CAA+DNSSEC / takeover checks /
+  access control / decommissioning, with a fix for each. It never
+  enumerates or probes anyone else's domain. Honest limit: passive
+  sources already know your public subdomains — hygiene is the real
+  defence. `subdomainGuard.allowPaths` is for your own authorised
+  recon/audit endpoints; monitor mode logs first; it cannot be switched
+  off.
 - **2FA security (for the user)** — two parts. (1) Owner/admin: the TOTP
   authenticator gate now does **step-up** — sensitive/persistence changes
   (API keys, webhooks, roles, backups…) need a *fresh* 2FA pass within
