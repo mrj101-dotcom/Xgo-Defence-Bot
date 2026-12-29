@@ -34,7 +34,7 @@ Visitors (real people + attackers)
   and this Software design page.
 - **Configuration:** `config.json` (created by `--init`, never committed),
   secret keys only in environment variables, never in code or GitHub.
-- **Proof tools:** `npm test` (222 test groups), `npm run simulate`
+- **Proof tools:** `npm test` (223 test groups), `npm run simulate`
   (19 simulated false attacks, loopback only), `npm run doctor`
   (install health check, prints no secret values).
 
@@ -60,6 +60,22 @@ Honest limit: these are script launchers, not signed native installers.
 A signed Windows `.exe` installer and a notarised Mac `.dmg` need
 code-signing certificates in the owner's name — that is a later step,
 and the software must not claim to be a signed installer until then.
+
+### Separate program for each platform
+
+Buyers can download one separate program for their device instead of the
+all-systems ZIP:
+
+| Program | File | Contains |
+|---------|------|----------|
+| Phone App | `Xgo-Defence-Bot-Phone-App-v1000.0.zip` | Installable control-panel app (PWA files + START-HERE) |
+| Windows | `Xgo-Defence-Bot-Windows-v1000.0.zip` | Engine + `start-windows.bat` |
+| Mac | `Xgo-Defence-Bot-Mac-v1000.0.zip` | Engine + `start-macos.command` |
+| Linux | `Xgo-Defence-Bot-Linux-v1000.0.zip` | Engine + `start-linux.sh` |
+
+Honest phone limit: the phone program is the control panel/guide app.
+The protective proxy engine itself runs on the buyer's server or computer,
+not inside the phone.
 
 ## 3. Control panel design (the app buyers see)
 

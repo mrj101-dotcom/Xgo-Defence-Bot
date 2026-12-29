@@ -911,7 +911,7 @@ US$19 · By Joel Garland
   staging first.
 - **Price:** US$19 one-time, or **A$20/month subscription package**
   (cancel any time on Gumroad once live) · By Joel Garland · Xgo Australia.
-- **Standard:** 222 test groups, fail-closed critical actions, hash-only
+- **Standard:** 223 test groups, fail-closed critical actions, hash-only
   logging, honest limits stated per layer; no guarantee against every
   possible attack — keep the app patched, MFA on, backups tested.
 
@@ -1127,4 +1127,7 @@ using the purchased copy as intended.
   launchers (Node.js 22.6+ check, start/setup/doctor/tests/simulate),
   `npm run doctor` / `--doctor` install health check that never prints a
   secret value, and a Software preview page (42nd page). Script launchers,
-  not signed native installers yet. 222 tests.
+  not signed native installers yet. 223 tests.
+- **Separate programs:** Phone App, Windows, Mac and Linux downloads
+  (separate ZIP each; phone is the control-panel app, engine runs on
+  server/computer). 223 tests.

@@ -2778,7 +2778,7 @@ await ok("preview: compact bottom icons slide left and loop from the right", () 
   // Professional front: badge, gradient title, tagline, stats, working CTAs.
   for (const marker of ["Xgo Australia · Defensive Security", 'class="tagline"',
       "checking every request before it ever reaches you", 'class="hero-stats"',
-      "<b>42</b> defence pages", "<b>222</b> tests passing",
+      "<b>42</b> defence pages", "<b>223</b> tests passing",
       'data-goto="guide"', 'data-goto="setupsteps"', "button[data-goto]"])
     assert.ok(html.includes(marker), marker);
 });
@@ -3189,7 +3189,7 @@ await ok("eagle osint guard: dossier DLP + config-off refused + preview page", (
   const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
   for (const marker of ['id="eagleosint"', 'data-p="eagleosint"', "#cyber-eagleosint",
       "Eagle OSINT Guard — one-seed dossier defence", "--audit-eagle-osint",
-      "<b>42</b> defence pages", "<b>222</b> tests passing"])
+      "<b>42</b> defence pages", "<b>223</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   const btns = [...html.matchAll(/data-p="([^"]+)"/g)].map((x) => x[1]);
   assert.equal(btns.length, 42);
@@ -3290,7 +3290,7 @@ await ok("anti-malware guard: ransom/fake-AV DLP + config-off refused + preview 
   const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
   for (const marker of ['id="antimalware"', 'data-p="antimalware"', "#cyber-antimalware",
       "Anti-Malware Guard — anti-malware program defence", "--audit-antimalware",
-      "<b>42</b> defence pages", "<b>222</b> tests passing"])
+      "<b>42</b> defence pages", "<b>223</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   const btns = [...html.matchAll(/data-p="([^"]+)"/g)].map((x) => x[1]);
   assert.equal(btns.length, 42);
@@ -3335,7 +3335,7 @@ await ok("preview: smaller phone font wraps inside the screen (no cut-off text)"
       ".step>div{flex:1 1 auto}",
       "pre{white-space:pre-wrap;overflow-wrap:anywhere",
       "code{overflow-wrap:anywhere",
-      "<b>222</b> tests passing"])
+      "<b>223</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   assert.ok(/\.step-list,\.step,\.step>div[^}]*min-width:0/.test(html), "step children shrink");
 });
@@ -3365,7 +3365,7 @@ await ok("preview: Attack Test page with simulated false-attack results", () => 
       "Attack Test — simulated false attacks", "19/19 simulated attacks blocked",
       "4/4 normal visits allowed", "npm run simulate", "--simulate-attacks",
       "not</b> proof that nobody can ever attack",
-      "<b>42</b> defence pages", "<b>222</b> tests passing"])
+      "<b>42</b> defence pages", "<b>223</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   const btns = [...html.matchAll(/data-p="([^"]+)"/g)].map((x) => x[1]);
   assert.equal(btns.length, 42);
@@ -3397,14 +3397,14 @@ await ok("preview: Buy Now Gumroad button (button only, listing not published)",
       'target="_blank"', 'rel="noopener noreferrer"',
       "pay only on gumroad.com",
       "Defence Bot Gumroad listing is not published yet",
-      "<b>222</b> tests passing"])
+      "<b>223</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   // Button only: no invented product listing URL, no in-app payment fields.
   assert.ok(!/moelicious7\.gumroad\.com\/l\//.test(html), "no fake listing link");
   assert.ok(!/type="(?:password|text)"[^>]*(?:card|cvv)/i.test(html), "no card fields");
   const readme = readFileSync(new URL("./README.md", import.meta.url), "utf8");
   for (const marker of ["## Buy Now (Gumroad)", "https://moelicious7.gumroad.com/",
-      "not published yet", "222 tests"])
+      "not published yet", "223 tests"])
     assert.ok(readme.includes(marker), marker);
 });
 
@@ -3413,12 +3413,12 @@ await ok("preview: professional product information inside the guide", () => {
   for (const marker of ['id="product-info"',
       "professional product information", "What you get",
       "Protection included", "Requirements", "Price &amp; buying",
-      "222 test groups", "not</b> a military certification",
-      "Pay only on gumroad.com", "<b>222</b> tests passing"])
+      "223 test groups", "not</b> a military certification",
+      "Pay only on gumroad.com", "<b>223</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   const readme = readFileSync(new URL("./README.md", import.meta.url), "utf8");
   for (const marker of ["## Professional product information",
-      "222 test groups", "Node 22.6+"])
+      "223 test groups", "Node 22.6+"])
     assert.ok(readme.includes(marker), marker);
 });
 
@@ -3427,11 +3427,11 @@ await ok("preview: A$20/month subscription package (button only, not published)"
   for (const marker of ['class="cta-subscribe"',
       "Subscribe — A$20/month package", "A$20/month</b> subscription package",
       "cancel any time on Gumroad once live",
-      "no payment is taken in this app", "<b>222</b> tests passing"])
+      "no payment is taken in this app", "<b>223</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   assert.ok(!/moelicious7\.gumroad\.com\/l\//.test(html), "no fake listing link");
   const readme = readFileSync(new URL("./README.md", import.meta.url), "utf8");
-  for (const marker of ["A$20/month subscription package", "222 tests"])
+  for (const marker of ["A$20/month subscription package", "223 tests"])
     assert.ok(readme.includes(marker), marker);
 });
 
@@ -3477,7 +3477,7 @@ await ok("software package: launchers for Windows/Mac/Linux + design doc", () =>
   const design = read("SOFTWARE-DESIGN.md");
   for (const marker of ["Software Design", "Windows", "macOS", "Linux",
       "A$20/month", "not signed native installers",
-      "pull-request only", "222 test groups"])
+      "pull-request only", "223 test groups"])
     assert.ok(design.includes(marker), marker);
   const pkg = JSON.parse(read("package.json"));
   assert.ok(pkg.scripts.doctor.includes("--doctor"));
@@ -3489,12 +3489,30 @@ await ok("preview: Software design page, 42 pages/icons matching", () => {
       "start-windows.bat", "start-macos.command", "start-linux.sh",
       "npm run doctor", "SOFTWARE-DESIGN.md",
       "script launchers</b>, not signed native installers",
-      "<b>42</b> defence pages", "<b>222</b> tests passing"])
+      "<b>42</b> defence pages", "<b>223</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   const btns = [...html.matchAll(/data-p="([^"]+)"/g)].map((x) => x[1]);
   assert.equal(btns.length, 42);
   assert.equal(new Set(btns).size, 42, "unique wheel icons");
   for (const b of btns) assert.ok(html.includes(`id="${b}"`), b);
+});
+
+
+await ok("software: separate program for phone, Windows, Mac and Linux", () => {
+  const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
+  for (const marker of ["separate program for phone, Windows, Mac and Linux",
+      "Phone program", "Windows program", "Mac program", "Linux program",
+      "Engine runs on your server/computer",
+      "<b>42</b> defence pages", "<b>223</b> tests passing"])
+    assert.ok(html.includes(marker), marker);
+  const design = readFileSync(new URL("./SOFTWARE-DESIGN.md", import.meta.url), "utf8");
+  for (const marker of ["Separate program for each platform",
+      "Xgo-Defence-Bot-Phone-App-v1000.0.zip",
+      "Xgo-Defence-Bot-Windows-v1000.0.zip",
+      "Xgo-Defence-Bot-Mac-v1000.0.zip",
+      "Xgo-Defence-Bot-Linux-v1000.0.zip",
+      "not inside the phone"])
+    assert.ok(design.includes(marker), marker);
 });
 
 console.log(`\n${passed} passed, 0 failed`);
