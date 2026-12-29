@@ -896,6 +896,24 @@ timing-safe compare, replay dedupe/idempotency, secret rotation).
 
 US$19 · By Joel Garland
 
+## Professional product information
+
+- **Product:** Xgo Decepticon Defence Bot v1000.0 — defensive protective
+  proxy for your own website/app, six firewall layers + AAA top layer,
+  military-grade *style* engineering (zero-trust, fail-closed,
+  least-privilege); not a military certification or government approval.
+- **Included:** complete defence software (`defence-bot.ts`), 41-page
+  guide/control panel (installable phone app), setup steps, simulated
+  false-attack test (19/19 blocked, 4/4 normal allowed), signed
+  hash-chained audit log.
+- **Requirements:** your own server/hosting, Node 22.6+, HTTPS in
+  production, secret keys in environment variables only, monitor mode on
+  staging first.
+- **Price:** US$19 · By Joel Garland · Xgo Australia.
+- **Standard:** 217 test groups, fail-closed critical actions, hash-only
+  logging, honest limits stated per layer; no guarantee against every
+  possible attack — keep the app patched, MFA on, backups tested.
+
 ## Buy Now (Gumroad)
 
 **[🛒 Buy Now on Gumroad — US$19](https://moelicious7.gumroad.com/)**
@@ -1095,4 +1113,4 @@ using the purchased copy as intended.
 - **Set it up page:** the front “Set it up” button opens its own point-by-point setup page (39th page, Setup Steps wheel icon) with a labelled AI-generated realistic setup picture, seven numbered steps, the visitor → Defence Bot → website diagram, and honest military-grade-style limits (style, not certification). 212 tests.
 - **Smaller wrapping phone text:** body/headings/cards/steps/diagrams use a compact phone type scale, step/flex/grid children can shrink (`min-width:0`), long words/code wrap, and code blocks wrap instead of running off the right edge. 212 tests.
 - **Attack Test (simulated false attacks):** `npm run simulate` / `--simulate-attacks` sends 19 synthetic attacks + 4 normal cases to a throwaway loopback bot (fresh bot per case), reports PASS/FAIL with HTTP status, 19/19 blocked and 4/4 normal allowed at v1000.0, honest simulated-only limits, Attack Test preview page (41st page). 215 tests.
-- **Buy Now Gumroad button:** front-page Buy Now button linking to the Xgo Gumroad store (https://moelicious7.gumroad.com/), US$19, pay-only-on-gumroad.com warning; listing not published yet (button only), honest note in preview + README. 216 tests.
+- **Buy Now Gumroad button:** front-page Buy Now button linking to the Xgo Gumroad store (https://moelicious7.gumroad.com/), US$19, pay-only-on-gumroad.com warning; listing not published yet (button only), honest note in preview + README. 217 tests.
