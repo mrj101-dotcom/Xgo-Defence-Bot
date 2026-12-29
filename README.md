@@ -352,6 +352,29 @@ keys, webhooks or admin users):
   detection is not antivirus/EDR and cannot prove a file safe.
   `malwareGuard.allowPaths` is for your own authorised lab endpoints;
   monitor mode logs first; it cannot be switched off.
+- **Static Guard (static malware code-analysis defence)** — static
+  analysis inspects code without running it: headers, strings, imports,
+  entropy, obfuscation, behaviour indicators. This layer blocks malicious
+  code patterns in payloads/uploads — macro auto-run, script-host and
+  PowerShell encoded/download-execute chains, eval-of-decoded, hex
+  shellcode arrays, decrypt-then-execute, injection/persistence/C2/
+  keylogger/ransomware code, LOLBin abuse, packer and anti-debug/anti-VM
+  tricks, hard-coded C2 URLs — plus deobfuscate-then-execute,
+  analysis-evasion and undetectable-malware creation requests, in path,
+  query, headers and body including WebSocket upgrades; safe-analysis
+  discussion passes. `analyzeStaticCode()` / `--static-scan <file>`
+  scores code/text you own: indicators only, nothing executed, decoded
+  payloads never run. Responses leaking malicious code patterns or
+  sample inventories are blocked (hash-only logging).
+  `auditStaticAnalysis()` / `--audit-static-analysis <file>` audits your
+  setup: macros on real machines, macros enabled by default, executing
+  decoded content, samples in cloud/everyday folders, trusting a clean
+  scan, credentials in the lab, and missing hash-first / static
+  inspection / isolation / macro blocking / quarantine / never-execute
+  rule, with a fix for each. Honest limit: static indicators cannot prove
+  code safe — packed/encrypted/novel malware may show few strings.
+  `staticGuard.allowPaths` is for your own authorised analysis endpoints;
+  monitor mode logs first; it cannot be switched off.
 - **2FA security (for the user)** — two parts. (1) Owner/admin: the TOTP
   authenticator gate now does **step-up** — sensitive/persistence changes
   (API keys, webhooks, roles, backups…) need a *fresh* 2FA pass within

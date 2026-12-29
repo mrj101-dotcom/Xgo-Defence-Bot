@@ -196,5 +196,12 @@
     "allowPaths": [],
     "allowResponsePaths": [],
     "maxSamplesPerResponse": 20
+  },
+  "staticGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "maxSamplesPerResponse": 20
   }
 }

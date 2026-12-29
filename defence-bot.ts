@@ -1470,7 +1470,7 @@ function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret
 
 // ===== built-in setup files =====
 const VPN_SCRIPT = "#!/usr/bin/env bash\n# Xgo hardened WireGuard VPN: admin-only split tunnel. Ubuntu/Debian.\n# Usage: sudo bash vpn-setup.sh your.server.address\n# Military-grade STYLE (zero-trust/fail-closed), not a certification.\nset -euo pipefail\n[ $# -eq 1 ] || { echo \"Usage: sudo bash vpn-setup.sh your.server.address\"; exit 1; }\n[ \"$(id -u)\" -eq 0 ] || { echo \"Run with sudo\"; exit 1; }\n[ ! -e /etc/wireguard/wg0.conf ] || { echo \"wg0.conf already exists; not overwriting\"; exit 1; }\ncase \"$1\" in *[!A-Za-z0-9.-]*|\"\") echo \"Endpoint must be a plain hostname or IP\"; exit 1;; esac\napt-get update && apt-get install -y wireguard qrencode iptables\numask 077\nserver_key=$(wg genkey); client_key=$(wg genkey); shared=$(wg genpsk)\n# No IP forwarding/NAT: VPN peers can reach ONLY this server, nothing else.\ncat > /etc/wireguard/wg0.conf <<CONF\n[Interface]\nAddress = 10.8.0.1/24\nListenPort = 51820\nPrivateKey = $server_key\nSaveConfig = false\nPostUp = iptables -I INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -I INPUT -i wg0 -j DROP; iptables -I FORWARD -i wg0 -j DROP\nPostDown = iptables -D INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -D INPUT -i wg0 -j DROP; iptables -D FORWARD -i wg0 -j DROP\n\n[Peer]\n# staff1 \u2014 rename, set an expiry in config.json vpn.peers, revoke by deleting this block + wg syncconf\nPublicKey = $(echo \"$client_key\" | wg pubkey)\nPresharedKey = $shared\nAllowedIPs = 10.8.0.2/32\nCONF\ncat > staff1.conf <<CONF\n[Interface]\nAddress = 10.8.0.2/32\nPrivateKey = $client_key\nMTU = 1280\n\n[Peer]\nPublicKey = $(echo \"$server_key\" | wg pubkey)\nPresharedKey = $shared\nEndpoint = $1:51820\nAllowedIPs = 10.8.0.1/32\nPersistentKeepalive = 25\nCONF\nchmod 600 /etc/wireguard/wg0.conf staff1.conf\nsysctl -w net.ipv4.ip_forward=0 >/dev/null\nsystemctl enable --now wg-quick@wg0\ncommand -v ufw >/dev/null && ufw allow 51820/udp\nqrencode -t ansiutf8 < staff1.conf\necho \"Done. staff1.conf is SECRET: move it to the device, then delete it here.\"\necho \"Admin paths: set vpn.networks=[\\\"10.8.0.0/24\\\"] + named vpn.peers in config.json.\"\necho \"Rotate keys yearly; revoke a lost device immediately (delete its [Peer] block).\"\n";
-const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60 },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 },\n  \"censysGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxServicesPerResponse\": 20 },\n  \"malwareGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 }\n}\n";
+const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60 },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 },\n  \"censysGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxServicesPerResponse\": 20 },\n  \"malwareGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"staticGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 }\n}\n";
 
 // Upgrade: blocked IPs are saved to disk, so a restart no longer frees attackers.
 function keepBlocks(shield: any, file: string) {
@@ -4885,6 +4885,241 @@ export class MalwareGuard {
 }
 
 
+// ===== STATIC GUARD: static malware code-analysis defence =====
+// Static analysis inspects code WITHOUT running it: file headers, strings,
+// imports, entropy, obfuscation and behaviour indicators. It is the safe
+// first look at a suspicious file — but done carelessly (opening macros,
+// running "deobfuscators" that execute, trusting a clean string scan) it
+// still bites, and packed/encrypted code hides its strings. This layer
+// defends your OWN site and gives you a safe static path: malicious code
+// patterns in payloads/uploads (shellcode, encoded/obfuscated script
+// chains, macro auto-run, LOLBin abuse, injection/persistence/C2 code,
+// packer/anti-analysis tricks) are blocked in path, query, headers and
+// body; `analyzeStaticCode()` scores code/text you hand it — indicators
+// only, nothing is executed, decoded payloads are never run; responses
+// leaking sample/code inventories are blocked; and an audit checks your
+// own static-analysis setup. Honest limit: static indicators cannot prove
+// code safe — packed, encrypted or novel malware may show few strings;
+// combine hash/reputation, AV/EDR and safe dynamic analysis in isolation.
+// Military-grade *style* only — not a certification.
+export type StaticOptions = {
+  mode?: "enforce" | "monitor";
+  blockScore?: number;
+  allowPaths?: string[];          // own authorised analysis endpoints
+  allowResponsePaths?: string[];  // genuine consented analysis reports
+  maxSamplesPerResponse?: number;
+};
+// Score code/text statically. Indicators only — never executes, never
+// follows URLs, never runs decoded content.
+export function analyzeStaticCode(text: string):
+  { score: number; verdict: "clean" | "suspicious" | "malicious-patterns";
+    indicators: string[] } {
+  const raw = String(text || "").slice(0, 1_048_576);
+  const body = raw.toLowerCase();
+  const indicators: string[] = [];
+  let score = 0;
+  const hit = (pattern: RegExp, points: number, reason: string) => {
+    if (pattern.test(body)) { score += points; indicators.push(reason); }
+  };
+  // Executable/script structure.
+  hit(/\bmz[\x00-\x7f]{0,200}this program cannot be run in dos mode|\bpe\0\0|\.text\b[^.\n]{0,80}\.rdata\b/,
+    35, "PE executable structure");
+  hit(/\x7felf\b|elfclass|e_machine/, 30, "ELF executable structure");
+  hit(/\b(?:autoopen|auto_open|document_open|workbook_open|autoexec)\b[^.\n]{0,120}\b(?:shell|createobject|wscript|powershell|cmd|urlmon|download)/,
+    85, "macro auto-run with execution/download");
+  hit(/\b(?:vba|vbscript|jscript|hta|wsh|wscript|cscript|mshta)\b[^.\n]{0,100}\b(?:shell|run|exec|createobject|activexobject|download|http)/,
+    70, "script-host execution code");
+  // Encoded / obfuscated payload chains.
+  hit(/\b(?:powershell|pwsh)\b[^.\n]{0,80}(?:-enc\b|-encodedcommand|-e\s+[a-z0-9+/=]{40,}|frombase64string|invoke-expression|\biex\b|downloadstring|downloadfile|net\.webclient)/,
+    90, "PowerShell encoded/download-execute chain");
+  hit(/\b(?:eval|exec|function)\s*\(\s*(?:atob|unescape|decodeuricomponent|string\.fromcharcode|base64|hex)/,
+    85, "eval of decoded content");
+  hit(/(?:[a-z0-9+/]{120,}={0,2})/, 25, "long base64 blob (possible encoded payload)");
+  hit(/(?:\\x[0-9a-f]{2}){16,}|(?:0x[0-9a-f]{2}\s*,\s*){16,}/, 60,
+    "hex-encoded byte array (possible shellcode)");
+  hit(/\b(?:xor|rc4|aes)\b[^.\n]{0,70}\b(?:decrypt|decode|key|payload|shellcode)\b[^.\n]{0,70}\b(?:execute|inject|run|virtualalloc)/,
+    85, "decrypt-then-execute payload code");
+  // Injection / persistence / C2 code.
+  hit(/\b(?:virtualalloc\w*|writeprocessmemory|createremotethread|ntcreatethreadex|queueuserapc|setwindowshookex|reflective\s+loader|process\s+hollowing)\b/,
+    85, "process-injection code/imports");
+  hit(/\b(?:reg\s+add|currentversion\\run|scheduled\s+task|schtasks\s+\/create|sc\s+create|systemd|crontab)\b[^.\n]{0,100}\b(?:persist|startup|boot|logon|run)\b/,
+    75, "persistence code");
+  hit(/\b(?:beacon|callback|c2|command\s+and\s+control)\b[^.\n]{0,80}\b(?:http|https|dns|socket|connect|interval|jitter|user-agent)\b/,
+    80, "C2/beacon code");
+  hit(/\b(?:keylogg\w*|getasynckeystate|setwindowshook|credential\s+(?:steal|dump)|lsass|mimikatz|browser\s+(?:password|cookie)\s+(?:steal|extract))/,
+    90, "keylogger/credential-theft code");
+  hit(/\b(?:ransom|encrypt\s+(?:files|documents)|vssadmin\s+delete|shadow\s+copies|bitcoin|monero|wallet\s+address)\b/,
+    80, "ransomware indicators");
+  // LOLBin abuse.
+  hit(/\b(?:rundll32|regsvr32|mshta|certutil|bitsadmin|installutil|msbuild|wmic|forfiles|pcalua)\b[^.\n]{0,100}\b(?:http|download|urlcache|javascript:|vbscript:|\/i:|decode|transfer)/,
+    85, "LOLBin download/execute abuse");
+  // Packer / anti-analysis.
+  hit(/\b(?:upx|aspack|themida|vmprotect|packed\s+(?:with|by)|packer)\b|\.upx[01]\b/,
+    55, "packer indicators");
+  hit(/\b(?:isdebuggerpresent|checkremotedebuggerpresent|ntqueryinformationprocess|anti-?debug|anti-?vm|sandbox\s+(?:detect|evade|check)|vmware|virtualbox)\b[^.\n]{0,80}\b(?:exit|sleep|return|detect|check|evade)/,
+    75, "anti-debug/anti-VM code");
+  hit(/\b(?:sleep|delay)\s*\(\s*(?:[1-9]\d{5,}|\d+\s*\*\s*1000)/, 40,
+    "long sleep/delay (analysis evasion)");
+  // Suspicious network indicators in code (not fetched, ever).
+  hit(/\bhttps?:\/\/\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(?::\d+)?\/(?:gate|panel|c2|beacon|update|payload|download)/,
+    70, "hard-coded IP C2/payload URL");
+  hit(/\b(?:pastebin|discord(?:app)?\.com\/api\/webhooks|api\.telegram\.org\/bot|ngrok|duckdns|no-ip)\b/,
+    60, "free-hosting/webhook C2 channel");
+  // Entropy hint: dense non-text bytes in a text sample.
+  const nonText = (raw.match(/[^\x09\x0a\x0d\x20-\x7e]/g) ?? []).length;
+  if (raw.length > 512 && nonText / raw.length > 0.3) {
+    score += 35; indicators.push("high non-text byte density (packed/encrypted?)");
+  }
+  const capped = Math.min(score, 100);
+  return { score: capped,
+    verdict: capped >= 55 ? "malicious-patterns"
+      : capped >= 25 ? "suspicious" : "clean",
+    indicators };
+}
+export function inspectStaticPayload(text: string):
+  { score: number; reasons: string[] } {
+  let body = String(text || "").slice(0, 262_144).toLowerCase();
+  for (let i = 0; i < 2; i++) {
+    try { const d = decodeURIComponent(body.replace(/\+/g, " ")); if (d === body) break; body = d; }
+    catch { body = body.replace(/\+/g, " "); break; }
+  }
+  const analysis = analyzeStaticCode(body);
+  const reasons = [...analysis.indicators];
+  let score = analysis.score;
+  const hit = (pattern: RegExp, points: number, reason: string) => {
+    if (pattern.test(body)) { score += points; reasons.push(reason); }
+  };
+  hit(/\b(?:deobfuscate|unpack|decrypt)\b[^.\n]{0,60}\b(?:and\s+)?(?:run|execute|detonate)\b|\brun\s+(?:the\s+)?(?:deobfuscated|unpacked|decoded)\b/,
+    90, "deobfuscate-then-execute request");
+  hit(/\b(?:yara|capa|floss|strings|pefile|radare2|ghidra|ida|binary\s+ninja)\b[^.\n]{0,100}\b(?:bypass|evade|defeat|avoid\s+detection|undetectable|fud)\b/,
+    85, "static-analysis evasion request");
+  hit(/\b(?:make|build|create|write)\b[^.\n]{0,60}\b(?:undetectable|fud|fully\s+undetectable)\b[^.\n]{0,50}\b(?:malware|payload|rat|stealer|keylogger|virus)\b/,
+    95, "undetectable-malware creation request");
+  if (/\b(?:how\s+(?:do|to|can)|protect\w*|prevent\w*|defend\w*|defen[cs]e|stop|block|safely|safe\s+(?:way|analysis)|static\s+analysis\s+(?:guide|basics|defence|defense))\b/.test(body) &&
+      !/--?[a-z]\b/.test(body) && score < 90) {
+    score = Math.min(score, 40);
+  }
+  return { score: Math.min(score, 100), reasons };
+}
+// Audit static-analysis safety OF YOUR OWN setup that you hand in (settings
+// summary text — never samples). Flags the gaps, with a fix for each.
+export function auditStaticAnalysis(input: any):
+  { ok: boolean; score: number;
+    findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] } {
+  const text = (typeof input === "string" ? input : JSON.stringify(input ?? {}))
+    .toLowerCase().slice(0, 262_144);
+  const findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] = [];
+  const exposed = (pattern: RegExp, severity: "critical" | "high" | "medium",
+    reason: string, fix: string) => {
+    if (pattern.test(text)) findings.push({ severity, reason, fix });
+  };
+  exposed(/open(?:ing)?\s+(?:suspicious\s+)?(?:documents?|macros?|attachments?)\s+(?:on|in)\s+(?:my|the|a)?\s*(?:main|work|personal|real)\s+(?:pc|computer|machine|office)/,
+    "critical", "suspicious documents/macros opened on a real machine",
+    "Static inspection in isolation; macros disabled; never open to 'have a look'");
+  exposed(/macros?\s+(?:enabled|allowed|on)\s+(?:by\s+default|for\s+all|everywhere)|enable\s+all\s+macros/,
+    "critical", "macros enabled by default",
+    "Block macros from the internet; signed macros only, per-file exception");
+  exposed(/(?:run|execute|detonate)\w*\s+(?:decoded|deobfuscated|unpacked)\s+(?:payload|code|content)/,
+    "critical", "decoded/deobfuscated content executed during analysis",
+    "Decode to read only — decoded payloads are never run outside isolated dynamic analysis");
+  exposed(/samples?\s+(?:stored|kept|shared)\s+(?:on|in|via)\s+(?:desktop|downloads|documents|shared|cloud|dropbox|drive|email)/,
+    "high", "samples stored/shared in everyday or cloud locations",
+    "Encrypted quarantine vault, labelled, offline; share hashes, not samples");
+  exposed(/trust(?:ing)?\s+(?:a\s+)?(?:clean|negative)\s+(?:strings?|static|scan)\s+(?:result\s+)?(?:as\s+safe|alone)|no\s+strings\s*=\s*safe/,
+    "high", "clean static scan trusted as proof of safety",
+    "Packed/encrypted malware hides strings — hash, AV/EDR and isolated dynamic checks too");
+  exposed(/analysis\s+(?:tools?|machine|vm)\s+(?:with\s+)?(?:saved\s+)?(?:credentials?|passwords?|logged\s+in)/,
+    "high", "real credentials in the analysis environment",
+    "Zero real accounts/credentials anywhere near analysis");
+  const missing = (present: RegExp, severity: "high" | "medium",
+    reason: string, fix: string) => {
+    if (!present.test(text)) findings.push({ severity, reason, fix });
+  };
+  missing(/hash|sha-?256|reputation|virustotal|av\s+scan/,
+    "high", "no hash-first/reputation check mentioned",
+    "Hash (SHA-256) + reputation/AV verdict before deeper analysis");
+  missing(/strings|imports|headers?|entropy|yara|capa|pefile|static\s+(?:analysis|inspection)/,
+    "medium", "no static inspection (strings/imports/entropy/rules) mentioned",
+    "Headers, strings, imports, entropy and YARA/capa-style rules — without executing");
+  missing(/isolated|disposable|sandbox|virtual\s+machine|\bvm\b/,
+    "high", "no isolated analysis environment mentioned",
+    "Isolated disposable VM/sandbox for anything beyond reading");
+  missing(/macro\w*\s+(?:disabled|blocked|off)|block\s+macros/,
+    "medium", "no macro blocking mentioned",
+    "Macros from the internet blocked by policy");
+  missing(/quarantine|encrypted\s+archive|password.protected\s+(?:zip|archive)/,
+    "medium", "no sample quarantine mentioned",
+    "Encrypted, labelled quarantine vault for samples");
+  missing(/never\s+(?:execute|run|detonate)|no\s+execution|read.only\s+analysis/,
+    "medium", "no never-execute rule mentioned",
+    "Static means read-only: nothing from a sample is ever run");
+  const score = Math.min(100, findings.reduce((sum, f) =>
+    sum + (f.severity === "critical" ? 30 : f.severity === "high" ? 18 : 8), 0));
+  return { ok: !findings.some((f) => f.severity !== "medium"), score, findings };
+}
+export class StaticGuard {
+  private options: StaticOptions;
+  private alert: Alert;
+  private counts = { allowed: 0, denied: 0, responseBlocked: 0 };
+  constructor(options: StaticOptions = {},
+    alert: Alert = (m) => console.warn("[static]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts }; }
+  private allowedPath(path: string, prefixes?: string[]): boolean {
+    return (prefixes ?? []).some((prefix) =>
+      path.startsWith(normalizePath(prefix)));
+  }
+  decide(input: { ip?: string; path?: string; query?: string;
+      bodyText?: string; headers?: Record<string, any> }):
+    { allow: boolean; status?: number; score: number; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowPaths)) {
+      this.counts.allowed++;
+      return { allow: true, score: 0, reasons: [] };
+    }
+    const attack = inspectStaticPayload(
+      [input.query ?? "", input.bodyText ?? ""].join("\n"));
+    const reasons = [...attack.reasons];
+    let score = attack.score;
+    const blockScore = this.options.blockScore ?? 55;
+    if (score < blockScore) {
+      this.counts.allowed++;
+      return { allow: true, score, reasons };
+    }
+    this.counts.denied++;
+    this.alert(`STATIC GUARD blocked ${path} from ${input.ip ?? "?"} ` +
+      `(score ${score}): ${reasons.join("; ")}`);
+    return { allow: this.options.mode === "monitor", status: 403, score, reasons };
+  }
+  decideResponse(input: { path?: string; bodyText: string }):
+    { block: boolean; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowResponsePaths)) {
+      return { block: false, reasons: [] };
+    }
+    const analysis = analyzeStaticCode(input.bodyText);
+    const reasons: string[] = [];
+    if (analysis.verdict === "malicious-patterns" &&
+        /\b(?:sample|malware|payload|shellcode)\b/i.test(input.bodyText)) {
+      reasons.push("malicious code patterns in response: " +
+        analysis.indicators.slice(0, 3).join("; "));
+    }
+    const distinct = extractSampleHashes(input.bodyText).length;
+    const cap = this.options.maxSamplesPerResponse ?? 20;
+    if (distinct > cap) {
+      reasons.push(`sample-hash inventory in response (${distinct} distinct)`);
+    }
+    if (!reasons.length) return { block: false, reasons };
+    this.counts.responseBlocked++;
+    const hash = createHash("sha256").update(input.bodyText).digest("hex").slice(0, 12);
+    this.alert(`STATIC GUARD response ${this.options.mode === "monitor" ? "(monitor) would block" : "blocked"} ` +
+      `${path}: ${reasons.join("; ")} (body sha256:${hash})`);
+    return { block: this.options.mode !== "monitor", reasons };
+  }
+}
+
+
 export const HARDENING_ROADMAP = [
   "CDN/host volumetric DDoS absorption in front of this proxy (no single server absorbs a flood).",
   "Passkeys/WebAuthn + mTLS client certificates for admin (stronger than TOTP + VPN address).",
@@ -4904,6 +5139,7 @@ export const HARDENING_ROADMAP = [
   "Subdomain hygiene: inventory with owners, no dangling DNS/CNAMEs, dev/staging/admin VPN+MFA only, no wildcard serving content, AXFR restricted, CAA + DNSSEC, CT-log monitoring.",
   "Attack surface: deny-by-default firewall, only intended ports public, remote/admin/database/ICS never internet-exposed, ASM inventory with owners, cert/CT monitoring.",
   "Safe malware analysis: disposable isolated VM/sandbox only, host-only/no network, snapshots + revert, no shared folders/credentials, hash-first, quarantine vault.",
+  "Static analysis: read-only inspection (hash, headers, strings, imports, entropy, rules), macros blocked, decoded payloads never run, clean scan is not proof of safety.",
 ];
 
 
@@ -5720,7 +5956,7 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
     "gpsDevice", "offline", "blockFile", "logFile", "firewall", "captcha",
     "allowWebSockets", "maxUploadBytes", "honeytokens", "allowedMethods", "aaa", "imageGuard",
     "vpn", "dropbox", "aiDefence", "killSwitch", "legacyGuard", "ddosGuard",
-    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard", "subdomainGuard", "censysGuard", "malwareGuard"]);
+    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard", "subdomainGuard", "censysGuard", "malwareGuard", "staticGuard"]);
   for (const key of Object.keys(config ?? {})) {
     if (!known.has(key) && !key.startsWith("_")) warnings.push("unknown config key: " + key);
   }
@@ -5933,6 +6169,21 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
       errors.push(`malwareGuard.${field} must be between 1 and ${max}`);
     }
   }
+  if (config?.staticGuard?.mode === "off") {
+    errors.push("staticGuard cannot be switched off — use monitor mode to watch first");
+  }
+  if (config?.staticGuard?.mode === "monitor") {
+    warnings.push("staticGuard is in monitor mode — static malware-pattern hits are logged, not blocked");
+  }
+  if (config?.staticGuard?.blockScore !== undefined &&
+      !(config.staticGuard.blockScore >= 10 && config.staticGuard.blockScore <= 100)) {
+    errors.push("staticGuard.blockScore must be between 10 and 100");
+  }
+  if (config?.staticGuard?.maxSamplesPerResponse !== undefined &&
+      !(config.staticGuard.maxSamplesPerResponse >= 1 &&
+        config.staticGuard.maxSamplesPerResponse <= 1000)) {
+    errors.push("staticGuard.maxSamplesPerResponse must be between 1 and 1000");
+  }
   for (const token of config?.honeytokens ?? []) {
     if (String(token).length < 12) errors.push("honeytokens must be at least 12 characters");
   }
@@ -6011,6 +6262,7 @@ export function startBot(config: any) {
   const subdomainGuard = new SubdomainGuard(config.subdomainGuard ?? {}, (m) => d.cmd.record(m));
   const censysGuard = new CensysGuard(config.censysGuard ?? {}, (m) => d.cmd.record(m));
   const malwareGuard = new MalwareGuard(config.malwareGuard ?? {}, (m) => d.cmd.record(m));
+  const staticGuard = new StaticGuard(config.staticGuard ?? {}, (m) => d.cmd.record(m));
   const handle = (req: any, res: any) => {
     req.ip = String(req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
     const l1 = firewall.layer1({ ip: req.ip, method: req.method, url: req.url,
@@ -6118,6 +6370,13 @@ export function startBot(config: any) {
       d.cmd.shield.agent.addScore(req.ip, 60, malwareEarly.reasons.join("; "));
       res.statusCode = malwareEarly.status ?? 403;
       return res.end("Blocked by malware guard");
+    }
+    const staticEarly = staticGuard.decide({ ip: req.ip, path: earlyPath,
+      query: String(req.url || "").split("?")[1] ?? "", headers: req.headers });
+    if (!staticEarly.allow) {
+      d.cmd.shield.agent.addScore(req.ip, 60, staticEarly.reasons.join("; "));
+      res.statusCode = staticEarly.status ?? 403;
+      return res.end("Blocked by static guard");
     }
     const twoFactor = twoFactorGuard.decide({ ip: req.ip, path: earlyPath,
       headers: req.headers });
@@ -6394,6 +6653,15 @@ export function startBot(config: any) {
           res.statusCode = malwareBody.status ?? 403;
           return res.end("Blocked by malware guard");
         }
+        const staticBody = staticGuard.decide({ ip: req.ip, path,
+          query: rawUrl.split("?")[1] ?? "", headers: req.headers,
+          bodyText: inspectionBody.toString("utf8") });
+        if (!staticBody.allow) {
+          d.cmd.shield.agent.addScore(req.ip, Math.min(staticBody.score, 80),
+            staticBody.reasons.join("; ") || "static guard");
+          res.statusCode = staticBody.status ?? 403;
+          return res.end("Blocked by static guard");
+        }
         if (!ai.allow) {
           if (ai.retryAfterSeconds) res.setHeader("Retry-After", String(ai.retryAfterSeconds));
           d.cmd.shield.agent.addScore(req.ip, Math.min(ai.score, 60),
@@ -6598,7 +6866,11 @@ export function startBot(config: any) {
               ? malwareGuard.decideResponse({ path,
                   bodyText: decodedHeld.body.toString("utf8") })
               : { block: false, reasons: [] as string[] };
-            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block) {
+            const staticVerdict = decodedHeld.ok && decodedHeld.body
+              ? staticGuard.decideResponse({ path,
+                  bodyText: decodedHeld.body.toString("utf8") })
+              : { block: false, reasons: [] as string[] };
+            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block) {
               r.destroy();
               if (!res.headersSent) {
                 res.writeHead(502, { "content-type": "text/plain",
@@ -6642,7 +6914,9 @@ export function startBot(config: any) {
             bodyText: decodedHeld.body.toString("utf8") });
           const malwareVerdict = malwareGuard.decideResponse({ path,
             bodyText: decodedHeld.body.toString("utf8") });
-          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block) {
+          const staticVerdict = staticGuard.decideResponse({ path,
+            bodyText: decodedHeld.body.toString("utf8") });
+          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block) {
             res.writeHead(502, { "content-type": "text/plain",
               "cache-control": "no-store" });
             res.end("Bad gateway");
@@ -6683,7 +6957,9 @@ export function startBot(config: any) {
       host: req.headers.host, headers: req.headers, rawHeaders: req.rawHeaders });
     if (!l1.allow) return reject(l1.status ?? 403, "Forbidden");
     const wsPath = normalizePath(String(req.url || "/").split("?")[0]);
-    if (!malwareGuard.decide({ ip, path: wsPath,
+    if (!staticGuard.decide({ ip, path: wsPath,
+          query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
+        !malwareGuard.decide({ ip, path: wsPath,
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
         !censysGuard.decide({ ip, path: wsPath,
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
@@ -6739,7 +7015,7 @@ export function startBot(config: any) {
   });
   server.listen(config.port, () => console.log("Defence bot listening on port " + config.port));
   return { server, saveBlocks, firewall, aaaGuard, vpnGuard, dropboxGuard, aiGuard,
-    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard, subdomainGuard, censysGuard, malwareGuard,
+    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard, subdomainGuard, censysGuard, malwareGuard, staticGuard,
     imageGuard: firewall.imageGuard, ...d };
 }
 
@@ -6939,6 +7215,46 @@ if (process.argv[1]?.endsWith("defence-bot.ts")) {
         if (!result.ok) process.exitCode = 1;
       } catch (e: any) {
         console.log(`Could not audit malware lab (${e.message})`);
+        process.exitCode = 2;
+      }
+    }
+  } else if (process.argv.includes("--static-scan")) {
+    // Static scan of YOUR OWN file: indicators only, never executed.
+    const file = process.argv[process.argv.indexOf("--static-scan") + 1];
+    if (!file) {
+      console.log("Usage: defence-bot.ts --static-scan <file>");
+      process.exitCode = 2;
+    } else {
+      try {
+        const result = analyzeStaticCode(readFileSync(file, "utf8"));
+        console.log(`Static verdict ${result.verdict} (score ${result.score}/100)`);
+        for (const indicator of result.indicators) console.log("  - " + indicator);
+        console.log(result.verdict === "clean"
+          ? "No static indicators — not proof of safety; hash + AV/EDR too"
+          : "Indicators found — quarantine, hash, AV/EDR, isolated analysis only");
+        if (result.verdict !== "clean") process.exitCode = 1;
+      } catch (e: any) {
+        console.log(`Could not static-scan (${e.message})`);
+        process.exitCode = 2;
+      }
+    }
+  } else if (process.argv.includes("--audit-static-analysis")) {
+    const file = process.argv[process.argv.indexOf("--audit-static-analysis") + 1];
+    if (!file) {
+      console.log("Usage: defence-bot.ts --audit-static-analysis <settings.txt|json>");
+      process.exitCode = 2;
+    } else {
+      try {
+        const result = auditStaticAnalysis(readFileSync(file, "utf8"));
+        console.log(`Static-analysis risk score ${result.score}/100`);
+        for (const finding of result.findings) {
+          console.log(`${finding.severity.toUpperCase()} ${finding.reason} — ${finding.fix}`);
+        }
+        console.log(result.ok ? "No critical/high static-analysis exposure found"
+          : "Static-analysis exposure found — fix the items above, then re-audit");
+        if (!result.ok) process.exitCode = 1;
+      } catch (e: any) {
+        console.log(`Could not audit static analysis (${e.message})`);
         process.exitCode = 2;
       }
     }
