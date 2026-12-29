@@ -227,5 +227,12 @@
     "allowResponsePaths": [],
     "maxDistinctNumbersPerHour": 20,
     "maxPhonesPerResponse": 10
+  },
+  "defenceToolsGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "maxFindingsPerResponse": 20
   }
 }

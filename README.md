@@ -466,6 +466,30 @@ keys, webhooks or admin users):
   freeze and never sharing codes are the backstops.
   `whatsappGuard.allowPaths` is for authorised training/support pages;
   monitor mode logs first; it cannot be switched off.
+- **Defence Tools Guard (Vulhub, capa, CyberChef, mitmproxy, TruffleHog,
+  PayloadsAllTheThings, Web Check, Sigma, SysReptor, Exegol)** — these
+  are mostly defender/testing tools; this layer blocks their misuse:
+  vulnerable labs exposed/aimed at targets, capa used to make malware
+  undetectable, secrets/stolen data pasted into CyberChef, mitmproxy
+  interception of others, TruffleHog harvesting verified secrets from
+  other people's repos, payload catalogues aimed at a target/WAF,
+  Web Check recon of someone else's site, Sigma detection
+  evasion/disabling, SysReptor/pentest-report theft, and Exegol aimed
+  at production/targets — in path, query, headers and body, including
+  WebSocket upgrades; defence discussion passes. Responses leaking
+  pentest-report findings, verified-secret results, exposed-lab or
+  recon reports, Exegol workspace material, or bulk findings are
+  blocked (hash-only logging). `auditDefenceTools()` /
+  `--audit-defence-tools <file>` audits your own lab hygiene: lab
+  isolation, local-only CyberChef, secret rotation/scanning, Sigma
+  tuning, report access control, authorised scope and capa
+  corroboration, with a fix for each. It never runs a lab, scans,
+  intercepts, harvests secrets, evades detection or attacks anyone.
+  Honest limit: pattern defence-in-depth — isolation, authorisation,
+  least privilege, protected evidence and rotation are the backstops.
+  `defenceToolsGuard.allowPaths` is for your own authorised
+  lab/training endpoints; monitor mode logs first; it cannot be
+  switched off.
 - **2FA security (for the user)** — two parts. (1) Owner/admin: the TOTP
   authenticator gate now does **step-up** — sensitive/persistence changes
   (API keys, webhooks, roles, backups…) need a *fresh* 2FA pass within
@@ -560,10 +584,10 @@ node --experimental-strip-types defence-bot.ts --mfa-setup  # prints your MFA se
 2. Set secrets as environment variables — never in code or Git:
    `LOG_KEY` and `MFA_SECRET`, each 32+ characters. Optional: `KILL_SWITCH_KEY` (owner kill switch), `VPN_DEVICE_KEY` (device assertions), `DROPBOX_APP_SECRET` (Dropbox webhooks), `AAA_KEY` (role assertions).
 3. `npm start` — then test on staging before real traffic.
-4. `npm test` — 145 test groups, including live proxy + MFA/2FA + every
+4. `npm test` — 149 test groups, including live proxy + MFA/2FA + every
    guard (Agent, Credential, Image, VPN, Dropbox, AI/kill switch,
    Legacy/DDoS, Sentinel, Clone, Secret/Shell, AD Paths, Exploit, SQL,
-   OSINT Privacy, Subdomains, Censys, Malware, Static, Scam, Video Tools, WhatsApp)
+   OSINT Privacy, Subdomains, Censys, Malware, Static, Scam, Video Tools, WhatsApp, Defence Tools)
    + cross-site/cookie tests.
 
 Optional config: `vpn` (`networks`, named `peers` with expiry/scope, `requireForPersistence`, `requireDeviceAssertion`), `dropbox` (`webhookPaths`, `blockSensitivePublicLinks`), `aiDefence` (`maxRequestsPerMinute`, `maxPromptChars`, `aiPaths`), `killSwitch` (`path`, `autoEngageOnSwarm`, `autoReleaseMinutes`), `legacyGuard` (`allowPathPrefixes`), `ddosGuard` (flood limits), `sentinel` (`inspectAllWrites`, `maxDecodedBytes`, `maxCompressionRatio`, `maxResponseInspectBytes`, `allowResponsePaths`, `blockStackTraces`), `cloneGuard` (`blockScore`, `allowPaths`), `secretShellGuard` (`blockScore`, `allowPaths`, `allowResponsePaths`), `adminNetwork` (admin only from your VPN range, CIDR

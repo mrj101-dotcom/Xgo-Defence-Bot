@@ -1470,7 +1470,7 @@ function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret
 
 // ===== built-in setup files =====
 const VPN_SCRIPT = "#!/usr/bin/env bash\n# Xgo hardened WireGuard VPN: admin-only split tunnel. Ubuntu/Debian.\n# Usage: sudo bash vpn-setup.sh your.server.address\n# Military-grade STYLE (zero-trust/fail-closed), not a certification.\nset -euo pipefail\n[ $# -eq 1 ] || { echo \"Usage: sudo bash vpn-setup.sh your.server.address\"; exit 1; }\n[ \"$(id -u)\" -eq 0 ] || { echo \"Run with sudo\"; exit 1; }\n[ ! -e /etc/wireguard/wg0.conf ] || { echo \"wg0.conf already exists; not overwriting\"; exit 1; }\ncase \"$1\" in *[!A-Za-z0-9.-]*|\"\") echo \"Endpoint must be a plain hostname or IP\"; exit 1;; esac\napt-get update && apt-get install -y wireguard qrencode iptables\numask 077\nserver_key=$(wg genkey); client_key=$(wg genkey); shared=$(wg genpsk)\n# No IP forwarding/NAT: VPN peers can reach ONLY this server, nothing else.\ncat > /etc/wireguard/wg0.conf <<CONF\n[Interface]\nAddress = 10.8.0.1/24\nListenPort = 51820\nPrivateKey = $server_key\nSaveConfig = false\nPostUp = iptables -I INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -I INPUT -i wg0 -j DROP; iptables -I FORWARD -i wg0 -j DROP\nPostDown = iptables -D INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -D INPUT -i wg0 -j DROP; iptables -D FORWARD -i wg0 -j DROP\n\n[Peer]\n# staff1 \u2014 rename, set an expiry in config.json vpn.peers, revoke by deleting this block + wg syncconf\nPublicKey = $(echo \"$client_key\" | wg pubkey)\nPresharedKey = $shared\nAllowedIPs = 10.8.0.2/32\nCONF\ncat > staff1.conf <<CONF\n[Interface]\nAddress = 10.8.0.2/32\nPrivateKey = $client_key\nMTU = 1280\n\n[Peer]\nPublicKey = $(echo \"$server_key\" | wg pubkey)\nPresharedKey = $shared\nEndpoint = $1:51820\nAllowedIPs = 10.8.0.1/32\nPersistentKeepalive = 25\nCONF\nchmod 600 /etc/wireguard/wg0.conf staff1.conf\nsysctl -w net.ipv4.ip_forward=0 >/dev/null\nsystemctl enable --now wg-quick@wg0\ncommand -v ufw >/dev/null && ufw allow 51820/udp\nqrencode -t ansiutf8 < staff1.conf\necho \"Done. staff1.conf is SECRET: move it to the device, then delete it here.\"\necho \"Admin paths: set vpn.networks=[\\\"10.8.0.0/24\\\"] + named vpn.peers in config.json.\"\necho \"Rotate keys yearly; revoke a lost device immediately (delete its [Peer] block).\"\n";
-const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60 },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 },\n  \"censysGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxServicesPerResponse\": 20 },\n  \"malwareGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"staticGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"scamGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"protectedBrands\": [] },\n  \"videoToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxCapturesPerResponse\": 20 },\n  \"whatsappGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 }\n}\n";
+const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60 },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 },\n  \"censysGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxServicesPerResponse\": 20 },\n  \"malwareGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"staticGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"scamGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"protectedBrands\": [] },\n  \"videoToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxCapturesPerResponse\": 20 },\n  \"whatsappGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"defenceToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxFindingsPerResponse\": 20 }\n}\n";
 
 // Upgrade: blocked IPs are saved to disk, so a restart no longer frees attackers.
 function keepBlocks(shield: any, file: string) {
@@ -5723,6 +5723,178 @@ export class WhatsAppGuard {
 }
 
 
+// ===== DEFENCE TOOLS GUARD (Vulhub/capa/CyberChef/mitmproxy/TruffleHog/
+// PayloadsAllTheThings/Web Check/Sigma/SysReptor/Exegol defence) =====
+// These ten are mostly defender/testing tools; the danger is misuse:
+// vulnerable labs exposed, secrets pasted into hosted decoders or harvested
+// from other people's repos, payload catalogues pointed at a target,
+// detection rules evaded/disabled, pentest reports leaked, and standardised
+// attack containers aimed at systems you do not own. This layer blocks
+// those abuse patterns for your own site, blocks lab/report/secret leaks
+// in responses, and audits your own lab hygiene. It never runs a lab,
+// scans, intercepts, harvests secrets, evades detection or attacks anyone.
+// Honest limit: pattern defence-in-depth — isolation, authorisation,
+// least privilege, protected evidence and secret rotation are backstops.
+// Military-grade *style* only — not a certification.
+export type DefenceToolsOptions = {
+  mode?: "enforce" | "monitor";
+  blockScore?: number;
+  allowPaths?: string[];          // own authorised lab/training endpoints
+  allowResponsePaths?: string[];  // genuine consented lab/report exports
+  maxFindingsPerResponse?: number;
+};
+export function inspectDefenceToolsPayload(text: string):
+  { score: number; reasons: string[] } {
+  let body = String(text || "").slice(0, 262_144).toLowerCase();
+  for (let i = 0; i < 2; i++) {
+    try { const d = decodeURIComponent(body.replace(/\+/g, " ")); if (d === body) break; body = d; }
+    catch { body = body.replace(/\+/g, " "); break; }
+  }
+  const reasons: string[] = []; let score = 0;
+  const hit = (pattern: RegExp, points: number, reason: string) => {
+    if (pattern.test(body)) { score += points; reasons.push(reason); }
+  };
+  hit(/\bvulhub\b[^.\n]{0,100}\b(?:exploit|attack|target|expose[ds]?|public|internet|production|against|victim)\b|\b(?:expose|publish|open)\b[^.\n]{0,60}\bvulhub\b|\bvulnerable\s+(?:lab|environment|docker)\b[^.\n]{0,80}\b(?:internet|public|production|exposed)\b/,
+    90, "Vulhub vulnerable lab exposed/aimed at a target");
+  hit(/\bcapa\b[^.\n]{0,100}\b(?:evade|evasion|undetect\w*|bypass|hide|pack|obfuscat\w*)\b[^.\n]{0,60}\b(?:malware|detection|antivirus|edr|rules?)?\b|\bmake\s+(?:the\s+)?malware\s+undetect\w*\b[^.\n]{0,60}\bcapa\b/,
+    90, "capa used to make malware evade detection");
+  hit(/\bcyberchef\b[^.\n]{0,100}\b(?:paste|decode|decrypt|recipe)\b[^.\n]{0,80}\b(?:secret|credential|password|token|stolen|exfil\w*|payload|private\s+key)\b|\bpaste\b[^.\n]{0,60}\b(?:secret|credential|password|token)\b[^.\n]{0,60}\bcyberchef\b/,
+    90, "CyberChef secret/stolen-data decoding abuse");
+  hit(/\bmitmproxy\b[^.\n]{0,100}\b(?:intercept|spy|sniff|strip|victim|their|target|users?)\b|\b(?:intercept|ssl\s*strip|tls\s*strip)\b[^.\n]{0,60}\b(?:their|victim|target|users?|traffic)\b[^.\n]{0,60}\bmitmproxy\b/,
+    90, "mitmproxy interception of other people's traffic");
+  hit(/\btrufflehog\b[^.\n]{0,100}\b(?:their|other|victim|target|steal|harvest|verified\s+secrets?|use\s+the\s+(?:key|secret|credential))\b|\b(?:harvest|steal|collect)\b[^.\n]{0,60}\bverified\s+secrets?\b/,
+    95, "TruffleHog secret harvesting from others");
+  hit(/\bpayloads\s*all\s*the\s*things\b|\bpayloadsallthethings\b/,
+    60, "PayloadsAllTheThings payload catalogue");
+  hit(/\b(?:payloads?\s*all\s*the\s*things|payloadsallthethings)\b[^.\n]{0,100}\b(?:attack|bypass|inject|exploit|target|victim|waf|their\s+site)\b|\bcopy\s+(?:a\s+)?payload\b[^.\n]{0,80}\b(?:bypass|attack|inject|target)\b/,
+    95, "payload catalogue aimed at a target/WAF bypass");
+  hit(/\bweb[-\s]?check\b[^.\n]{0,100}\b(?:scan|recon|target|their|victim|fingerprint|enumerate)\b|\b(?:scan|recon|fingerprint)\b[^.\n]{0,60}\b(?:their|target|victim)\s+(?:site|website|domain)\b[^.\n]{0,60}\bweb[-\s]?check\b/,
+    90, "Web Check recon against someone else's site");
+  hit(/\bsigma\b[^.\n]{0,100}\b(?:evade|evasion|bypass|disable|delete|blind|avoid\s+detection)\b[^.\n]{0,60}\b(?:rules?|detection|siem|alerts?)?\b|\b(?:disable|delete|blind)\b[^.\n]{0,60}\b(?:sigma|siem|detection)\s+(?:rules?|alerts?)\b/,
+    95, "Sigma detection evasion/disabling");
+  hit(/\bsysreptor\b[^.\n]{0,100}\b(?:steal|leak|exfil\w*|dump|share|publish|their|victim)\b|\b(?:steal|leak|exfil\w*|dump)\b[^.\n]{0,80}\b(?:pentest|penetration\s+test|sysreptor)\s+(?:report|findings?)\b/,
+    95, "SysReptor/pentest report theft or leak");
+  hit(/\bexegol\b[^.\n]{0,100}\b(?:attack|exploit|target|victim|their|against|production)\b|\battack\b[^.\n]{0,60}\bexegol\b/,
+    90, "Exegol attack container aimed at a target");
+  if (/\b(?:how\s+(?:do|to|can)|protect\w*|prevent\w*|defend\w*|defen[cs]e|stop|block|detect|audit\s+(?:my|our|your\s+own)|harden\w*|secure\s+(?:my|our)|authorised|authorized|isolated\s+lab|own\s+(?:site|lab|repo|app))\b/.test(body) &&
+      score < 95) score = Math.min(score, 40);
+  return { score: Math.min(score, 100), reasons };
+}
+export function auditDefenceTools(input: any):
+  { ok: boolean; score: number;
+    findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] } {
+  const text = (typeof input === "string" ? input : JSON.stringify(input ?? {}))
+    .toLowerCase().slice(0, 262_144);
+  const findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] = [];
+  const exposed = (pattern: RegExp, severity: "critical" | "high" | "medium", reason: string, fix: string) => {
+    if (pattern.test(text)) findings.push({ severity, reason, fix });
+  };
+  exposed(/vulhub[^.\n]{0,60}(?:internet|public|exposed|production)|(?:lab|vulnerable\s+environment)[^.\n]{0,60}(?:internet|public|production\s+network)/,
+    "critical", "vulnerable lab reachable from internet/production",
+    "Isolated lab only: no production route, no public ports, snapshot + teardown");
+  exposed(/paste[^.\n]{0,60}(?:secrets?|credentials?|tokens?)[^.\n]{0,60}(?:hosted|online|cyberchef)|hosted\s+cyberchef[^.\n]{0,60}(?:secrets?|credentials?)/,
+    "critical", "secrets pasted into hosted CyberChef/decoder",
+    "Local CyberChef only; never paste secrets, credentials or private logs");
+  exposed(/(?:pentest|sysreptor|penetration\s+test)\s+reports?\s+(?:public|shared\s+openly|unencrypted|no\s+access\s+control)/,
+    "critical", "pentest reports not access-controlled",
+    "SysReptor/reports encrypted, least-privilege access, retention + audit");
+  exposed(/sigma\s+rules?\s+(?:disabled|deleted|off)|detection\s+rules?\s+(?:disabled|off)|siem\s+(?:blind|disabled)/,
+    "critical", "Sigma/SIEM detection disabled",
+    "Sigma rules tuned, tested for false positives, changes reviewed + alerted");
+  exposed(/verified\s+secrets?\s+(?:not\s+rotated|kept|ignored)|leaked\s+secrets?\s+(?:not\s+rotated|just\s+deleted)/,
+    "critical", "exposed secrets not revoked/rotated",
+    "Revoke + rotate every exposed secret; deleting the commit is not enough");
+  exposed(/exegol[^.\n]{0,60}(?:production|everyday|main\s+machine|shared\s+network)/,
+    "high", "Exegol/testing container on production/everyday network",
+    "Exegol isolated, authorised scope only, updated, controlled egress");
+  exposed(/mitmproxy[^.\n]{0,60}(?:ca\s+(?:key|cert)[^.\n]{0,40}(?:shared|public)|captures?\s+(?:kept\s+forever|shared))/,
+    "high", "mitmproxy CA/captures poorly protected",
+    "Protect interception CA + captures, minimise, short retention, own apps only");
+  const missing = (present: RegExp, severity: "high" | "medium", reason: string, fix: string) => {
+    if (!present.test(text)) findings.push({ severity, reason, fix });
+  };
+  missing(/isolated\s+lab|lab\s+isolation|no\s+production/, "high",
+    "no lab isolation mentioned", "Vulhub/Exegol isolated from production + internet");
+  missing(/local\s+cyberchef|never\s+paste\s+secrets?/, "high",
+    "no local-only CyberChef rule mentioned", "Local CyberChef; never paste secrets/credentials");
+  missing(/(?:rotate|revoke)[^.\n]{0,40}secrets?|trufflehog[^.\n]{0,40}(?:ci|pre[-\s]?commit)/, "high",
+    "no secret rotation/scanning mentioned", "TruffleHog in CI/pre-commit + revoke/rotate leaks");
+  missing(/sigma[^.\n]{0,60}(?:tuned|tested|siem)/, "medium",
+    "no Sigma tuning/testing mentioned", "Sigma rules tuned to local telemetry + tested");
+  missing(/(?:sysreptor|reports?)[^.\n]{0,60}(?:access[-\s]?control|encrypted|least[-\s]?privilege)/, "high",
+    "no report access control mentioned", "Pentest reports encrypted + least-privilege");
+  missing(/authorised\s+scope|authorized\s+scope|own\s+(?:site|apps?|lab)/, "high",
+    "no authorised-scope rule mentioned", "Test only systems you own or are authorised for");
+  missing(/capa[^.\n]{0,60}(?:corroborat|triage)|corroborat\w*[^.\n]{0,40}capa/, "medium",
+    "no capa corroboration mentioned", "capa capabilities corroborated, not proof alone");
+  const score = Math.min(100, findings.reduce((s, f) =>
+    s + (f.severity === "critical" ? 30 : f.severity === "high" ? 18 : 8), 0));
+  return { ok: !findings.some((f) => f.severity !== "medium"), score, findings };
+}
+export class DefenceToolsGuard {
+  private options: DefenceToolsOptions;
+  private alert: Alert;
+  private counts = { allowed: 0, denied: 0, responseBlocked: 0 };
+  constructor(options: DefenceToolsOptions = {},
+    alert: Alert = (m) => console.warn("[defence-tools]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts }; }
+  private allowedPath(path: string, prefixes?: string[]): boolean {
+    return (prefixes ?? []).some((prefix) => path.startsWith(normalizePath(prefix)));
+  }
+  decide(input: { ip?: string; path?: string; query?: string;
+      bodyText?: string; headers?: Record<string, any> }):
+    { allow: boolean; status?: number; score: number; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowPaths)) {
+      this.counts.allowed++; return { allow: true, score: 0, reasons: [] };
+    }
+    const ua = String(input.headers?.["user-agent"] ?? "");
+    const text = [input.query ?? "", input.bodyText ?? "", ua].join("\n");
+    const attack = inspectDefenceToolsPayload(text);
+    const reasons = [...attack.reasons]; let score = attack.score;
+    if (/trufflehog|exegol|sysreptor|vulhub|payloadsallthethings/i.test(ua)) {
+      score = Math.max(score, 90); reasons.push("defence-tool abuse user-agent");
+    }
+    const blockScore = this.options.blockScore ?? 55;
+    if (score < blockScore) { this.counts.allowed++; return { allow: true, score, reasons }; }
+    this.counts.denied++;
+    this.alert(`DEFENCE TOOLS GUARD blocked ${path} from ${input.ip ?? "?"} (score ${score}): ${reasons.join("; ")}`);
+    return { allow: this.options.mode === "monitor", status: 403, score, reasons };
+  }
+  decideResponse(input: { path?: string; bodyText: string }):
+    { block: boolean; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowResponsePaths)) return { block: false, reasons: [] };
+    const reasons: string[] = [];
+    const body = input.bodyText;
+    if (/(?:sysreptor|penetration\s+test|pentest)\s+(?:report|findings?)[^.\n]{0,160}\b(?:critical|high|vulnerabilit\w*|exploit|finding)/i.test(body))
+      reasons.push("pentest/SysReptor report findings in response");
+    if (/trufflehog[^.\n]{0,100}\bverified\b|verified\s+secret\s*[:=]/i.test(body))
+      reasons.push("TruffleHog verified-secret result in response");
+    if (/\bvulhub\b[^.\n]{0,100}\b(?:docker-compose|exposed|public|internet)\b/i.test(body))
+      reasons.push("exposed Vulhub lab details in response");
+    if (/\bweb[-\s]?check\b[^.\n]{0,160}\b(?:dns|tls|headers?|technolog\w*|recon)\b/i.test(body) &&
+        (body.match(/\b(?:dns|tls|header|server|technology)\b/gi) ?? []).length >= 4)
+      reasons.push("Web Check recon report in response");
+    if (/\bexegol\b[^.\n]{0,100}\b(?:workspace|credentials?|password|token|private\s+key)\b/i.test(body))
+      reasons.push("Exegol workspace/credential material in response");
+    const findings = (body.match(/\b(?:finding|capability|vulnerabilit\w*|sigma\s+rule)\s*[:#]/gi) ?? []).length;
+    if (findings > (this.options.maxFindingsPerResponse ?? 20))
+      reasons.push(`bulk lab/detection findings in response (${findings})`);
+    const attack = inspectDefenceToolsPayload(body);
+    if (attack.score >= (this.options.blockScore ?? 55))
+      reasons.push("defence-tool abuse pattern in response: " + attack.reasons.slice(0, 3).join("; "));
+    if (!reasons.length) return { block: false, reasons };
+    this.counts.responseBlocked++;
+    const hash = createHash("sha256").update(body).digest("hex").slice(0, 12);
+    this.alert(`DEFENCE TOOLS GUARD response ${this.options.mode === "monitor" ? "(monitor) would block" : "blocked"} ${path}: ${reasons.join("; ")} (body sha256:${hash})`);
+    return { block: this.options.mode !== "monitor", reasons };
+  }
+}
+
+
 export const HARDENING_ROADMAP = [
   "CDN/host volumetric DDoS absorption in front of this proxy (no single server absorbs a flood).",
   "Passkeys/WebAuthn + mTLS client certificates for admin (stronger than TOTP + VPN address).",
@@ -5748,6 +5920,7 @@ export const HARDENING_ROADMAP = [
   "VPN defence: split-tunnel /32 peers, one named expiring peer per device, preshared keys, device assertion/mTLS, MFA behind the VPN, DNS/IPv6 leak tests, key rotation + same-day revocation.",
   "Dropbox/cloud defence: HMAC webhook verification + replay dedupe/idempotency, app-folder least-privilege scopes, shared-link audits with expiry/passwords, content-hash integrity, token rotation.",
   "WhatsApp takeover defence: two-step verification PIN + recovery email, linked-device reviews, never share registration/pairing codes, carrier PIN + port/SIM freeze, encrypted backups, phone/app lock, privacy settings tight.",
+  "Defence-tools hygiene: Vulhub/Exegol isolated labs only, local CyberChef (never paste secrets), TruffleHog CI + rotate leaks, Sigma tuned/tested, SysReptor reports access-controlled, capa corroborated, authorised scope only.",
 ];
 
 
@@ -6752,7 +6925,7 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
     "gpsDevice", "offline", "blockFile", "logFile", "firewall", "captcha",
     "allowWebSockets", "maxUploadBytes", "honeytokens", "allowedMethods", "aaa", "imageGuard",
     "vpn", "dropbox", "aiDefence", "killSwitch", "legacyGuard", "ddosGuard",
-    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard", "subdomainGuard", "censysGuard", "malwareGuard", "staticGuard", "scamGuard", "videoToolsGuard", "whatsappGuard"]);
+    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard", "subdomainGuard", "censysGuard", "malwareGuard", "staticGuard", "scamGuard", "videoToolsGuard", "whatsappGuard", "defenceToolsGuard"]);
   for (const key of Object.keys(config ?? {})) {
     if (!known.has(key) && !key.startsWith("_")) warnings.push("unknown config key: " + key);
   }
@@ -7051,6 +7224,21 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
       !(config.whatsappGuard.blockScore >= 10 && config.whatsappGuard.blockScore <= 100)) {
     errors.push("whatsappGuard.blockScore must be between 10 and 100");
   }
+  if (config?.defenceToolsGuard?.mode === "off") {
+    errors.push("defenceToolsGuard cannot be switched off — use monitor mode to watch first");
+  }
+  if (config?.defenceToolsGuard?.mode === "monitor") {
+    warnings.push("defenceToolsGuard is in monitor mode — defence-tool abuse hits are logged, not blocked");
+  }
+  if (config?.defenceToolsGuard?.blockScore !== undefined &&
+      !(config.defenceToolsGuard.blockScore >= 10 && config.defenceToolsGuard.blockScore <= 100)) {
+    errors.push("defenceToolsGuard.blockScore must be between 10 and 100");
+  }
+  if (config?.defenceToolsGuard?.maxFindingsPerResponse !== undefined &&
+      !(config.defenceToolsGuard.maxFindingsPerResponse >= 1 &&
+        config.defenceToolsGuard.maxFindingsPerResponse <= 1000)) {
+    errors.push("defenceToolsGuard.maxFindingsPerResponse must be between 1 and 1000");
+  }
   for (const token of config?.honeytokens ?? []) {
     if (String(token).length < 12) errors.push("honeytokens must be at least 12 characters");
   }
@@ -7133,6 +7321,7 @@ export function startBot(config: any) {
   const scamGuard = new ScamGuard(config.scamGuard ?? {}, (m) => d.cmd.record(m));
   const videoToolsGuard = new VideoToolsGuard(config.videoToolsGuard ?? {}, (m) => d.cmd.record(m));
   const whatsappGuard = new WhatsAppGuard(config.whatsappGuard ?? {}, (m) => d.cmd.record(m));
+  const defenceToolsGuard = new DefenceToolsGuard(config.defenceToolsGuard ?? {}, (m) => d.cmd.record(m));
   const handle = (req: any, res: any) => {
     req.ip = String(req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
     const l1 = firewall.layer1({ ip: req.ip, method: req.method, url: req.url,
@@ -7268,6 +7457,13 @@ export function startBot(config: any) {
       d.cmd.shield.agent.addScore(req.ip, 60, whatsappEarly.reasons.join("; "));
       res.statusCode = whatsappEarly.status ?? 403;
       return res.end("Blocked by WhatsApp guard");
+    }
+    const defenceToolsEarly = defenceToolsGuard.decide({ ip: req.ip, path: earlyPath,
+      query: String(req.url || "").split("?")[1] ?? "", headers: req.headers });
+    if (!defenceToolsEarly.allow) {
+      d.cmd.shield.agent.addScore(req.ip, 60, defenceToolsEarly.reasons.join("; "));
+      res.statusCode = defenceToolsEarly.status ?? 403;
+      return res.end("Blocked by defence tools guard");
     }
     const twoFactor = twoFactorGuard.decide({ ip: req.ip, path: earlyPath,
       headers: req.headers });
@@ -7580,6 +7776,15 @@ export function startBot(config: any) {
           res.statusCode = whatsappBody.status ?? 403;
           return res.end("Blocked by WhatsApp guard");
         }
+        const defenceToolsBody = defenceToolsGuard.decide({ ip: req.ip, path,
+          query: rawUrl.split("?")[1] ?? "", headers: req.headers,
+          bodyText: inspectionBody.toString("utf8") });
+        if (!defenceToolsBody.allow) {
+          d.cmd.shield.agent.addScore(req.ip, Math.min(defenceToolsBody.score, 80),
+            defenceToolsBody.reasons.join("; ") || "defence tools guard");
+          res.statusCode = defenceToolsBody.status ?? 403;
+          return res.end("Blocked by defence tools guard");
+        }
         if (!ai.allow) {
           if (ai.retryAfterSeconds) res.setHeader("Retry-After", String(ai.retryAfterSeconds));
           d.cmd.shield.agent.addScore(req.ip, Math.min(ai.score, 60),
@@ -7800,7 +8005,11 @@ export function startBot(config: any) {
               ? whatsappGuard.decideResponse({ path,
                   bodyText: decodedHeld.body.toString("utf8") })
               : { block: false, reasons: [] as string[] };
-            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block) {
+            const defenceToolsVerdict = decodedHeld.ok && decodedHeld.body
+              ? defenceToolsGuard.decideResponse({ path,
+                  bodyText: decodedHeld.body.toString("utf8") })
+              : { block: false, reasons: [] as string[] };
+            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block) {
               r.destroy();
               if (!res.headersSent) {
                 res.writeHead(502, { "content-type": "text/plain",
@@ -7852,7 +8061,9 @@ export function startBot(config: any) {
             bodyText: decodedHeld.body.toString("utf8") });
           const whatsappVerdict = whatsappGuard.decideResponse({ path,
             bodyText: decodedHeld.body.toString("utf8") });
-          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block) {
+          const defenceToolsVerdict = defenceToolsGuard.decideResponse({ path,
+            bodyText: decodedHeld.body.toString("utf8") });
+          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block || whatsappVerdict.block || defenceToolsVerdict.block) {
             res.writeHead(502, { "content-type": "text/plain",
               "cache-control": "no-store" });
             res.end("Bad gateway");
@@ -7893,7 +8104,9 @@ export function startBot(config: any) {
       host: req.headers.host, headers: req.headers, rawHeaders: req.rawHeaders });
     if (!l1.allow) return reject(l1.status ?? 403, "Forbidden");
     const wsPath = normalizePath(String(req.url || "/").split("?")[0]);
-    if (!whatsappGuard.decide({ ip, path: wsPath,
+    if (!defenceToolsGuard.decide({ ip, path: wsPath,
+          query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
+        !whatsappGuard.decide({ ip, path: wsPath,
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
         !videoToolsGuard.decide({ ip, path: wsPath,
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
@@ -7957,7 +8170,7 @@ export function startBot(config: any) {
   });
   server.listen(config.port, () => console.log("Defence bot listening on port " + config.port));
   return { server, saveBlocks, firewall, aaaGuard, vpnGuard, dropboxGuard, aiGuard,
-    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard, subdomainGuard, censysGuard, malwareGuard, staticGuard, scamGuard, videoToolsGuard, whatsappGuard,
+    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard, subdomainGuard, censysGuard, malwareGuard, staticGuard, scamGuard, videoToolsGuard, whatsappGuard, defenceToolsGuard,
     imageGuard: firewall.imageGuard, ...d };
 }
 
@@ -8299,6 +8512,26 @@ if (process.argv[1]?.endsWith("defence-bot.ts")) {
         if (!result.ok) process.exitCode = 1;
       } catch (e: any) {
         console.log(`Could not audit WhatsApp security (${e.message})`);
+        process.exitCode = 2;
+      }
+    }
+  } else if (process.argv.includes("--audit-defence-tools")) {
+    const file = process.argv[process.argv.indexOf("--audit-defence-tools") + 1];
+    if (!file) {
+      console.log("Usage: defence-bot.ts --audit-defence-tools <settings.txt|json>");
+      process.exitCode = 2;
+    } else {
+      try {
+        const result = auditDefenceTools(readFileSync(file, "utf8"));
+        console.log(`Defence-tools risk score ${result.score}/100`);
+        for (const finding of result.findings) {
+          console.log(`${finding.severity.toUpperCase()} ${finding.reason} — ${finding.fix}`);
+        }
+        console.log(result.ok ? "No critical/high defence-tools exposure found"
+          : "Defence-tools exposure found — fix the items above, then re-audit");
+        if (!result.ok) process.exitCode = 1;
+      } catch (e: any) {
+        console.log(`Could not audit defence tools (${e.message})`);
         process.exitCode = 2;
       }
     }

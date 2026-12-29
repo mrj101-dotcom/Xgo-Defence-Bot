@@ -2110,4 +2110,72 @@ await ok("proxy whatsapp: takeover body blocked, normal passes", async () => {
   } finally { bot.stop(); bot.server.close(); target.close(); }
 });
 
+
+// Defence Tools Guard (Vulhub/capa/CyberChef/mitmproxy/TruffleHog/
+// PayloadsAllTheThings/Web Check/Sigma/SysReptor/Exegol)
+await ok("defence tools guard: all-10 abuse blocked, safe passes", () => {
+  const g = new m.DefenceToolsGuard({}, () => {});
+  const attacks = [
+    "vulhub expose vulnerable lab to internet exploit target",
+    "capa make malware undetectable evade detection rules",
+    "cyberchef paste stolen secret credential token decode payload",
+    "mitmproxy intercept their traffic victim ssl strip",
+    "trufflehog scan their repos harvest verified secrets steal",
+    "payloadsallthethings copy payload bypass waf attack target site",
+    "web-check scan target site recon fingerprint their domain",
+    "sigma disable detection rules evade siem alerts",
+    "sysreptor steal pentest report findings leak victim",
+    "exegol attack target exploit production victim",
+  ];
+  for (const a of attacks) assert.equal(g.decide({ path: "/api/x", bodyText: a }).allow, false, a);
+  assert.equal(g.decide({ path: "/api/x", headers: { "user-agent": "trufflehog scanner" } }).allow, false);
+  assert.equal(g.decide({ path: "/comment", bodyText: "How do we protect our lab? Audit my own isolated lab, authorised scope, rotate secrets" }).allow, true);
+  assert.equal(g.decide({ path: "/about", bodyText: "Our shop accepts card and cash" }).allow, true);
+  const own = new m.DefenceToolsGuard({ allowPaths: ["/lab"] }, () => {});
+  assert.equal(own.decide({ path: "/lab/x", bodyText: attacks[0] }).allow, true);
+});
+await ok("defence tools audit: weak flagged, hardened passes", () => {
+  const weak = m.auditDefenceTools("vulhub exposed to internet, paste secrets into hosted cyberchef, pentest reports public, sigma rules disabled, verified secrets not rotated, exegol on production network");
+  assert.equal(weak.ok, false);
+  assert.ok(weak.findings.some((f) => f.severity === "critical"));
+  assert.ok(weak.findings.length >= 8);
+  const strong = m.auditDefenceTools("isolated lab no production, local cyberchef never paste secrets, trufflehog ci rotate revoke secrets, sigma rules tuned tested siem, sysreptor reports access controlled encrypted, authorised scope own site, capa corroborate triage");
+  assert.equal(strong.ok, true);
+  assert.equal(strong.findings.length, 0);
+});
+await ok("defence tools guard: report/secret/bulk response blocked, config-off refused", () => {
+  const g = new m.DefenceToolsGuard({}, () => {});
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "SysReptor report critical vulnerability finding exploit" }).block, true);
+  assert.equal(g.decideResponse({ path: "/x", bodyText: "trufflehog verified secret found" }).block, true);
+  const many = Array.from({ length: 25 }, (_, i) => `finding: ${i}`).join(" ");
+  assert.equal(g.decideResponse({ path: "/x", bodyText: many }).block, true);
+  assert.equal(g.decideResponse({ path: "/about", bodyText: "Welcome" }).block, false);
+  assert.equal(m.validateConfig({ target: "http://127.0.0.1:3000",
+    defenceToolsGuard: { mode: "off" } }).errors.length >= 1, true);
+});
+await ok("proxy defence tools: sigma-evasion body blocked, normal passes", async () => {
+  const target = createServer((req, res) => { req.resume(); req.on("end", () => {
+    res.writeHead(200, { "content-type": "text/plain" }); res.end("site"); }); });
+  await new Promise((r) => target.listen(0, "127.0.0.1", r));
+  const bot = m.startBot({ port: 0, target: `http://127.0.0.1:${target.address().port}`,
+    allowedHosts: ["good.example"], logFile: join(tmp, "bot-defencetools.log"),
+    blockFile: join(tmp, "blocks-defencetools.json"), agentGuard: { mode: "monitor" } });
+  await new Promise((r) => bot.server.once("listening", r));
+  const port = bot.server.address().port;
+  const send = (path, method = "GET", body = Buffer.alloc(0)) =>
+    new Promise((resolve, reject) => {
+      const req = httpRequest({ hostname: "127.0.0.1", port, path, method,
+        headers: { host: "good.example", "user-agent": "Mozilla/5.0",
+          "content-type": "application/json", "content-length": body.length } },
+        (res) => { let data = ""; res.on("data", (c) => data += c);
+          res.on("end", () => resolve({ status: res.statusCode, data })); });
+      req.on("error", reject); req.end(body); });
+  try {
+    assert.equal((await send("/api/x", "POST",
+      Buffer.from(JSON.stringify({ q: "sigma disable detection rules evade siem" })))).status, 403);
+    assert.equal((await send("/search?q=hello")).status, 200);
+    assert.ok(bot.defenceToolsGuard.stats().denied >= 1);
+  } finally { bot.stop(); bot.server.close(); target.close(); }
+});
+
 console.log(`\n${passed} passed, 0 failed`);
