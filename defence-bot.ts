@@ -1,5 +1,5 @@
 import { writeFileSync, renameSync } from "node:fs";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { appendFileSync, readFileSync, readdirSync } from "node:fs";
@@ -1255,6 +1255,17 @@ export function totp(secret: string, step: number): string {
 // cookie alone cannot reach account/settings or plant persistence.
 // TOTP is not phishing-resistant — passkeys/WebAuthn in the app are
 // stronger; the assertion records which method was used.
+export type EmailCodeOptions = {
+  enabled?: boolean;              // owner/admin "email me a security code"
+  expiryMinutes?: number;         // default 10, max 30
+  maxAttempts?: number;           // guesses per code, default 5
+  resendCooldownSeconds?: number; // default 60
+  maxSendsPerHour?: number;       // per source IP, default 5
+  webhookUrlEnv?: string;         // env: signed mail-delivery webhook URL
+  webhookKeyEnv?: string;         // env: webhook HMAC key (optional but advised)
+  ownerEmailEnv?: string;         // env: owner's email address
+  allowUserMethod?: boolean;      // accept signed "email" user assertions too
+};
 export type TwoFactorOptions = {
   mode?: "enforce" | "monitor";
   userPaths?: string[];        // user areas requiring a fresh 2FA assertion
@@ -1262,6 +1273,7 @@ export type TwoFactorOptions = {
   sessionMinutes?: number;     // owner MFA cookie lifetime (default 60)
   assertionKeyEnv?: string;    // env var with assertion HMAC key
   methods?: string[];          // accepted methods (default totp/webauthn/recovery)
+  emailCodes?: EmailCodeOptions;
 };
 export function signTwoFactorAssertion(key: string, userHash: string,
   method: string, ts: number): string {
@@ -1280,6 +1292,103 @@ export function verifyTwoFactorAssertion(key: string, input: {
   return input.sig.length === expected.length &&
     timingSafeEqual(Buffer.from(input.sig), Buffer.from(expected));
 }
+
+// ===== EMAIL SECURITY CODES (2FA by email, sent to the owner/user) =====
+// A 6-digit code is generated here, stored only as an HMAC hash, expires
+// in minutes, works once, and guessing/resending are capped. Delivery is
+// through a signed webhook to YOUR mail provider/app (which actually
+// sends the email) — this bot holds no mailbox and no mail password.
+// Email is weaker than an authenticator/passkey (a taken-over inbox
+// defeats it), so it sits alongside TOTP/passkeys, never as the only
+// factor for admins. Codes and full addresses are never logged.
+export function maskEmail(email: string): string {
+  const [local, domain] = String(email || "").split("@");
+  if (!local || !domain) return "your email";
+  return local.slice(0, 1) + "***@" + domain;
+}
+export class EmailCodeStore {
+  private key: string;
+  private expiryMs: number;
+  private maxAttempts: number;
+  private challenges = new Map<string, { subject: string; purpose: string;
+    hash: string; expires: number; attempts: number }>();
+  constructor(key: string, options: EmailCodeOptions = {}) {
+    if (!key || key.length < 16) throw new Error("EmailCodeStore needs a 16+ character key");
+    this.key = key;
+    this.expiryMs = Math.min(Math.max(options.expiryMinutes ?? 10, 1), 30) * 60_000;
+    this.maxAttempts = Math.min(Math.max(options.maxAttempts ?? 5, 1), 10);
+  }
+  private digest(challengeId: string, subject: string, purpose: string, code: string) {
+    return createHmac("sha256", this.key)
+      .update(`email-code.${challengeId}.${subject}.${purpose}.${code}`).digest("hex");
+  }
+  issue(subject: string, purpose = "login", now = Date.now()):
+      { code: string; challengeId: string; expiresAt: number } {
+    // A fresh code invalidates any earlier code for the same subject+purpose.
+    for (const [id, c] of this.challenges) {
+      if (c.subject === subject && c.purpose === purpose) this.challenges.delete(id);
+    }
+    const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+    const challengeId = randomBytes(16).toString("hex");
+    const expiresAt = now + this.expiryMs;
+    this.challenges.set(challengeId, { subject, purpose, expires: expiresAt,
+      attempts: 0, hash: this.digest(challengeId, subject, purpose, code) });
+    return { code, challengeId, expiresAt };
+  }
+  cancel(challengeId: string) { this.challenges.delete(challengeId); }
+  get pending() { return this.challenges.size; }
+  verify(challengeId: string, subject: string, purpose: string,
+      code: string, now = Date.now()): boolean {
+    const c = this.challenges.get(challengeId);
+    if (!c || c.subject !== subject || c.purpose !== purpose) return false;
+    if (now > c.expires || c.attempts >= this.maxAttempts) {
+      this.challenges.delete(challengeId); return false;
+    }
+    c.attempts++;
+    const clean = String(code || "").replace(/\D/g, "");
+    const expected = Buffer.from(c.hash);
+    const actual = Buffer.from(this.digest(challengeId, subject, purpose, clean));
+    const ok = clean.length === 6 && actual.length === expected.length &&
+      timingSafeEqual(actual, expected);
+    if (ok || c.attempts >= this.maxAttempts) this.challenges.delete(challengeId);
+    return ok; // one-time: replay refused
+  }
+}
+export async function sendEmailSecurityCode(input: {
+    to: string; code: string; expiresMinutes?: number; purpose?: string;
+    webhookUrl?: string; webhookKey?: string; fetchImpl?: typeof fetch;
+    now?: number }): Promise<{ sent: true; masked: string }> {
+  const to = String(input.to || "").trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) throw new Error("invalid email address");
+  if (!/^\d{6}$/.test(input.code)) throw new Error("invalid security code");
+  const urlText = input.webhookUrl ?? process.env.EMAIL_2FA_WEBHOOK_URL ?? "";
+  let url: URL;
+  try { url = new URL(urlText); } catch { throw new Error("email webhook URL not configured"); }
+  const local = ["localhost", "127.0.0.1", "::1"].includes(url.hostname);
+  if (url.protocol !== "https:" && !(local && url.protocol === "http:")) {
+    throw new Error("email webhook must be https (http only for localhost testing)");
+  }
+  if (url.username || url.password) throw new Error("email webhook URL must not embed credentials");
+  const expiresMinutes = Math.min(Math.max(input.expiresMinutes ?? 10, 1), 30);
+  const body = JSON.stringify({ type: "xgo.email_security_code", to,
+    subject: "Your Xgo security code",
+    text: `Your Xgo security code is ${input.code}. It expires in ` +
+      `${expiresMinutes} minutes and works once. If you did not ask for ` +
+      "it, ignore this email and check your account.",
+    code: input.code, expiresMinutes, purpose: input.purpose ?? "login" });
+  const ts = String(input.now ?? Date.now());
+  const key = input.webhookKey ?? process.env.EMAIL_2FA_WEBHOOK_KEY ?? "";
+  const headers: Record<string, string> = { "content-type": "application/json",
+    "x-xgo-timestamp": ts };
+  if (key) headers["x-xgo-signature"] = "sha256=" +
+    createHmac("sha256", key).update(ts + "." + body).digest("hex");
+  const doFetch = input.fetchImpl ?? fetch;
+  const res = await doFetch(url, { method: "POST", headers, body,
+    signal: AbortSignal.timeout(10_000) });
+  if (!res.ok) throw new Error("email delivery webhook refused the code (HTTP " + res.status + ")");
+  return { sent: true, masked: maskEmail(to) };
+}
+
 // One-time recovery codes: generate once, show the user once, store only
 // SHA-256 hashes (env MFA_RECOVERY_HASHES, comma-separated). Each code
 // works exactly once per process; rotate the set after any use.
@@ -1323,6 +1432,17 @@ export function auditTwoFactorSettings(input: any):
     reason: string, fix: string) => {
     if (!present.test(text)) findings.push({ severity, reason, fix });
   };
+  if (/email/.test(text) && !/totp|authenticator|passkey|webauthn|security key/.test(text)) {
+    findings.push({ severity: "high",
+      reason: "email-only 2FA (a taken-over inbox defeats it)",
+      fix: "Keep email codes alongside authenticator/passkey 2FA, never the only factor for admins" });
+  }
+  if (/email/.test(text) &&
+      !/(?:expir\w*|one[- ]time|single[- ]use)[^.]{0,60}(?:email|code)|(?:email|code)[^.]{0,60}(?:expir\w*|one[- ]time|single[- ]use)/.test(text)) {
+    findings.push({ severity: "medium",
+      reason: "email security codes without stated expiry/one-time use",
+      fix: "Email codes expire in minutes, work once, and resending/guessing are capped" });
+  }
   if (/sms|text message/.test(text) && !/totp|authenticator|passkey|webauthn|security key/.test(text)) {
     findings.push({ severity: "high",
       reason: "SMS-only 2FA (SIM-swap / interception risk)",
@@ -1373,7 +1493,10 @@ export class TwoFactorGuard {
       ts: Number(input.headers?.["x-xgo-2fa-ts"] ?? 0),
       sig: String(input.headers?.["x-xgo-2fa-sig"] ?? ""),
       freshMinutes: this.options.freshMinutes,
-      methods: this.options.methods });
+      methods: this.options.methods ??
+        (this.options.emailCodes?.allowUserMethod
+          ? ["totp", "webauthn", "recovery", "email"]
+          : ["totp", "webauthn", "recovery"]) });
     if (ok) { this.counts.allowed++; return { allow: true, reasons: [] }; }
     this.counts.denied++;
     this.alert(`2FA GUARD blocked ${path} from ${input.ip ?? "?"} — ` +
@@ -1392,6 +1515,16 @@ function isAdminPath(url: string, paths: string[]): boolean {
   return paths.some((p) => path === p || path.startsWith(p + "/") || path.startsWith(p + "."));
 }
 
+function mfaForm(message: string, emailEnabled: boolean): string {
+  const emailButton = emailEnabled
+    ? `<form method="post"><button name="action" value="email">Email me a security code</button></form>`
+    : "";
+  return `<meta name="viewport" content="width=device-width">` +
+    `<form method="post"><p>${message}</p>` +
+    `<input name="code" inputmode="text" autocomplete="one-time-code" maxlength="20" required>` +
+    `<button>Verify</button></form>${emailButton}`;
+}
+
 function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret = false,
   bindToIp = false, twoFactor: TwoFactorOptions = {}) {
   const secret = process.env.MFA_SECRET ?? "";
@@ -1401,6 +1534,12 @@ function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret
   const freshMs = (twoFactor.freshMinutes ?? 10) * 60_000;
   const recovery = new RecoveryCodeStore(
     (process.env.MFA_RECOVERY_HASHES ?? "").split(","));
+  const emailOpts = twoFactor.emailCodes ?? {};
+  const emailEnabled = emailOpts.enabled === true;
+  const emailStore = emailEnabled
+    ? new EmailCodeStore(process.env.EMAIL_CODE_KEY || secret, emailOpts) : undefined;
+  const emailSendsByIp = new Map<string, number[]>();
+  let emailGlobalSends: number[] = [];
   const token = (expires: number, issued: number, ip = "") =>
     expires + "." + issued + "." +
     createHmac("sha256", signingKey)
@@ -1427,6 +1566,8 @@ function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret
     let message = force
       ? "Fresh 2FA required for this change. Enter the code from your authenticator app (or a one-time recovery code)."
       : "Enter the code from your authenticator app (or a one-time recovery code).";
+    if (emailEnabled) message += " Or email yourself a security code below.";
+    let emailCookie = "";
     if (req.method === "POST") {
       let body = "";
       try {
@@ -1435,7 +1576,54 @@ function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret
           if (body.length > 1000) { res.statusCode = 413; res.end(); return true; }
         }
       } catch { res.end(); return true; }
-      const code = new URLSearchParams(body).get("code") ?? "";
+      const form = new URLSearchParams(body);
+      const code = form.get("code") ?? "";
+      if (form.get("action") === "email") {
+        const ipKey2 = String(req.ip || "unknown");
+        if (!emailEnabled || !emailStore) {
+          message = "Email security codes are not switched on for this bot.";
+        } else if (String(req.headers["sec-fetch-site"] ?? "") === "cross-site") {
+          message = "Email code request refused (cross-site). Open this page directly.";
+        } else {
+          const cooldownMs = Math.min(Math.max(emailOpts.resendCooldownSeconds ?? 60, 0), 600) * 1000;
+          const maxPerHour = Math.min(Math.max(emailOpts.maxSendsPerHour ?? 5, 1), 20);
+          const recent = (emailSendsByIp.get(ipKey2) ?? []).filter((t) => now - t < 3_600_000);
+          emailGlobalSends = emailGlobalSends.filter((t) => now - t < 3_600_000);
+          if (recent.length && now - recent[recent.length - 1] < cooldownMs) {
+            message = "A code was just sent. Wait a minute before asking again, " +
+              "and check spam/junk.";
+          } else if (recent.length >= maxPerHour || emailGlobalSends.length >= 20) {
+            message = "Too many email codes requested. Use your authenticator " +
+              "app or a recovery code, or try again later.";
+          } else {
+            const issued = emailStore.issue("owner", "owner-admin", now);
+            try {
+              const sent = await sendEmailSecurityCode({
+                to: process.env[emailOpts.ownerEmailEnv ?? "EMAIL_2FA_TO"] ?? "",
+                code: issued.code, purpose: "owner-admin",
+                expiresMinutes: emailOpts.expiryMinutes ?? 10,
+                webhookUrl: process.env[emailOpts.webhookUrlEnv ?? "EMAIL_2FA_WEBHOOK_URL"],
+                webhookKey: process.env[emailOpts.webhookKeyEnv ?? "EMAIL_2FA_WEBHOOK_KEY"] });
+              recent.push(now); emailSendsByIp.set(ipKey2, recent);
+              emailGlobalSends.push(now);
+              emailCookie = `email2fa=${issued.challengeId}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.floor((issued.expiresAt - now) / 1000)}${secure ? "; Secure" : ""}`;
+              message = `Security code sent to ${sent.masked}. It expires in ` +
+                `${emailOpts.expiryMinutes ?? 10} minutes and works once.`;
+            } catch {
+              emailStore.cancel(issued.challengeId);
+              message = "Could not send the email code. Use your authenticator " +
+                "app or a recovery code, and check the mail webhook setup.";
+            }
+          }
+        }
+        res.writeHead(401, { "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store", "X-Frame-Options": "DENY",
+          "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+          "Content-Security-Policy": "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+          ...(emailCookie ? { "Set-Cookie": emailCookie } : {}) });
+        res.end(mfaForm(message, emailEnabled));
+        return true;
+      }
       if (now - windowStart > 300_000) { windowStart = now; globalTries = 0; triesByIp.clear(); }
       const ipKey = String(req.ip || "unknown");
       const ipTries = (triesByIp.get(ipKey) ?? 0) + 1;
@@ -1449,7 +1637,11 @@ function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret
             timingSafeEqual(Buffer.from(totp(secret, t)), Buffer.from(code)))
         : undefined;
       const recoveryOk = match === undefined && withinCaps && recovery.verify(code);
-      if (match !== undefined || recoveryOk) {
+      const emailChallenge = /(?:^|;\s*)email2fa=([0-9a-f]{32})/.exec(req.headers.cookie ?? "")?.[1] ?? "";
+      const emailOk = match === undefined && !recoveryOk && withinCaps &&
+        Boolean(emailStore) && emailChallenge.length === 32 &&
+        emailStore!.verify(emailChallenge, "owner", "owner-admin", code, now);
+      if (match !== undefined || recoveryOk || emailOk) {
         if (match !== undefined) usedStep = match;
         triesByIp.delete(String(req.ip || "unknown")); // each code works once
         res.writeHead(303, {
@@ -1462,15 +1654,18 @@ function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret
       shield.loginFailed(req.ip, "mfa");
       message = "Wrong or used code. Wait for the next one.";
     }
-    res.writeHead(401, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
-    res.end(`<meta name="viewport" content="width=device-width"><form method="post"><p>${message}</p><input name="code" inputmode="text" autocomplete="one-time-code" maxlength="20" required><button>Verify</button></form>`);
+    res.writeHead(401, { "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store", "X-Frame-Options": "DENY",
+      "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+      "Content-Security-Policy": "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" });
+    res.end(mfaForm(message, emailEnabled));
     return true;
   };
 }
 
 // ===== built-in setup files =====
 const VPN_SCRIPT = "#!/usr/bin/env bash\n# Xgo hardened WireGuard VPN: admin-only split tunnel. Ubuntu/Debian.\n# Usage: sudo bash vpn-setup.sh your.server.address\n# Military-grade STYLE (zero-trust/fail-closed), not a certification.\nset -euo pipefail\n[ $# -eq 1 ] || { echo \"Usage: sudo bash vpn-setup.sh your.server.address\"; exit 1; }\n[ \"$(id -u)\" -eq 0 ] || { echo \"Run with sudo\"; exit 1; }\n[ ! -e /etc/wireguard/wg0.conf ] || { echo \"wg0.conf already exists; not overwriting\"; exit 1; }\ncase \"$1\" in *[!A-Za-z0-9.-]*|\"\") echo \"Endpoint must be a plain hostname or IP\"; exit 1;; esac\napt-get update && apt-get install -y wireguard qrencode iptables\numask 077\nserver_key=$(wg genkey); client_key=$(wg genkey); shared=$(wg genpsk)\n# No IP forwarding/NAT: VPN peers can reach ONLY this server, nothing else.\ncat > /etc/wireguard/wg0.conf <<CONF\n[Interface]\nAddress = 10.8.0.1/24\nListenPort = 51820\nPrivateKey = $server_key\nSaveConfig = false\nPostUp = iptables -I INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -I INPUT -i wg0 -j DROP; iptables -I FORWARD -i wg0 -j DROP\nPostDown = iptables -D INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -D INPUT -i wg0 -j DROP; iptables -D FORWARD -i wg0 -j DROP\n\n[Peer]\n# staff1 \u2014 rename, set an expiry in config.json vpn.peers, revoke by deleting this block + wg syncconf\nPublicKey = $(echo \"$client_key\" | wg pubkey)\nPresharedKey = $shared\nAllowedIPs = 10.8.0.2/32\nCONF\ncat > staff1.conf <<CONF\n[Interface]\nAddress = 10.8.0.2/32\nPrivateKey = $client_key\nMTU = 1280\n\n[Peer]\nPublicKey = $(echo \"$server_key\" | wg pubkey)\nPresharedKey = $shared\nEndpoint = $1:51820\nAllowedIPs = 10.8.0.1/32\nPersistentKeepalive = 25\nCONF\nchmod 600 /etc/wireguard/wg0.conf staff1.conf\nsysctl -w net.ipv4.ip_forward=0 >/dev/null\nsystemctl enable --now wg-quick@wg0\ncommand -v ufw >/dev/null && ufw allow 51820/udp\nqrencode -t ansiutf8 < staff1.conf\necho \"Done. staff1.conf is SECRET: move it to the device, then delete it here.\"\necho \"Admin paths: set vpn.networks=[\\\"10.8.0.0/24\\\"] + named vpn.peers in config.json.\"\necho \"Rotate keys yearly; revoke a lost device immediately (delete its [Peer] block).\"\n";
-const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60 },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 },\n  \"censysGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxServicesPerResponse\": 20 },\n  \"malwareGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"staticGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"scamGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"protectedBrands\": [] },\n  \"videoToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxCapturesPerResponse\": 20 },\n  \"whatsappGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"defenceToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxFindingsPerResponse\": 20 }\n}\n";
+const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60, \"emailCodes\": { \"enabled\": false, \"expiryMinutes\": 10, \"maxAttempts\": 5, \"resendCooldownSeconds\": 60, \"maxSendsPerHour\": 5, \"allowUserMethod\": false } },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 },\n  \"censysGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxServicesPerResponse\": 20 },\n  \"malwareGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"staticGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"scamGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"protectedBrands\": [] },\n  \"videoToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxCapturesPerResponse\": 20 },\n  \"whatsappGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"defenceToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxFindingsPerResponse\": 20 }\n}\n";
 
 // Upgrade: blocked IPs are saved to disk, so a restart no longer frees attackers.
 function keepBlocks(shield: any, file: string) {
@@ -7091,6 +7286,41 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
     errors.push("twoFactor.userPaths configured but " +
       (config.twoFactor.assertionKeyEnv ?? "TWO_FACTOR_KEY") + " is not set");
   }
+  const emailCodes = config?.twoFactor?.emailCodes;
+  if (emailCodes?.enabled === true) {
+    const webhookEnv = emailCodes.webhookUrlEnv ?? "EMAIL_2FA_WEBHOOK_URL";
+    const ownerEnv = emailCodes.ownerEmailEnv ?? "EMAIL_2FA_TO";
+    if (!process.env[webhookEnv]) {
+      errors.push("twoFactor.emailCodes.enabled but " + webhookEnv + " is not set");
+    } else {
+      try {
+        const u = new URL(process.env[webhookEnv]!);
+        const local = ["localhost", "127.0.0.1", "::1"].includes(u.hostname);
+        if (u.protocol !== "https:" && !(local && u.protocol === "http:")) {
+          errors.push(webhookEnv + " must be https (http only for localhost testing)");
+        }
+        if (u.username || u.password) errors.push(webhookEnv + " must not embed credentials");
+      } catch { errors.push(webhookEnv + " is not a valid URL"); }
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(process.env[ownerEnv] ?? "")) {
+      errors.push("twoFactor.emailCodes.enabled but " + ownerEnv +
+        " is not set to the owner's email address");
+    }
+    if (!process.env[emailCodes.webhookKeyEnv ?? "EMAIL_2FA_WEBHOOK_KEY"]) {
+      warnings.push("email code webhook has no HMAC key set — set " +
+        (emailCodes.webhookKeyEnv ?? "EMAIL_2FA_WEBHOOK_KEY") + " so your mailer can verify requests");
+    }
+  }
+  for (const [field, min, max] of [["expiryMinutes", 1, 30], ["maxAttempts", 1, 10],
+      ["resendCooldownSeconds", 0, 600], ["maxSendsPerHour", 1, 20]] as const) {
+    const value = emailCodes?.[field];
+    if (value !== undefined && !(value >= min && value <= max)) {
+      errors.push(`twoFactor.emailCodes.${field} must be between ${min} and ${max}`);
+    }
+  }
+  if (emailCodes?.allowUserMethod === true) {
+    warnings.push("email accepted as a user 2FA method — weaker than authenticator/passkey; keep stronger methods available");
+  }
   for (const [field, max] of [["freshMinutes", 120], ["sessionMinutes", 1440]] as const) {
     const value = config?.twoFactor?.[field];
     if (value !== undefined && !(value >= 1 && value <= max)) {
@@ -8543,6 +8773,8 @@ if (process.argv[1]?.endsWith("defence-bot.ts")) {
     for (const code of codes) console.log("  " + code);
     console.log("MFA_RECOVERY_HASHES=" + hashes.join(","));
     console.log("Also set TWO_FACTOR_KEY (32+ random chars) if twoFactor.userPaths is used.");
+    console.log("Email codes: set twoFactor.emailCodes.enabled=true plus " +
+      "EMAIL_2FA_TO, EMAIL_2FA_WEBHOOK_URL and EMAIL_2FA_WEBHOOK_KEY in the environment.");
   } else if (process.argv.includes("--mfa-setup")) {
     const secret = [...randomBytes(32)].map((b) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"[b & 31]).join("");
     console.log("MFA_SECRET=" + secret + "\nAdd it to your authenticator app as a time-based key.");

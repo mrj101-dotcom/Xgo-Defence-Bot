@@ -510,8 +510,28 @@ keys, webhooks or admin users):
   assertion headers are stripped before reaching your app, so clients
   cannot forge or replay beyond the freshness window. A stolen session
   cookie alone no longer opens user account areas. `auditTwoFactorSettings()`
-  checklists your own 2FA settings (SMS-only, missing recovery codes,
-  no step-up, no rate limiting, admins not mandatory). Honest limit:
+  checklists your own 2FA settings (SMS/email-only, email codes without
+  expiry/one-time use, missing recovery codes, no step-up, no rate
+  limiting, admins not mandatory). (3) **Email security code sent as
+  well**: set `twoFactor.emailCodes.enabled: true` and the owner/admin
+  gate gains an “Email me a security code” button. A 6-digit code is
+  generated, stored only as an HMAC hash, bound to that browser
+  challenge, expires in 10 minutes (configurable, max 30), works once,
+  and guessing (5 tries), resending (60-second cooldown, 5/hour/IP) and
+  cross-site requests are capped/refused. The page shows only a masked
+  address (`o***@example.com`); the code itself appears only in the
+  email. Delivery is a signed webhook to your own mail provider/app —
+  set `EMAIL_2FA_TO` (owner address), `EMAIL_2FA_WEBHOOK_URL` (https;
+  http only for localhost testing) and `EMAIL_2FA_WEBHOOK_KEY` (HMAC
+  `x-xgo-signature` over `timestamp.body`) in the environment; this bot
+  holds no mailbox or mail password. Your mailer receives
+  `{to, subject, text, code, expiresMinutes, purpose}` and sends it.
+  Per-user email codes work the same way in your app
+  (`EmailCodeStore` + `sendEmailSecurityCode` are exported), and signed
+  `email` assertions are accepted only with
+  `twoFactor.emailCodes.allowUserMethod: true`. Honest limit: email is
+  weaker than authenticator/passkey 2FA — a taken-over inbox defeats it
+  — so keep it alongside TOTP/passkeys, never the only admin factor.
   TOTP is not phishing-resistant; passkeys in the app are. The proxy
   cannot enrol users for you — enrolment/recovery UX is the app's job.
   `twoFactor` cannot be switched off; monitor mode logs first.
@@ -584,7 +604,7 @@ node --experimental-strip-types defence-bot.ts --mfa-setup  # prints your MFA se
 2. Set secrets as environment variables — never in code or Git:
    `LOG_KEY` and `MFA_SECRET`, each 32+ characters. Optional: `KILL_SWITCH_KEY` (owner kill switch), `VPN_DEVICE_KEY` (device assertions), `DROPBOX_APP_SECRET` (Dropbox webhooks), `AAA_KEY` (role assertions).
 3. `npm start` — then test on staging before real traffic.
-4. `npm test` — 149 test groups, including live proxy + MFA/2FA + every
+4. `npm test` — 153 test groups, including live proxy + MFA/2FA + every
    guard (Agent, Credential, Image, VPN, Dropbox, AI/kill switch,
    Legacy/DDoS, Sentinel, Clone, Secret/Shell, AD Paths, Exploit, SQL,
    OSINT Privacy, Subdomains, Censys, Malware, Static, Scam, Video Tools, WhatsApp, Defence Tools)

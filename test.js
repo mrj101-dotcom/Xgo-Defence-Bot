@@ -1467,6 +1467,138 @@ await ok("proxy 2fa: user area needs fresh assertion, recovery code opens admin"
 });
 
 
+
+// Email security codes: sent 2FA code, expiry/one-time/caps, signed webhook
+await ok("email code store: verifies once, expiry/attempts/subject binding enforced", () => {
+  const store = new m.EmailCodeStore("test-email-code-key-0123456789abcdef",
+    { expiryMinutes: 10, maxAttempts: 3 });
+  const issued = store.issue("owner", "owner-admin", 1_000_000);
+  assert.match(issued.code, /^\d{6}$/);
+  assert.equal(store.verify(issued.challengeId, "someone-else", "owner-admin", issued.code, 1_000_100), false);
+  assert.equal(store.verify(issued.challengeId, "owner", "owner-admin", "999999" === issued.code ? "000000" : "999999", 1_000_100), false);
+  assert.equal(store.verify(issued.challengeId, "owner", "owner-admin", issued.code, 1_000_200), true);
+  assert.equal(store.verify(issued.challengeId, "owner", "owner-admin", issued.code, 1_000_300), false); // replay
+  const expiring = store.issue("owner", "owner-admin", 2_000_000);
+  assert.equal(store.verify(expiring.challengeId, "owner", "owner-admin", expiring.code, 2_000_000 + 11 * 60_000), false);
+  const capped = store.issue("owner", "owner-admin", 3_000_000);
+  const wrong = capped.code === "999999" ? "000000" : "999999";
+  for (let i = 0; i < 3; i++) store.verify(capped.challengeId, "owner", "owner-admin", wrong, 3_000_100);
+  assert.equal(store.verify(capped.challengeId, "owner", "owner-admin", capped.code, 3_000_200), false);
+  const replaced = store.issue("owner", "owner-admin", 4_000_000);
+  const fresh = store.issue("owner", "owner-admin", 4_000_100);
+  assert.equal(store.verify(replaced.challengeId, "owner", "owner-admin", replaced.code, 4_000_200), false);
+  assert.equal(store.verify(fresh.challengeId, "owner", "owner-admin", fresh.code, 4_000_200), true);
+  assert.equal(m.maskEmail("moelzy@example.com"), "m***@example.com");
+});
+await ok("email code sending: signed webhook payload, masked, unsafe URL refused", async () => {
+  let seen;
+  const fakeFetch = async (url, init) => { seen = { url: String(url), init };
+    return { ok: true, status: 202 }; };
+  const sent = await m.sendEmailSecurityCode({ to: "owner@example.com", code: "123456",
+    expiresMinutes: 10, purpose: "owner-admin",
+    webhookUrl: "https://mailer.example/hook", webhookKey: "test-webhook-key",
+    fetchImpl: fakeFetch, now: 12345 });
+  assert.equal(sent.masked, "o***@example.com");
+  const payload = JSON.parse(seen.init.body);
+  assert.equal(payload.to, "owner@example.com");
+  assert.equal(payload.code, "123456");
+  assert.ok(payload.text.includes("expires in 10 minutes"));
+  const { createHmac } = await import("node:crypto");
+  assert.equal(seen.init.headers["x-xgo-signature"], "sha256=" +
+    createHmac("sha256", "test-webhook-key").update("12345." + seen.init.body).digest("hex"));
+  await assert.rejects(() => m.sendEmailSecurityCode({ to: "owner@example.com",
+    code: "123456", webhookUrl: "http://mailer.example/hook", fetchImpl: fakeFetch }));
+  await assert.rejects(() => m.sendEmailSecurityCode({ to: "not-an-email",
+    code: "123456", webhookUrl: "https://mailer.example/hook", fetchImpl: fakeFetch }));
+  await assert.rejects(() => m.sendEmailSecurityCode({ to: "owner@example.com",
+    code: "123456", webhookUrl: "https://mailer.example/hook",
+    fetchImpl: async () => ({ ok: false, status: 500 }) }),
+    (e) => !String(e.message).includes("123456"));
+});
+await ok("email 2fa audit/config: email-only flagged, enabled needs env, method opt-in", () => {
+  const weak = m.auditTwoFactorSettings("email security codes for users, recovery codes, rate limit attempts, mandatory for admins, step-up fresh");
+  assert.equal(weak.ok, false);
+  assert.ok(weak.findings.some((f) => /email-only/.test(f.reason)));
+  const strong = m.auditTwoFactorSettings("TOTP authenticator + passkeys WebAuthn, email security code expires in 10 minutes one-time use, recovery codes hashed, step-up fresh re-auth, rate limit attempts with lockout, mandatory 2FA required for admins");
+  assert.equal(strong.findings.length, 0);
+  delete process.env.EMAIL_2FA_WEBHOOK_URL; delete process.env.EMAIL_2FA_TO;
+  assert.ok(m.validateConfig({ target: "http://127.0.0.1:3000",
+    twoFactor: { emailCodes: { enabled: true } } }).errors.length >= 2);
+  process.env.EMAIL_2FA_WEBHOOK_URL = "https://mailer.example/hook";
+  process.env.EMAIL_2FA_TO = "owner@example.com";
+  process.env.EMAIL_2FA_WEBHOOK_KEY = "test-webhook-key";
+  assert.equal(m.validateConfig({ target: "http://127.0.0.1:3000",
+    twoFactor: { emailCodes: { enabled: true, expiryMinutes: 10 } } }).errors.length, 0);
+  assert.ok(m.validateConfig({ target: "http://127.0.0.1:3000",
+    twoFactor: { emailCodes: { expiryMinutes: 99 } } }).errors.length >= 1);
+  delete process.env.EMAIL_2FA_WEBHOOK_URL; delete process.env.EMAIL_2FA_TO;
+  delete process.env.EMAIL_2FA_WEBHOOK_KEY;
+  process.env.TWO_FACTOR_KEY = "test-two-factor-key-32-chars-long!!";
+  const now = Date.now();
+  const sig = m.signTwoFactorAssertion(process.env.TWO_FACTOR_KEY, "userhash1", "email", now);
+  const headers = { "x-xgo-2fa-user": "userhash1", "x-xgo-2fa-method": "email",
+    "x-xgo-2fa-ts": String(now), "x-xgo-2fa-sig": sig };
+  assert.equal(new m.TwoFactorGuard({ userPaths: ["/account"] }, () => {})
+    .decide({ path: "/account", headers }).allow, false); // email refused by default
+  assert.equal(new m.TwoFactorGuard({ userPaths: ["/account"],
+      emailCodes: { allowUserMethod: true } }, () => {})
+    .decide({ path: "/account", headers }).allow, true);
+  delete process.env.TWO_FACTOR_KEY;
+});
+await ok("proxy email 2fa: code emailed via webhook opens admin once, resend capped", async () => {
+  let delivered;
+  const mailer = createServer((req, res) => { let body = "";
+    req.on("data", (c) => body += c);
+    req.on("end", () => { delivered = { body: JSON.parse(body), headers: req.headers };
+      res.writeHead(202); res.end("ok"); }); });
+  await new Promise((r) => mailer.listen(0, "127.0.0.1", r));
+  process.env.EMAIL_2FA_WEBHOOK_URL = `http://127.0.0.1:${mailer.address().port}/hook`;
+  process.env.EMAIL_2FA_TO = "owner@example.com";
+  process.env.EMAIL_2FA_WEBHOOK_KEY = "test-webhook-key";
+  const target = createServer((req, res) => { req.resume(); req.on("end", () => {
+    res.writeHead(200, { "content-type": "text/plain" }); res.end("site"); }); });
+  await new Promise((r) => target.listen(0, "127.0.0.1", r));
+  const bot = m.startBot({ port: 0, target: `http://127.0.0.1:${target.address().port}`,
+    allowedHosts: ["good.example"], mfaPaths: ["/admin"],
+    logFile: join(tmp, "bot-email-2fa.log"), blockFile: join(tmp, "blocks-email-2fa.json"),
+    agentGuard: { mode: "monitor" },
+    twoFactor: { emailCodes: { enabled: true, expiryMinutes: 10,
+      resendCooldownSeconds: 60, maxSendsPerHour: 5 } } });
+  await new Promise((r) => bot.server.once("listening", r));
+  const port = bot.server.address().port;
+  const send = (path, body, extra = {}) => new Promise((resolve, reject) => {
+    const req = httpRequest({ hostname: "127.0.0.1", port, path, method: "POST",
+      headers: { host: "good.example", "user-agent": "Mozilla/5.0",
+        "content-type": "application/x-www-form-urlencoded",
+        "content-length": body.length, ...extra } },
+      (res) => { let data = ""; res.on("data", (c) => data += c);
+        res.on("end", () => resolve({ status: res.statusCode, data, headers: res.headers })); });
+    req.on("error", reject); req.end(body); });
+  try {
+    const page = await send("/admin", Buffer.from(""));
+    assert.ok(page.data.includes("Email me a security code"));
+    const asked = await send("/admin", Buffer.from("action=email"));
+    assert.equal(asked.status, 401);
+    assert.ok(asked.data.includes("Security code sent to o***@example.com"));
+    assert.ok(!asked.data.includes(delivered.body.code)); // code only in the email
+    assert.equal(delivered.body.to, "owner@example.com");
+    assert.ok(String(delivered.headers["x-xgo-signature"]).startsWith("sha256="));
+    const cookie = String(asked.headers["set-cookie"]).split(";")[0];
+    assert.ok(cookie.startsWith("email2fa="));
+    const again = await send("/admin", Buffer.from("action=email"), { cookie });
+    assert.ok(again.data.includes("just sent")); // resend cooldown
+    const wrongCode = delivered.body.code === "999999" ? "000000" : "999999";
+    assert.equal((await send("/admin", Buffer.from("code=" + wrongCode), { cookie })).status, 401);
+    const opened = await send("/admin", Buffer.from("code=" + delivered.body.code), { cookie });
+    assert.equal(opened.status, 303);
+    assert.ok(String(opened.headers["set-cookie"]).includes("mfa="));
+    assert.equal((await send("/admin", Buffer.from("code=" + delivered.body.code),
+      { cookie })).status, 401); // one-time, replay refused
+  } finally { bot.stop(); bot.server.close(); target.close(); mailer.close();
+    delete process.env.EMAIL_2FA_WEBHOOK_URL; delete process.env.EMAIL_2FA_TO;
+    delete process.env.EMAIL_2FA_WEBHOOK_KEY; }
+});
+
 // SQL Guard (SQLMap-style SQL injection defence)
 await ok("sql guard: union/tautology/blind/time/error/stacked/file blocked, normal passes", () => {
   const g = new m.SqlGuard({}, () => {});

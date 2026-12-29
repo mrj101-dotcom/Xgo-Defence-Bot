@@ -160,7 +160,15 @@
     "mode": "enforce",
     "userPaths": [],
     "freshMinutes": 10,
-    "sessionMinutes": 60
+    "sessionMinutes": 60,
+    "emailCodes": {
+      "enabled": false,
+      "expiryMinutes": 10,
+      "maxAttempts": 5,
+      "resendCooldownSeconds": 60,
+      "maxSendsPerHour": 5,
+      "allowUserMethod": false
+    }
   },
   "sqlGuard": {
     "mode": "enforce",
