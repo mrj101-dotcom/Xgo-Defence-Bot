@@ -396,6 +396,31 @@ keys, webhooks or admin users):
   verify out-of-band on a known number, report to your bank/Scamwatch.
   `scamGuard.allowPaths` is for authorised awareness/training pages;
   monitor mode logs first; it cannot be switched off.
+- **Video Tools Guard (defence for the 10 open-source tools video)** —
+  Nmap, Wireshark, Aircrack-ng, Sherlock, mitmproxy, sqlmap,
+  MoneyPrinterTurbo, Chatterbox, Watermarks Remover and Reverse Skill,
+  covered together (Sherlock/sqlmap also keep their dedicated OSINT/SQL
+  guards). Blocks port/device scanning, packet capture/sniffing, Wi-Fi
+  cracking/deauth, username tracing, traffic interception/TLS stripping,
+  database extraction, synthetic-video and voice-clone impersonation,
+  watermark/C2PA/provenance stripping, and reverse-engineering
+  extraction/bypass (Frida pinning/root/licence bypass) in path, query,
+  headers (including attack-tool user-agents) and body, including
+  WebSocket upgrades; defence discussion passes. Responses leaking
+  packet-capture or open-port inventories are blocked (hash-only
+  logging). `auditVideoToolsDefence()` / `--audit-video-tools <file>`
+  audits your own posture: weak Wi-Fi/WPS, plaintext traffic, voice-as-
+  authentication, watermark-trust, secrets in client apps, username
+  linkage, loose capture retention, missing asset baseline, and missing
+  WPA3/TLS/callback/provenance/server-side-secrets/parameterised-query
+  controls, with a fix for each. It never scans, captures, cracks,
+  traces, intercepts, clones or reverse-engineers anyone. Honest
+  limits: a proxy cannot stop scanning/capture on networks an attacker
+  can reach, or prove media real — asset/Wi-Fi hygiene, TLS everywhere,
+  callback + code words (never voice auth) and provenance checks are
+  the backstops. `videoToolsGuard.allowPaths` is for your own
+  authorised lab/training endpoints; monitor mode logs first; it
+  cannot be switched off.
 - **2FA security (for the user)** — two parts. (1) Owner/admin: the TOTP
   authenticator gate now does **step-up** — sensitive/persistence changes
   (API keys, webhooks, roles, backups…) need a *fresh* 2FA pass within
@@ -480,8 +505,11 @@ node --experimental-strip-types defence-bot.ts --mfa-setup  # prints your MFA se
 2. Set secrets as environment variables — never in code or Git:
    `LOG_KEY` and `MFA_SECRET`, each 32+ characters. Optional: `KILL_SWITCH_KEY` (owner kill switch), `VPN_DEVICE_KEY` (device assertions), `DROPBOX_APP_SECRET` (Dropbox webhooks), `AAA_KEY` (role assertions).
 3. `npm start` — then test on staging before real traffic.
-4. `npm test` — 88 test groups, including live proxy + MFA + Agent Guard +
-   Credential Guard + cross-site/cookie tests.
+4. `npm test` — 137 test groups, including live proxy + MFA/2FA + every
+   guard (Agent, Credential, Image, VPN, Dropbox, AI/kill switch,
+   Legacy/DDoS, Sentinel, Clone, Secret/Shell, AD Paths, Exploit, SQL,
+   OSINT Privacy, Subdomains, Censys, Malware, Static, Scam, Video Tools)
+   + cross-site/cookie tests.
 
 Optional config: `vpn` (`networks`, named `peers` with expiry/scope, `requireForPersistence`, `requireDeviceAssertion`), `dropbox` (`webhookPaths`, `blockSensitivePublicLinks`), `aiDefence` (`maxRequestsPerMinute`, `maxPromptChars`, `aiPaths`), `killSwitch` (`path`, `autoEngageOnSwarm`, `autoReleaseMinutes`), `legacyGuard` (`allowPathPrefixes`), `ddosGuard` (flood limits), `sentinel` (`inspectAllWrites`, `maxDecodedBytes`, `maxCompressionRatio`, `maxResponseInspectBytes`, `allowResponsePaths`, `blockStackTraces`), `cloneGuard` (`blockScore`, `allowPaths`), `secretShellGuard` (`blockScore`, `allowPaths`, `allowResponsePaths`), `adminNetwork` (admin only from your VPN range, CIDR
 `"10.8.0.0/24"` or prefix `"10.8.0."`), `trustedNetworks`/`blockedNetworks`

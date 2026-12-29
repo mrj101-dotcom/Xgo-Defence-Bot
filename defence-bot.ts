@@ -1470,7 +1470,7 @@ function mfaGate(paths: string[], secure: boolean, shield: Shield, requireSecret
 
 // ===== built-in setup files =====
 const VPN_SCRIPT = "#!/usr/bin/env bash\n# Xgo hardened WireGuard VPN: admin-only split tunnel. Ubuntu/Debian.\n# Usage: sudo bash vpn-setup.sh your.server.address\n# Military-grade STYLE (zero-trust/fail-closed), not a certification.\nset -euo pipefail\n[ $# -eq 1 ] || { echo \"Usage: sudo bash vpn-setup.sh your.server.address\"; exit 1; }\n[ \"$(id -u)\" -eq 0 ] || { echo \"Run with sudo\"; exit 1; }\n[ ! -e /etc/wireguard/wg0.conf ] || { echo \"wg0.conf already exists; not overwriting\"; exit 1; }\ncase \"$1\" in *[!A-Za-z0-9.-]*|\"\") echo \"Endpoint must be a plain hostname or IP\"; exit 1;; esac\napt-get update && apt-get install -y wireguard qrencode iptables\numask 077\nserver_key=$(wg genkey); client_key=$(wg genkey); shared=$(wg genpsk)\n# No IP forwarding/NAT: VPN peers can reach ONLY this server, nothing else.\ncat > /etc/wireguard/wg0.conf <<CONF\n[Interface]\nAddress = 10.8.0.1/24\nListenPort = 51820\nPrivateKey = $server_key\nSaveConfig = false\nPostUp = iptables -I INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -I INPUT -i wg0 -j DROP; iptables -I FORWARD -i wg0 -j DROP\nPostDown = iptables -D INPUT -i wg0 -d 10.8.0.1 -p tcp --dport 443 -j ACCEPT; iptables -D INPUT -i wg0 -j DROP; iptables -D FORWARD -i wg0 -j DROP\n\n[Peer]\n# staff1 \u2014 rename, set an expiry in config.json vpn.peers, revoke by deleting this block + wg syncconf\nPublicKey = $(echo \"$client_key\" | wg pubkey)\nPresharedKey = $shared\nAllowedIPs = 10.8.0.2/32\nCONF\ncat > staff1.conf <<CONF\n[Interface]\nAddress = 10.8.0.2/32\nPrivateKey = $client_key\nMTU = 1280\n\n[Peer]\nPublicKey = $(echo \"$server_key\" | wg pubkey)\nPresharedKey = $shared\nEndpoint = $1:51820\nAllowedIPs = 10.8.0.1/32\nPersistentKeepalive = 25\nCONF\nchmod 600 /etc/wireguard/wg0.conf staff1.conf\nsysctl -w net.ipv4.ip_forward=0 >/dev/null\nsystemctl enable --now wg-quick@wg0\ncommand -v ufw >/dev/null && ufw allow 51820/udp\nqrencode -t ansiutf8 < staff1.conf\necho \"Done. staff1.conf is SECRET: move it to the device, then delete it here.\"\necho \"Admin paths: set vpn.networks=[\\\"10.8.0.0/24\\\"] + named vpn.peers in config.json.\"\necho \"Rotate keys yearly; revoke a lost device immediately (delete its [Peer] block).\"\n";
-const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60 },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 },\n  \"censysGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxServicesPerResponse\": 20 },\n  \"malwareGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"staticGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"scamGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"protectedBrands\": [] }\n}\n";
+const CONFIG_TEMPLATE = "{\n  \"port\": 443,\n  \"target\": \"http://127.0.0.1:3000\",\n  \"key\": \"key.pem\",\n  \"cert\": \"cert.pem\",\n  \"trustedIps\": [],\n  \"trustedNetworks\": [],\n  \"blockedNetworks\": [],\n  \"watchFiles\": [],\n  \"watchDirectories\": [],\n  \"mfaPaths\": [\"/admin\", \"/api/admin\"],\n  \"allowedHosts\": [],\n  \"trustedOrigins\": [],\n  \"crossSiteGuard\": true,\n  \"cookieHardening\": true,\n  \"minPasswordLength\": 12,\n  \"leakedPasswordFailClosed\": false,\n  \"bindMfaToIp\": false,\n  \"persistenceMfa\": true,\n  \"agentGuard\": { \"mode\": \"enforce\", \"slowScore\": 50, \"blockScore\": 80, \"slowMinutes\": 5 },\n  \"credentialGuard\": { \"mode\": \"enforce\" },\n  \"imageGuard\": { \"mode\": \"enforce\", \"strictMetadata\": false, \"maxInspectBytes\": 10485760 },\n  \"vpn\": { \"mode\": \"enforce\", \"networks\": [\"10.8.0.0/24\"], \"peers\": [], \"requireForPersistence\": true },\n  \"dropbox\": { \"mode\": \"enforce\", \"webhookPaths\": [\"/dropbox/webhook\"] },\n  \"aiDefence\": { \"mode\": \"enforce\", \"maxRequestsPerMinute\": 30 },\n  \"killSwitch\": { \"autoEngageOnSwarm\": true },\n  \"legacyGuard\": { \"mode\": \"enforce\" },\n  \"ddosGuard\": { \"mode\": \"enforce\" },\n  \"sentinel\": { \"mode\": \"enforce\", \"inspectAllWrites\": true, \"maxResponseInspectBytes\": 1048576, \"allowResponsePaths\": [] },\n  \"cloneGuard\": { \"mode\": \"enforce\" },\n  \"secretShellGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"adPathGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"tier0Names\": [] },\n  \"exploitGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"twoFactor\": { \"mode\": \"enforce\", \"userPaths\": [], \"freshMinutes\": 10, \"sessionMinutes\": 60 },\n  \"sqlGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [] },\n  \"osintPrivacyGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctNumbersPerHour\": 20, \"maxPhonesPerResponse\": 10 },\n  \"subdomainGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctHostsPerHour\": 30, \"maxSubdomainsPerResponse\": 20 },\n  \"censysGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxDistinctTargetsPerHour\": 50, \"maxServicesPerResponse\": 20 },\n  \"malwareGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"staticGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxSamplesPerResponse\": 20 },\n  \"scamGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"protectedBrands\": [] },\n  \"videoToolsGuard\": { \"mode\": \"enforce\", \"blockScore\": 55, \"allowPaths\": [], \"allowResponsePaths\": [], \"maxCapturesPerResponse\": 20 }\n}\n";
 
 // Upgrade: blocked IPs are saved to disk, so a restart no longer frees attackers.
 function keepBlocks(shield: any, file: string) {
@@ -5340,6 +5340,211 @@ export class ScamGuard {
   }
 }
 
+// ===== VIDEO TOOLS GUARD: defence for the 10 open-source tools video =====
+// Nmap (port/device mapping), Wireshark (traffic capture), Aircrack-ng
+// (Wi-Fi password cracking), Sherlock (username tracing), mitmproxy
+// (traffic interception), sqlmap (database extraction), MoneyPrinterTurbo
+// (synthetic video), Chatterbox (voice cloning), Watermarks Remover
+// (provenance stripping) and Reverse Skill (AI reverse engineering).
+// Sherlock/sqlmap also have dedicated OSINT/SQL guards; this layer covers
+// all ten together, especially the network-capture, Wi-Fi, interception
+// and synthetic-media gaps. It blocks attack/impersonation patterns aimed
+// at your own site/users, blocks capture/inventory leaks in responses,
+// and audits your own posture. It never scans, captures, cracks, traces,
+// intercepts, clones or reverse-engineers anyone. Honest limits: a proxy
+// cannot stop someone scanning/capturing networks they can reach, or
+// prove media real — asset/Wi-Fi hygiene, TLS everywhere, callback
+// verification and provenance checks are the backstops.
+// Military-grade *style* only — not a certification.
+export type VideoToolsOptions = {
+  mode?: "enforce" | "monitor";
+  blockScore?: number;
+  allowPaths?: string[];          // own authorised lab/training endpoints
+  allowResponsePaths?: string[];  // genuine consented lab exports
+  maxCapturesPerResponse?: number;
+};
+export function inspectVideoToolsPayload(text: string):
+  { score: number; reasons: string[] } {
+  let body = String(text || "").slice(0, 262_144).toLowerCase();
+  for (let i = 0; i < 2; i++) {
+    try { const d = decodeURIComponent(body.replace(/\+/g, " ")); if (d === body) break; body = d; }
+    catch { body = body.replace(/\+/g, " "); break; }
+  }
+  const reasons: string[] = [];
+  let score = 0;
+  const hit = (pattern: RegExp, points: number, reason: string) => {
+    if (pattern.test(body)) { score += points; reasons.push(reason); }
+  };
+  // 1. Nmap — network/port mapping of targets.
+  hit(/\bnmap\b[^.\n]{0,100}(?:-[a-z]|\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}|\/24|scan|target|host|port)|\b(?:port|network|host)\s+scan(?:ning)?\b[^.\n]{0,80}\b(?:target|victim|their|this\s+(?:ip|server|network)|open\s+ports?)\b/,
+    90, "Nmap-style port/device scanning");
+  hit(/\b(?:-ss|-sv|-sn|--script|--top-ports|-oa|-ox)\b[^.\n]{0,80}\b(?:nmap|scan|ports?|hosts?)\b/,
+    85, "Nmap scan flags");
+  // 2. Wireshark — packet capture / credential sniffing.
+  hit(/\b(?:wireshark|tshark|dumpcap|tcpdump)\b[^.\n]{0,100}\b(?:capture|sniff|intercept|passwords?|credentials?|traffic|packets?|promiscuous|monitor\s+mode)\b|\b(?:capture|sniff)\b[^.\n]{0,60}\b(?:packets?|traffic|passwords?|credentials?)\b[^.\n]{0,60}\b(?:network|wifi|wi-fi|users?|victim|their)\b/,
+    90, "Wireshark-style packet capture/sniffing");
+  // 3. Aircrack-ng — Wi-Fi cracking / deauth.
+  hit(/\b(?:aircrack(?:-ng)?|aireplay(?:-ng)?|airodump(?:-ng)?|airmon(?:-ng)?)\b|\b(?:crack|break|hack)\b[^.\n]{0,60}\b(?:wi-?fi|wpa2?|wpa3|router)\s+(?:password|passphrase|key)\b|\bdeauth(?:entication)?\s+attack\b|\b(?:handshake|pmkid)\b[^.\n]{0,60}\b(?:capture|crack|hashcat|wordlist)\b|\bwps\s+(?:pin\s+)?(?:brute|attack|crack)\b/,
+    95, "Aircrack-style Wi-Fi cracking/deauth");
+  // 4. Sherlock — username tracing across sites.
+  hit(/\b(?:sherlock|maigret|holehe)\b[^.\n]{0,100}\b(?:username|trace|find|search|sites?|accounts?)\b|\b(?:trace|track|find)\b[^.\n]{0,60}\busername\b[^.\n]{0,60}\b(?:across|sites?|accounts?|online)\b/,
+    90, "Sherlock-style username tracing");
+  // 5. mitmproxy — interception / TLS stripping.
+  hit(/\b(?:mitmproxy|mitmdump|mitmweb|bettercap|ettercap)\b|\b(?:intercept|man.in.the.middle|mitm)\b[^.\n]{0,80}\b(?:traffic|https|tls|app|passwords?|credentials?|session)\b|\bssl\s*strip(?:ping)?\b|\barp\s+spoof(?:ing)?\b|\binstall\b[^.\n]{0,60}\b(?:ca|root)\s+certificate\b[^.\n]{0,80}\b(?:intercept|decrypt|inspect|their|victim)\b/,
+    95, "mitmproxy-style traffic interception");
+  // 6. sqlmap — database extraction (dedicated SQL Guard also covers).
+  hit(/\bsqlmap\b[^.\n]{0,100}(?:--dbs|--dump|--os-shell|--tamper|-u\s+https?|database|extract)|\b(?:dump|extract)\b[^.\n]{0,60}\b(?:database|tables?|password\s+hashes)\b[^.\n]{0,60}\b(?:sqlmap|injection|site|target)\b/,
+    95, "sqlmap-style database extraction");
+  // 7. MoneyPrinterTurbo — synthetic/impersonation video.
+  hit(/\bmoneyprinter(?:turbo)?\b[^.\n]{0,100}\b(?:fake|impersonat|scam|news|celebrity|advert|video)\b|\b(?:generate|create|make)\b[^.\n]{0,70}\b(?:deepfake|fake|synthetic|ai)\s+video\b[^.\n]{0,80}\b(?:impersonat|scam|celebrity|politician|ceo|news|advert|sell|investment)\b/,
+    90, "synthetic-video impersonation (MoneyPrinterTurbo-style)");
+  // 8. Chatterbox — voice cloning.
+  hit(/\bchatterbox\b[^.\n]{0,100}\b(?:clone|voice|impersonat)\b|\b(?:clone|cloning|copy)\b[^.\n]{0,50}\b(?:voice|speech)\b[^.\n]{0,80}\b(?:seconds?|sample|call|impersonat|payment|transfer|bank|family|boss|ceo)\b|\bvoice\s+clone\b[^.\n]{0,80}\b(?:call|payment|transfer|impersonat|scam)\b/,
+    95, "voice-clone impersonation (Chatterbox-style)");
+  // 9. Watermarks Remover — provenance/metadata stripping.
+  hit(/\b(?:remove|erase|strip|delete|bypass)\b[^.\n]{0,60}\b(?:watermark|c2pa|content\s+credentials?|ai\s+metadata|provenance)\b|\bwatermarks?\s+remover\b[^.\n]{0,80}\b(?:ai|image|video|metadata|undetectable|pass\s+as\s+real)\b|\bpass\s+(?:ai|synthetic|generated)\b[^.\n]{0,50}\bas\s+(?:real|human|authentic)\b/,
+    90, "watermark/provenance stripping");
+  // 10. Reverse Skill — AI reverse engineering to extract/bypass.
+  hit(/\breverse\s+skill\b[^.\n]{0,100}\b(?:reverse|decompile|extract|bypass|app|binary)\b|\b(?:reverse\s+engineer|decompile|disassemble)\b[^.\n]{0,80}\b(?:extract|steal|bypass|unlock|crack|api\s+keys?|secrets?|licen[cs]e|paywall|ssl\s+pinning|root\s+detection)\b|\bfrida\b[^.\n]{0,80}\b(?:bypass|hook|ssl\s+pinning|root\s+detection|licen[cs]e)\b/,
+    90, "reverse-engineering extraction/bypass (Reverse Skill-style)");
+  if (/\b(?:how\s+(?:do|to|can)|protect\w*|prevent\w*|defend\w*|defen[cs]e|stop|block|detect|audit\s+(?:my|our|your\s+own)|harden\w*|secure\s+(?:my|our))\b/.test(body) &&
+      !/--?[a-z]\b/.test(body) && score < 95) {
+    score = Math.min(score, 40);
+  }
+  return { score: Math.min(score, 100), reasons };
+}
+// Audit YOUR OWN posture against all ten tools (settings summary text —
+// never credentials/captures). Flags gaps with a fix for each.
+export function auditVideoToolsDefence(input: any):
+  { ok: boolean; score: number;
+    findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] } {
+  const text = (typeof input === "string" ? input : JSON.stringify(input ?? {}))
+    .toLowerCase().slice(0, 262_144);
+  const findings: { severity: "critical" | "high" | "medium"; reason: string; fix: string }[] = [];
+  const exposed = (pattern: RegExp, severity: "critical" | "high" | "medium",
+    reason: string, fix: string) => {
+    if (pattern.test(text)) findings.push({ severity, reason, fix });
+  };
+  exposed(/\b(?:wpa|wep|wps)\s+(?:enabled|on|only)\b|wi-?fi\s+password\s+(?:weak|shared|default|same)|router\s+(?:default|admin)\s+password/,
+    "critical", "weak Wi-Fi (WEP/WPA/WPS/default password) — Aircrack territory",
+    "WPA3 (or strong WPA2-AES), long unique passphrase, WPS off, router admin password changed, guest network separate");
+  exposed(/plaintext\s+(?:http|ftp|telnet|protocols?)|http\s+(?:login|admin|internal)|no\s+tls|tls\s+(?:disabled|optional)/,
+    "critical", "plaintext traffic — Wireshark/mitmproxy can read it",
+    "TLS everywhere (HSTS), disable plaintext protocols, certificate pinning in apps where practical");
+  exposed(/voice\s+(?:is|as)\s+(?:authentication|authorisation|authorization|proof)|recognise\s+(?:the\s+)?voice\s+to\s+(?:approve|pay|authorise|authorize)/,
+    "critical", "voice familiarity treated as authentication — voice clones defeat it",
+    "Never authorise by voice: callback to known number, pre-agreed code word, out-of-band approval");
+  exposed(/no\s+watermark\s+(?:means|equals)\s+(?:real|human|authentic)|trust\s+(?:video|media)\s+(?:without|no)\s+(?:source|provenance|verification)/,
+    "high", "missing watermark/metadata treated as proof media is real",
+    "Provenance credentials where present + source history, hashes, reverse search, independent corroboration");
+  exposed(/secrets?\s+(?:in|embedded\s+in|hard-?coded\s+in)\s+(?:the\s+)?(?:app|client|binary|frontend|javascript)|api\s+keys?\s+in\s+(?:the\s+)?(?:app|client|binary)/,
+    "critical", "secrets embedded in client app/binary — reverse engineering extracts them",
+    "Secrets and authorisation server-side; short-lived scoped tokens; rotate anything ever shipped in a client");
+  exposed(/same\s+username\s+everywhere|username\s+reuse|public\s+(?:profiles?|personal\s+info)\s+(?:everywhere|linked)/,
+    "medium", "username/profile linkage — Sherlock-style tracing is easy",
+    "Vary usernames, prune stale public profiles, limit personal info linkage, impersonation monitoring");
+  exposed(/captures?\s+(?:kept|retained|stored)\s+(?:forever|indefinitely|shared)|pcap\s+(?:shared|public|emailed)/,
+    "high", "packet captures retained/shared loosely — captures contain secrets",
+    "Minimise captures, encrypt, access-control, short retention, never email raw pcaps");
+  exposed(/unknown\s+devices?\s+(?:on|allowed)|no\s+(?:asset|device|service)\s+(?:inventory|baseline)|open\s+ports?\s+(?:unknown|unmanaged)/,
+    "high", "no asset/service baseline — Nmap finds what you forgot",
+    "Authorised asset/service inventory, alert on unknown devices/new ports, firewall drift checks");
+  const missing = (present: RegExp, severity: "high" | "medium",
+    reason: string, fix: string) => {
+    if (!present.test(text)) findings.push({ severity, reason, fix });
+  };
+  missing(/asset|inventory|baseline|open\s+ports?\s+(?:review|audit|monitor)/,
+    "high", "no asset/service baseline mentioned (Nmap)",
+    "Maintain authorised inventory; alert unknown devices, new ports, unexpected services");
+  missing(/wpa3|wpa2-aes|strong\s+wi-?fi|wps\s+off/,
+    "high", "no strong Wi-Fi posture mentioned (Aircrack-ng)",
+    "WPA3/strong WPA2-AES, long passphrase, WPS off, rogue-AP checks");
+  missing(/tls|https|hsts|certificate\s+pinning/,
+    "high", "no TLS-everywhere mentioned (Wireshark/mitmproxy)",
+    "TLS + HSTS everywhere; no plaintext; pinning in apps where practical");
+  missing(/callback|code\s+word|out.of.band/,
+    "high", "no callback/code-word verification mentioned (voice clone)",
+    "Callback to known numbers + code words for sensitive requests");
+  missing(/provenance|c2pa|content\s+credentials?|source\s+verification|corroborat/,
+    "medium", "no media provenance verification mentioned (synthetic video/watermark removal)",
+    "Provenance + source/history/hash checks; polished video is not evidence alone");
+  missing(/server-side\s+(?:secrets?|authorisation|authorization)|short-lived\s+tokens?|scoped\s+tokens?/,
+    "high", "no server-side secrets/short-lived tokens mentioned (reverse engineering)",
+    "Assume clients are inspectable: secrets/authorisation server-side, scoped short-lived tokens");
+  missing(/parameterised|parameterized|prepared\s+statements?|least-privilege\s+(?:db|database)/,
+    "high", "no parameterised queries/least-privilege DB mentioned (sqlmap)",
+    "Parameterised queries, least-privilege DB account, generic DB errors");
+  const score = Math.min(100, findings.reduce((sum, f) =>
+    sum + (f.severity === "critical" ? 30 : f.severity === "high" ? 18 : 8), 0));
+  return { ok: !findings.some((f) => f.severity !== "medium"), score, findings };
+}
+export class VideoToolsGuard {
+  private options: VideoToolsOptions;
+  private alert: Alert;
+  private counts = { allowed: 0, denied: 0, responseBlocked: 0 };
+  constructor(options: VideoToolsOptions = {},
+    alert: Alert = (m) => console.warn("[video-tools]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  stats() { return { ...this.counts }; }
+  private allowedPath(path: string, prefixes?: string[]): boolean {
+    return (prefixes ?? []).some((prefix) =>
+      path.startsWith(normalizePath(prefix)));
+  }
+  decide(input: { ip?: string; path?: string; query?: string;
+      bodyText?: string; headers?: Record<string, any> }):
+    { allow: boolean; status?: number; score: number; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowPaths)) {
+      this.counts.allowed++;
+      return { allow: true, score: 0, reasons: [] };
+    }
+    const ua = String(input.headers?.["user-agent"] ?? "");
+    const attack = inspectVideoToolsPayload(
+      [input.query ?? "", input.bodyText ?? "", ua].join("\n"));
+    const reasons = [...attack.reasons];
+    let score = attack.score;
+    if (/\b(?:nmap|sqlmap|sherlock|mitmproxy|aircrack|wireshark|tshark)\b/i.test(ua)) {
+      score = Math.max(score, 85);
+      reasons.push("attack-tool user-agent");
+    }
+    const blockScore = this.options.blockScore ?? 55;
+    if (score < blockScore) {
+      this.counts.allowed++;
+      return { allow: true, score, reasons };
+    }
+    this.counts.denied++;
+    this.alert(`VIDEO TOOLS GUARD blocked ${path} from ${input.ip ?? "?"} ` +
+      `(score ${score}): ${reasons.join("; ")}`);
+    return { allow: this.options.mode === "monitor", status: 403, score, reasons };
+  }
+  decideResponse(input: { path?: string; bodyText: string }):
+    { block: boolean; reasons: string[] } {
+    const path = normalizePath(input.path ?? "/");
+    if (this.allowedPath(path, this.options.allowResponsePaths)) {
+      return { block: false, reasons: [] };
+    }
+    const reasons: string[] = [];
+    const captures = (input.bodyText.match(/\.pcap(?:ng)?\b/gi) ?? []).length;
+    if (captures > (this.options.maxCapturesPerResponse ?? 20)) {
+      reasons.push(`packet-capture inventory in response (${captures} captures)`);
+    }
+    const ports = (input.bodyText.match(/\b\d{1,5}\/(?:tcp|udp)\s+open\b/gi) ?? []).length;
+    if (ports > 20) reasons.push(`open-port scan inventory in response (${ports} ports)`);
+    const attack = inspectVideoToolsPayload(input.bodyText);
+    if (attack.score >= (this.options.blockScore ?? 55)) {
+      reasons.push("video-tool attack pattern in response: " +
+        attack.reasons.slice(0, 3).join("; "));
+    }
+    if (!reasons.length) return { block: false, reasons };
+    this.counts.responseBlocked++;
+    const hash = createHash("sha256").update(input.bodyText).digest("hex").slice(0, 12);
+    this.alert(`VIDEO TOOLS GUARD response ${this.options.mode === "monitor" ? "(monitor) would block" : "blocked"} ` +
+      `${path}: ${reasons.join("; ")} (body sha256:${hash})`);
+    return { block: this.options.mode !== "monitor", reasons };
+  }
+}
+
 
 export const HARDENING_ROADMAP = [
   "CDN/host volumetric DDoS absorption in front of this proxy (no single server absorbs a flood).",
@@ -5362,6 +5567,7 @@ export const HARDENING_ROADMAP = [
   "Safe malware analysis: disposable isolated VM/sandbox only, host-only/no network, snapshots + revert, no shared folders/credentials, hash-first, quarantine vault.",
   "Static analysis: read-only inspection (hash, headers, strings, imports, entropy, rules), macros blocked, decoded payloads never run, clean scan is not proof of safety.",
   "Scam defence: SPF/DKIM/DMARC p=reject, callback verification for bank-detail changes, dual payment approval, MFA/passkeys, scam training, report to bank/Scamwatch.",
+  "Video-tools defence: asset/service baseline + unknown-device alerts (Nmap), TLS everywhere + capture minimisation (Wireshark/mitmproxy), WPA3 + WPS off (Aircrack-ng), username/profile hygiene (Sherlock), parameterised queries (sqlmap), provenance + corroboration for media (MoneyPrinterTurbo/watermark removal), callback + code words never voice auth (Chatterbox), server-side secrets + short-lived tokens (reverse engineering).",
 ];
 
 
@@ -6178,7 +6384,7 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
     "gpsDevice", "offline", "blockFile", "logFile", "firewall", "captcha",
     "allowWebSockets", "maxUploadBytes", "honeytokens", "allowedMethods", "aaa", "imageGuard",
     "vpn", "dropbox", "aiDefence", "killSwitch", "legacyGuard", "ddosGuard",
-    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard", "subdomainGuard", "censysGuard", "malwareGuard", "staticGuard", "scamGuard"]);
+    "sentinel", "cloneGuard", "secretShellGuard", "adPathGuard", "exploitGuard", "twoFactor", "sqlGuard", "osintPrivacyGuard", "subdomainGuard", "censysGuard", "malwareGuard", "staticGuard", "scamGuard", "videoToolsGuard"]);
   for (const key of Object.keys(config ?? {})) {
     if (!known.has(key) && !key.startsWith("_")) warnings.push("unknown config key: " + key);
   }
@@ -6416,6 +6622,21 @@ export function validateConfig(config: any): { errors: string[]; warnings: strin
       !(config.scamGuard.blockScore >= 10 && config.scamGuard.blockScore <= 100)) {
     errors.push("scamGuard.blockScore must be between 10 and 100");
   }
+  if (config?.videoToolsGuard?.mode === "off") {
+    errors.push("videoToolsGuard cannot be switched off — use monitor mode to watch first");
+  }
+  if (config?.videoToolsGuard?.mode === "monitor") {
+    warnings.push("videoToolsGuard is in monitor mode — video-tool hits are logged, not blocked");
+  }
+  if (config?.videoToolsGuard?.blockScore !== undefined &&
+      !(config.videoToolsGuard.blockScore >= 10 && config.videoToolsGuard.blockScore <= 100)) {
+    errors.push("videoToolsGuard.blockScore must be between 10 and 100");
+  }
+  if (config?.videoToolsGuard?.maxCapturesPerResponse !== undefined &&
+      !(config.videoToolsGuard.maxCapturesPerResponse >= 1 &&
+        config.videoToolsGuard.maxCapturesPerResponse <= 1000)) {
+    errors.push("videoToolsGuard.maxCapturesPerResponse must be between 1 and 1000");
+  }
   for (const token of config?.honeytokens ?? []) {
     if (String(token).length < 12) errors.push("honeytokens must be at least 12 characters");
   }
@@ -6496,6 +6717,7 @@ export function startBot(config: any) {
   const malwareGuard = new MalwareGuard(config.malwareGuard ?? {}, (m) => d.cmd.record(m));
   const staticGuard = new StaticGuard(config.staticGuard ?? {}, (m) => d.cmd.record(m));
   const scamGuard = new ScamGuard(config.scamGuard ?? {}, (m) => d.cmd.record(m));
+  const videoToolsGuard = new VideoToolsGuard(config.videoToolsGuard ?? {}, (m) => d.cmd.record(m));
   const handle = (req: any, res: any) => {
     req.ip = String(req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
     const l1 = firewall.layer1({ ip: req.ip, method: req.method, url: req.url,
@@ -6617,6 +6839,13 @@ export function startBot(config: any) {
       d.cmd.shield.agent.addScore(req.ip, 60, scamEarly.reasons.join("; "));
       res.statusCode = scamEarly.status ?? 403;
       return res.end("Blocked by scam guard");
+    }
+    const videoToolsEarly = videoToolsGuard.decide({ ip: req.ip, path: earlyPath,
+      query: String(req.url || "").split("?")[1] ?? "", headers: req.headers });
+    if (!videoToolsEarly.allow) {
+      d.cmd.shield.agent.addScore(req.ip, 60, videoToolsEarly.reasons.join("; "));
+      res.statusCode = videoToolsEarly.status ?? 403;
+      return res.end("Blocked by video tools guard");
     }
     const twoFactor = twoFactorGuard.decide({ ip: req.ip, path: earlyPath,
       headers: req.headers });
@@ -6911,6 +7140,15 @@ export function startBot(config: any) {
           res.statusCode = scamBody.status ?? 403;
           return res.end("Blocked by scam guard");
         }
+        const videoToolsBody = videoToolsGuard.decide({ ip: req.ip, path,
+          query: rawUrl.split("?")[1] ?? "", headers: req.headers,
+          bodyText: inspectionBody.toString("utf8") });
+        if (!videoToolsBody.allow) {
+          d.cmd.shield.agent.addScore(req.ip, Math.min(videoToolsBody.score, 80),
+            videoToolsBody.reasons.join("; ") || "video tools guard");
+          res.statusCode = videoToolsBody.status ?? 403;
+          return res.end("Blocked by video tools guard");
+        }
         if (!ai.allow) {
           if (ai.retryAfterSeconds) res.setHeader("Retry-After", String(ai.retryAfterSeconds));
           d.cmd.shield.agent.addScore(req.ip, Math.min(ai.score, 60),
@@ -7123,7 +7361,11 @@ export function startBot(config: any) {
               ? scamGuard.decideResponse({ path,
                   bodyText: decodedHeld.body.toString("utf8") })
               : { block: false, reasons: [] as string[] };
-            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block) {
+            const videoToolsVerdict = decodedHeld.ok && decodedHeld.body
+              ? videoToolsGuard.decideResponse({ path,
+                  bodyText: decodedHeld.body.toString("utf8") })
+              : { block: false, reasons: [] as string[] };
+            if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block) {
               r.destroy();
               if (!res.headersSent) {
                 res.writeHead(502, { "content-type": "text/plain",
@@ -7171,7 +7413,9 @@ export function startBot(config: any) {
             bodyText: decodedHeld.body.toString("utf8") });
           const scamVerdict = scamGuard.decideResponse({ path,
             bodyText: decodedHeld.body.toString("utf8") });
-          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block) {
+          const videoToolsVerdict = videoToolsGuard.decideResponse({ path,
+            bodyText: decodedHeld.body.toString("utf8") });
+          if (verdict.block || secretVerdict.block || adVerdict.block || exploitVerdict.block || sqlVerdict.block || osintVerdict.block || subdomainVerdict.block || censysVerdict.block || malwareVerdict.block || staticVerdict.block || scamVerdict.block || videoToolsVerdict.block) {
             res.writeHead(502, { "content-type": "text/plain",
               "cache-control": "no-store" });
             res.end("Bad gateway");
@@ -7212,7 +7456,9 @@ export function startBot(config: any) {
       host: req.headers.host, headers: req.headers, rawHeaders: req.rawHeaders });
     if (!l1.allow) return reject(l1.status ?? 403, "Forbidden");
     const wsPath = normalizePath(String(req.url || "/").split("?")[0]);
-    if (!scamGuard.decide({ ip, path: wsPath,
+    if (!videoToolsGuard.decide({ ip, path: wsPath,
+          query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
+        !scamGuard.decide({ ip, path: wsPath,
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
         !staticGuard.decide({ ip, path: wsPath,
           query: String(req.url || "").split("?")[1] ?? "", headers: req.headers }).allow ||
@@ -7272,7 +7518,7 @@ export function startBot(config: any) {
   });
   server.listen(config.port, () => console.log("Defence bot listening on port " + config.port));
   return { server, saveBlocks, firewall, aaaGuard, vpnGuard, dropboxGuard, aiGuard,
-    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard, subdomainGuard, censysGuard, malwareGuard, staticGuard, scamGuard,
+    killSwitch, legacyGuard, ddosGuard, sentinelGuard, cloneGuard, secretShellGuard, adPathGuard, exploitGuard, twoFactorGuard, sqlGuard, osintPrivacyGuard, subdomainGuard, censysGuard, malwareGuard, staticGuard, scamGuard, videoToolsGuard,
     imageGuard: firewall.imageGuard, ...d };
 }
 
@@ -7532,6 +7778,26 @@ if (process.argv[1]?.endsWith("defence-bot.ts")) {
         if (!result.ok) process.exitCode = 1;
       } catch (e: any) {
         console.log(`Could not audit scam defence (${e.message})`);
+        process.exitCode = 2;
+      }
+    }
+  } else if (process.argv.includes("--audit-video-tools")) {
+    const file = process.argv[process.argv.indexOf("--audit-video-tools") + 1];
+    if (!file) {
+      console.log("Usage: defence-bot.ts --audit-video-tools <settings.txt|json>");
+      process.exitCode = 2;
+    } else {
+      try {
+        const result = auditVideoToolsDefence(readFileSync(file, "utf8"));
+        console.log(`Video-tools risk score ${result.score}/100`);
+        for (const finding of result.findings) {
+          console.log(`${finding.severity.toUpperCase()} ${finding.reason} — ${finding.fix}`);
+        }
+        console.log(result.ok ? "No critical/high video-tools exposure found"
+          : "Video-tools exposure found — fix the items above, then re-audit");
+        if (!result.ok) process.exitCode = 1;
+      } catch (e: any) {
+        console.log(`Could not audit video tools (${e.message})`);
         process.exitCode = 2;
       }
     }

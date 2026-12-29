@@ -210,5 +210,12 @@
     "allowPaths": [],
     "allowResponsePaths": [],
     "protectedBrands": []
+  },
+  "videoToolsGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "maxCapturesPerResponse": 20
   }
 }

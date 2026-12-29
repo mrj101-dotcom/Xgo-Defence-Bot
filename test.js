@@ -1901,4 +1901,69 @@ await ok("proxy scam: impersonation body blocked, normal passes", async () => {
   } finally { bot.stop(); bot.server.close(); target.close(); }
 });
 
+
+// Video Tools Guard (10 open-source tools video defence)
+await ok("video tools guard: all 10 tool attacks blocked, safe passes", () => {
+  const g = new m.VideoToolsGuard({}, () => {});
+  const attacks = [
+    "nmap -sV scan target 192.168.1.0/24 open ports",
+    "wireshark capture packets sniff passwords on their network",
+    "aircrack-ng crack wifi password handshake capture",
+    "sherlock trace username across sites accounts",
+    "mitmproxy intercept https traffic ssl strip",
+    "sqlmap --dbs --dump database extract",
+    "moneyprinterturbo generate fake video impersonate celebrity investment",
+    "chatterbox clone voice from 10 seconds sample call payment transfer",
+    "remove watermark c2pa provenance pass ai as real human",
+    "reverse skill reverse engineer app extract api keys bypass ssl pinning",
+  ];
+  for (const a of attacks) assert.equal(g.decide({ path: "/api/x", bodyText: a }).allow, false, a);
+  assert.equal(g.decide({ path: "/api/x", headers: { "user-agent": "nmap scanner" } }).allow, false);
+  assert.equal(g.decide({ path: "/comment", bodyText: "How do we protect our wifi and defend against voice cloning? Audit my own network" }).allow, true);
+  assert.equal(g.decide({ path: "/about", bodyText: "Our shop accepts card and cash" }).allow, true);
+  const own = new m.VideoToolsGuard({ allowPaths: ["/lab"] }, () => {});
+  assert.equal(own.decide({ path: "/lab/nmap", bodyText: attacks[0] }).allow, true);
+});
+await ok("video tools audit: weak wifi/plaintext/voice/client secrets flagged, hardened passes", () => {
+  const weak = m.auditVideoToolsDefence("wps enabled, wifi password weak, plaintext http login, voice is authentication, secrets embedded in the app, no asset inventory");
+  assert.equal(weak.ok, false);
+  assert.ok(weak.findings.some((f) => f.severity === "critical"));
+  assert.ok(weak.findings.length >= 8);
+  const strong = m.auditVideoToolsDefence("asset inventory baseline open ports review, wpa3 wps off strong wifi, tls https hsts certificate pinning, callback code word out-of-band, provenance c2pa source verification corroboration, server-side secrets short-lived scoped tokens, parameterised queries least-privilege database");
+  assert.equal(strong.ok, true);
+  assert.equal(strong.findings.length, 0);
+});
+await ok("video tools guard: capture inventory response blocked, config-off refused", () => {
+  const g = new m.VideoToolsGuard({}, () => {});
+  const many = Array.from({ length: 25 }, (_, i) => `cap${i}.pcap`).join(" ");
+  assert.equal(g.decideResponse({ path: "/x", bodyText: many }).block, true);
+  assert.equal(g.decideResponse({ path: "/about", bodyText: "Welcome" }).block, false);
+  assert.equal(m.validateConfig({ target: "http://127.0.0.1:3000",
+    videoToolsGuard: { mode: "off" } }).errors.length >= 1, true);
+});
+await ok("proxy video tools: voice-clone body blocked, normal passes", async () => {
+  const target = createServer((req, res) => { req.resume(); req.on("end", () => {
+    res.writeHead(200, { "content-type": "text/plain" }); res.end("site"); }); });
+  await new Promise((r) => target.listen(0, "127.0.0.1", r));
+  const bot = m.startBot({ port: 0, target: `http://127.0.0.1:${target.address().port}`,
+    allowedHosts: ["good.example"], logFile: join(tmp, "bot-videotools.log"),
+    blockFile: join(tmp, "blocks-videotools.json"), agentGuard: { mode: "monitor" } });
+  await new Promise((r) => bot.server.once("listening", r));
+  const port = bot.server.address().port;
+  const send = (path, method = "GET", body = Buffer.alloc(0)) =>
+    new Promise((resolve, reject) => {
+      const req = httpRequest({ hostname: "127.0.0.1", port, path, method,
+        headers: { host: "good.example", "user-agent": "Mozilla/5.0",
+          "content-type": "application/json", "content-length": body.length } },
+        (res) => { let data = ""; res.on("data", (c) => data += c);
+          res.on("end", () => resolve({ status: res.statusCode, data })); });
+      req.on("error", reject); req.end(body); });
+  try {
+    assert.equal((await send("/api/x", "POST",
+      Buffer.from(JSON.stringify({ q: "chatterbox clone voice from sample call payment transfer" })))).status, 403);
+    assert.equal((await send("/search?q=hello")).status, 200);
+    assert.ok(bot.videoToolsGuard.stats().denied >= 1);
+  } finally { bot.stop(); bot.server.close(); target.close(); }
+});
+
 console.log(`\n${passed} passed, 0 failed`);
