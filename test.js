@@ -2778,7 +2778,7 @@ await ok("preview: compact bottom icons slide left and loop from the right", () 
   // Professional front: badge, gradient title, tagline, stats, working CTAs.
   for (const marker of ["Xgo Australia · Defensive Security", 'class="tagline"',
       "checking every request before it ever reaches you", 'class="hero-stats"',
-      "<b>41</b> defence pages", "<b>215</b> tests passing",
+      "<b>41</b> defence pages", "<b>216</b> tests passing",
       'data-goto="guide"', 'data-goto="setupsteps"', "button[data-goto]"])
     assert.ok(html.includes(marker), marker);
 });
@@ -3189,7 +3189,7 @@ await ok("eagle osint guard: dossier DLP + config-off refused + preview page", (
   const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
   for (const marker of ['id="eagleosint"', 'data-p="eagleosint"', "#cyber-eagleosint",
       "Eagle OSINT Guard — one-seed dossier defence", "--audit-eagle-osint",
-      "<b>41</b> defence pages", "<b>215</b> tests passing"])
+      "<b>41</b> defence pages", "<b>216</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   const btns = [...html.matchAll(/data-p="([^"]+)"/g)].map((x) => x[1]);
   assert.equal(btns.length, 41);
@@ -3290,7 +3290,7 @@ await ok("anti-malware guard: ransom/fake-AV DLP + config-off refused + preview 
   const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
   for (const marker of ['id="antimalware"', 'data-p="antimalware"', "#cyber-antimalware",
       "Anti-Malware Guard — anti-malware program defence", "--audit-antimalware",
-      "<b>41</b> defence pages", "<b>215</b> tests passing"])
+      "<b>41</b> defence pages", "<b>216</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   const btns = [...html.matchAll(/data-p="([^"]+)"/g)].map((x) => x[1]);
   assert.equal(btns.length, 41);
@@ -3335,7 +3335,7 @@ await ok("preview: smaller phone font wraps inside the screen (no cut-off text)"
       ".step>div{flex:1 1 auto}",
       "pre{white-space:pre-wrap;overflow-wrap:anywhere",
       "code{overflow-wrap:anywhere",
-      "<b>215</b> tests passing"])
+      "<b>216</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   assert.ok(/\.step-list,\.step,\.step>div[^}]*min-width:0/.test(html), "step children shrink");
 });
@@ -3365,7 +3365,7 @@ await ok("preview: Attack Test page with simulated false-attack results", () => 
       "Attack Test — simulated false attacks", "19/19 simulated attacks blocked",
       "4/4 normal visits allowed", "npm run simulate", "--simulate-attacks",
       "not</b> proof that nobody can ever attack",
-      "<b>41</b> defence pages", "<b>215</b> tests passing"])
+      "<b>41</b> defence pages", "<b>216</b> tests passing"])
     assert.ok(html.includes(marker), marker);
   const btns = [...html.matchAll(/data-p="([^"]+)"/g)].map((x) => x[1]);
   assert.equal(btns.length, 41);
@@ -3387,6 +3387,24 @@ await ok("false-attack simulation is loopback-only and documented honestly", () 
   const readme = readFileSync(new URL("./README.md", import.meta.url), "utf8");
   for (const marker of ["Simulated false-attack test", "npm run simulate",
       "19/19", "not** proof"])
+    assert.ok(readme.includes(marker), marker);
+});
+
+await ok("preview: Buy Now Gumroad button (button only, listing not published)", () => {
+  const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
+  for (const marker of ['class="cta-buy"', "Buy Now on Gumroad — US$19",
+      'href="https://moelicious7.gumroad.com/"',
+      'target="_blank"', 'rel="noopener noreferrer"',
+      "pay only on gumroad.com",
+      "Defence Bot Gumroad listing is not published yet",
+      "<b>216</b> tests passing"])
+    assert.ok(html.includes(marker), marker);
+  // Button only: no invented product listing URL, no in-app payment fields.
+  assert.ok(!/moelicious7\.gumroad\.com\/l\//.test(html), "no fake listing link");
+  assert.ok(!/type="(?:password|text)"[^>]*(?:card|cvv)/i.test(html), "no card fields");
+  const readme = readFileSync(new URL("./README.md", import.meta.url), "utf8");
+  for (const marker of ["## Buy Now (Gumroad)", "https://moelicious7.gumroad.com/",
+      "not published yet", "216 tests"])
     assert.ok(readme.includes(marker), marker);
 });
 

@@ -896,6 +896,17 @@ timing-safe compare, replay dedupe/idempotency, secret rotation).
 
 US$19 · By Joel Garland
 
+## Buy Now (Gumroad)
+
+**[🛒 Buy Now on Gumroad — US$19](https://moelicious7.gumroad.com/)**
+
+The front page (`index.html`) has a **Buy Now on Gumroad** button. Pay only
+on gumroad.com — never by bank transfer, gift card or code. Honest note:
+the Defence Bot Gumroad listing is **not published yet** (button only, at
+moelzy's direction), so the button currently opens the Xgo Gumroad store;
+once moelzy publishes the Defence Bot listing, the button will point
+straight to that listing. No payment is taken in this app.
+
 Open `index.html` for the picture guide, or read on.
 
 ## Phone app (installable PWA)
@@ -1084,3 +1095,4 @@ using the purchased copy as intended.
 - **Set it up page:** the front “Set it up” button opens its own point-by-point setup page (39th page, Setup Steps wheel icon) with a labelled AI-generated realistic setup picture, seven numbered steps, the visitor → Defence Bot → website diagram, and honest military-grade-style limits (style, not certification). 212 tests.
 - **Smaller wrapping phone text:** body/headings/cards/steps/diagrams use a compact phone type scale, step/flex/grid children can shrink (`min-width:0`), long words/code wrap, and code blocks wrap instead of running off the right edge. 212 tests.
 - **Attack Test (simulated false attacks):** `npm run simulate` / `--simulate-attacks` sends 19 synthetic attacks + 4 normal cases to a throwaway loopback bot (fresh bot per case), reports PASS/FAIL with HTTP status, 19/19 blocked and 4/4 normal allowed at v1000.0, honest simulated-only limits, Attack Test preview page (41st page). 215 tests.
+- **Buy Now Gumroad button:** front-page Buy Now button linking to the Xgo Gumroad store (https://moelicious7.gumroad.com/), US$19, pay-only-on-gumroad.com warning; listing not published yet (button only), honest note in preview + README. 216 tests.

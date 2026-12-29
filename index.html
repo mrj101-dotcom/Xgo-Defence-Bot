@@ -112,13 +112,15 @@ h1 .accent{background:linear-gradient(180deg,#ffe9a8,#f5c542 60%,#d99a16);-webki
 .hero-stats span{padding:8px 14px;border:1px solid #2a4d7a;border-radius:999px;background:#0d1d33d9;color:#cfe2f8;font:700 13px system-ui;box-shadow:0 8px 18px #0008}
 .hero-stats b{color:#f5c542}
 .hero-cta{position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin:16px auto 2px}
-.hero-cta button{min-height:50px;padding:12px 22px;border-radius:14px;font:800 15.5px system-ui;cursor:pointer;touch-action:manipulation}
+.hero-cta button,.hero-cta a{min-height:50px;padding:12px 22px;border-radius:14px;font:800 15.5px system-ui;cursor:pointer;touch-action:manipulation;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;text-align:center;box-sizing:border-box}
 .hero-cta .cta-main{background:linear-gradient(160deg,#f5c542,#d99a16);color:#1a1200;border:1px solid #ffe08a;box-shadow:0 10px 24px #000a}
 .hero-cta .cta-alt{background:#0d1d33d9;color:#e8f2ff;border:1px solid #38bdf888}
-.hero-cta button:active{transform:scale(.97)}
-.hero-cta button:focus-visible{outline:3px solid #f5c542;outline-offset:2px}
+.hero-cta .cta-buy{background:linear-gradient(160deg,#ff90e8,#e85fd0);color:#1a0016;border:2px solid #ffd7f7;box-shadow:0 10px 24px #000a;flex:1 1 100%;max-width:520px}
+.hero-cta button:active,.hero-cta a:active{transform:scale(.97)}
+.hero-cta button:focus-visible,.hero-cta a:focus-visible{outline:3px solid #f5c542;outline-offset:2px}
+.buy-note{position:relative;z-index:1;max-width:620px;margin:10px auto 2px;font-size:13px;line-height:1.5;color:#cfe2f8}
 .hero-note{position:relative;z-index:1;margin-top:14px}
-@media (max-width:480px){.tagline{font-size:16.5px}.hero-stats span{font-size:12px;padding:7px 11px}.hero-cta button{flex:1 1 150px}}
+@media (max-width:480px){.tagline{font-size:16.5px}.hero-stats span{font-size:12px;padding:7px 11px}.hero-cta button,.hero-cta a{flex:1 1 150px}.hero-cta .cta-buy{flex-basis:100%}}
 .setup-photo{width:100%;border-radius:16px;border:2px solid #f5c542;box-shadow:0 14px 30px #000a;display:block}
 .step-list{display:grid;gap:12px;margin:16px 0}.step{display:flex;gap:14px;background:#0a1a30;border:1px solid #2a4d7a;border-radius:16px;padding:16px;align-items:flex-start}
 .step-num{flex:0 0 44px;width:44px;height:44px;border-radius:50%;background:linear-gradient(160deg,#f5c542,#d99a16);color:#1a1200;font:800 20px/44px system-ui;text-align:center}
@@ -143,7 +145,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;overflow-x
  .tagline{font-size:15px;line-height:1.5}
  .hero-meta{font-size:12.5px}
  .hero-stats span{font-size:11.5px;padding:6px 10px}
- .hero-cta button{font-size:14px;min-height:46px;padding:10px 16px}
+ .hero-cta button,.hero-cta a{font-size:14px;min-height:46px;padding:10px 16px}
  .detail-box{padding:13px}
  .detail-box h3{font-size:16px}
  .detail-box p,.detail-box li{font-size:14px}
@@ -172,8 +174,9 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;overflow-x
 <h1>Xgo Decepticon<br><span class="accent">Defence Bot</span></h1>
 <p class="tagline">A protective proxy that stands in front of <b>your own</b> website — checking every request before it ever reaches you.</p>
 <p class="hero-meta">v1000.0 · By Joel Garland · US$19</p>
-<div class="hero-stats" aria-label="Defence Bot at a glance"><span><b>6</b> firewall layers + AAA</span><span><b>41</b> defence pages</span><span><b>215</b> tests passing</span><span>Fail-closed · signed audit log</span></div>
-<div class="hero-cta"><button type="button" class="cta-main" data-goto="guide">See how it protects you</button><button type="button" class="cta-alt" data-goto="setupsteps">Set it up</button></div>
+<div class="hero-stats" aria-label="Defence Bot at a glance"><span><b>6</b> firewall layers + AAA</span><span><b>41</b> defence pages</span><span><b>216</b> tests passing</span><span>Fail-closed · signed audit log</span></div>
+<div class="hero-cta"><button type="button" class="cta-main" data-goto="guide">See how it protects you</button><button type="button" class="cta-alt" data-goto="setupsteps">Set it up</button><a class="cta-buy" href="https://moelicious7.gumroad.com/" target="_blank" rel="noopener noreferrer">🛒 Buy Now on Gumroad — US$19</a></div>
+<p class="buy-note">Buy the software on Gumroad — pay only on gumroad.com, never by bank transfer, gift card or code. Honest note: the Defence Bot Gumroad listing is not published yet, so this button opens the Xgo Gumroad store for now; the Buy Now link will point straight to the Defence Bot listing once moelzy publishes it.</p>
 <p class="hero-note">Transparent realistic 3D bot picture behind the title — original AI-generated artwork, not a photograph and no copied logo.</p></header>
 <main>
 <section class="page on" id="guide"><div class="card" id="install-card"><h2>📱 Install as a phone app</h2>
