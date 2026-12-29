@@ -37,7 +37,7 @@ svg{width:100%;height:auto}figcaption{color:#a9c6e8;font-size:13px;text-align:ce
 <path d="M165 85h72" stroke="#f5c542" stroke-width="3" marker-end="url(#a)"/>
 <path d="M400 85h72" stroke="#f5c542" stroke-width="3" marker-end="url(#a)"/></g></svg>
 <figcaption>Educational diagram: the bot filters traffic before it reaches your site. It defends your own site only — it never attacks anyone.</figcaption></figure>
-<p>Tested: <b>44/44 test groups passing</b>, including live proxy, MFA, Agent Guard, Credential Guard, cross-site and cookie-hardening tests.</p></div></section>
+<p>Tested: <b>44/52 test groups passing</b>, including live proxy, MFA, Agent Guard, Credential Guard, cross-site and cookie-hardening tests.</p></div></section>
 
 <section class="page" id="agent"><div class="card"><h2>🤖 Agent Guard — stops autonomous agents</h2>
 <p>Built for the attack in the video: an agent that probes your site by itself, gets inside, then tries to stay there. Defence only — it watches traffic arriving at <b>your</b> site and never attacks anyone.</p><ul>
@@ -60,7 +60,14 @@ svg{width:100%;height:auto}figcaption{color:#a9c6e8;font-size:13px;text-align:ce
 <li><b>Persistence MFA</b> — API keys, webhooks, roles, users and backups need a fresh authenticator code, so a stolen session alone cannot plant a back door.</li></ul>
 <p>Honest limit: no proxy can save an account whose breached password is reused without MFA, or a device/session already compromised. Turn on MFA/passkeys in your app too — passkeys are phishing-resistant, TOTP codes are not.</p></div></section>
 
-<section class="page" id="layers"><div class="card"><h2>Defence layers</h2><ul>
+<section class="page" id="layers"><div class="card"><h2>🧱 Six-layer firewall — all must pass</h2>
+<p><strong>L1 Edge:</strong> blocked networks, method/Host allowlists, smuggling checks, duplicate headers, size + concurrency caps, WebSocket upgrades refused by default.<br>
+<strong>L2 App/WAF:</strong> payload inspection, duplicate JSON keys, SSRF URLs, upload disguise checks, honeytokens.<br>
+<strong>L3 Identity:</strong> credentials in URLs, unsigned JWTs, Basic auth over HTTP, duplicate session cookies.<br>
+<strong>L4 Response:</strong> CORS wildcard+credentials stripped, open redirects rewritten, banners removed, secrets no-store.<br>
+<strong>L5 Behaviour:</strong> Agent Guard scoring, Credential Guard velocity, swarm lockdown.<br>
+<strong>L6 Integrity:</strong> signed audit log, file/folder watch, persistence MFA, RED lockdown. Plus optional CAPTCHA step-up and fail-closed config checks.</p>
+<h2>Defence layers</h2><ul>
 <li><b>Credential Guard</b> — sliding-window login/reset/sign-up/checkout velocity by IP, subnet, fingerprint and hashed account vs credential stuffing (see the Accounts page).</li>
 <li><b>Agent Guard</b> — behavioural scoring vs autonomous probing agents (see the Agent page).</li>
 <li><b>Cross-site + cookie hardening</b> — foreign-Origin state changes blocked; SameSite/Secure/HttpOnly added where missing; hop-by-hop and spoofable headers stripped.</li>

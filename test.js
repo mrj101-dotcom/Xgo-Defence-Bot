@@ -394,4 +394,114 @@ await ok("proxy credential velocity, cross-site, cookie and reset-password harde
   } finally { bot.stop(); bot.server.close(); target.close(); globalThis.fetch = realFetch; }
 });
 
+
+// Multi-layer firewall (L1 edge / L2 app / L3 identity / L4 response)
+await ok("firewall L1 blocks smuggling, bad method/host, duplicate headers", () => {
+  const fw = new m.DoubleFirewall({ allowedHosts: ["good.example"], blockedNetworks: ["203.0.113.0/24"] }, () => {});
+  assert.equal(fw.layer1({ ip: "198.51.100.1", method: "GET", url: "/", host: "good.example", headers: {} }).allow, true);
+  assert.equal(fw.layer1({ ip: "203.0.113.9", method: "GET", url: "/", host: "good.example", headers: {} }).allow, false);
+  assert.equal(fw.layer1({ ip: "198.51.100.1", method: "TRACE", url: "/", host: "good.example", headers: {} }).allow, false);
+  assert.equal(fw.layer1({ ip: "198.51.100.1", method: "GET", url: "/", host: "evil.example", headers: {} }).allow, false);
+  assert.equal(fw.layer1({ ip: "198.51.100.1", method: "POST", url: "/", host: "good.example",
+    headers: { "content-length": "5", "transfer-encoding": "chunked" } }).allow, false);
+  assert.equal(fw.layer1({ ip: "198.51.100.1", method: "GET", url: "/", host: "good.example",
+    headers: {}, rawHeaders: ["Host", "good.example", "Host", "evil.example"] }).allow, false);
+  assert.equal(fw.layer1({ ip: "198.51.100.1", method: "GET",
+    url: "/?" + Array.from({ length: 101 }, (_, i) => "a" + i + "=1").join("&"),
+    host: "good.example", headers: {} }).allow, false);
+});
+await ok("firewall L1 concurrency caps acquire/release", () => {
+  const fw = new m.DoubleFirewall({ maxConcurrentPerIp: 2, maxConcurrentTotal: 10 }, () => {});
+  assert.equal(fw.acquire("198.51.100.1"), true);
+  assert.equal(fw.acquire("198.51.100.1"), true);
+  assert.equal(fw.acquire("198.51.100.1"), false);
+  fw.release("198.51.100.1");
+  assert.equal(fw.acquire("198.51.100.1"), true);
+});
+await ok("firewall L2 blocks honeytoken, disguised upload, dup JSON keys, SSRF URL", () => {
+  const fw = new m.DoubleFirewall({ honeytokens: ["canary-token-123456"] }, () => {});
+  assert.equal(fw.layer2({ ip: "198.51.100.1", path: "/api", body: '{"note":"hi"}' }).allow, true);
+  assert.equal(fw.layer2({ ip: "198.51.100.1", path: "/api", body: "canary-token-123456" }).allow, false);
+  assert.equal(fw.layer2({ ip: "198.51.100.1", path: "/upload",
+    body: 'Content-Disposition: form-data; filename="shell.php.jpg"' }).allow, false);
+  assert.ok(m.jsonStructureIssues('{"a":1,"a":2}').length > 0);
+  assert.ok(m.ssrfUrlIssues("http://169.254.169.254/latest/meta-data/").length > 0);
+  assert.ok(m.ssrfUrlIssues("http://2130706433/admin").length > 0);
+  assert.deepEqual(m.ssrfUrlIssues("https://example.com/hook"), []);
+  assert.ok(m.uploadIssues("photo.png", "image/png", new Uint8Array([0x3c, 0x3f, 0x70, 0x68, 0x70])).length > 0);
+  assert.deepEqual(m.uploadIssues("photo.png", "image/png", new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d])), []);
+});
+await ok("firewall L3 blocks credentials in URL, unsigned JWT, dup session cookie", () => {
+  const fw = new m.DoubleFirewall({}, () => {});
+  assert.equal(fw.layer3({ ip: "198.51.100.1", url: "/home", secure: true, headers: {} }).allow, true);
+  assert.equal(fw.layer3({ ip: "198.51.100.1", url: "/api?api_key=abc123", secure: true, headers: {} }).allow, false);
+  const noneJwt = Buffer.from(JSON.stringify({ alg: "none" })).toString("base64url") + ".e30.";
+  assert.equal(fw.layer3({ ip: "198.51.100.1", url: "/api", secure: true,
+    headers: { authorization: "Bearer " + noneJwt } }).allow, false);
+  assert.equal(fw.layer3({ ip: "198.51.100.1", url: "/", secure: true,
+    headers: { cookie: "session=a; session=b" } }).allow, false);
+  assert.equal(fw.layer3({ ip: "198.51.100.1", url: "/", secure: false,
+    headers: { authorization: "Basic dXNlcjpwYXNz" } }).allow, false);
+});
+await ok("firewall L4 sanitises CORS, open redirect, banners, caching", () => {
+  const fw = new m.DoubleFirewall({}, () => {});
+  const out = fw.layer4({ status: 302, path: "/login", host: "good.example", headers: {
+    "access-control-allow-origin": "*", "access-control-allow-credentials": "true",
+    location: "https://evil.example/phish", server: "Apache/2.4", "set-cookie": "session=abc" } });
+  assert.equal(out.headers["access-control-allow-credentials"], undefined);
+  assert.equal(out.headers.location, "/");
+  assert.equal(out.headers.server, undefined);
+  assert.equal(out.headers["cache-control"], "no-store");
+  assert.ok(out.reasons.length >= 4);
+});
+await ok("config validation fails closed on dangerous mistakes", () => {
+  assert.ok(m.validateConfig({ target: "ftp://x" }).errors.length > 0);
+  assert.ok(m.validateConfig({ target: "http://user:pass@127.0.0.1:3000" }).errors.length > 0);
+  assert.ok(m.validateConfig({ target: "http://127.0.0.1:3000", cert: "c.pem" }).errors.length > 0);
+  const good = m.validateConfig({ target: "http://127.0.0.1:3000", allowedHosts: ["good.example"] });
+  assert.deepEqual(good.errors, []);
+});
+await ok("captcha verification uses provider endpoint and fails closed", async () => {
+  let seen = "";
+  const okHttp = async (url, opts) => { seen = String(url);
+    assert.ok(String(opts.body).includes("response=tok123")); return { ok: true, json: async () => ({ success: true }) }; };
+  assert.equal(await m.verifyCaptcha({ provider: "turnstile", secret: "s", token: "tok123", http: okHttp }), true);
+  assert.ok(seen.includes("challenges.cloudflare.com"));
+  assert.equal(await m.verifyCaptcha({ provider: "hcaptcha", secret: "s", token: "",
+    http: async () => { throw new Error("must not be called"); } }), false);
+  assert.equal(await m.verifyCaptcha({ provider: "hcaptcha", secret: "s", token: "tok123",
+    http: async () => { throw new Error("offline"); } }), false);
+});
+await ok("proxy refuses WebSocket upgrade by default and L3 query credentials", async () => {
+  const target = createServer((req, res) => { res.writeHead(200); res.end("site"); });
+  await new Promise((r) => target.listen(0, "127.0.0.1", r));
+  const bot = m.startBot({ port: 0, target: `http://127.0.0.1:${target.address().port}`,
+    allowedHosts: ["good.example"], logFile: join(tmp, "bot4.log"),
+    blockFile: join(tmp, "blocks4.json") });
+  await new Promise((r) => bot.server.once("listening", r));
+  const port = bot.server.address().port;
+  const raw = (path, headers = {}) => new Promise((resolve, reject) => {
+    const req = httpRequest({ hostname: "127.0.0.1", port, path,
+      headers: { host: "good.example", "user-agent": "Mozilla/5.0", ...headers } }, (res) => {
+      let text = ""; res.on("data", (c) => text += c);
+      res.on("end", () => resolve({ status: res.statusCode, text }));
+    });
+    req.on("error", reject); req.end();
+  });
+  try {
+    assert.equal((await raw("/hello")).status, 200);
+    assert.equal((await raw("/api?access_token=secret123")).status, 403);
+    const wsStatus = await new Promise((resolve) => {
+      const req = httpRequest({ hostname: "127.0.0.1", port, path: "/ws",
+        headers: { host: "good.example", connection: "Upgrade", upgrade: "websocket",
+          "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==", "sec-websocket-version": "13" } });
+      req.on("upgrade", () => resolve(101));
+      req.on("response", (res) => resolve(res.statusCode));
+      req.on("error", () => resolve(403));
+      req.end();
+    });
+    assert.equal(wsStatus, 403);
+  } finally { bot.stop(); bot.server.close(); target.close(); }
+});
+
 console.log(`\n${passed} passed, 0 failed`);

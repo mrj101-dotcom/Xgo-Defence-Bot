@@ -250,6 +250,13 @@ export function inspectPayload(text: string): { score: number; reasons: string[]
     else if (ch === "}" || ch === "]") depth = Math.max(0, depth - 1);
   }
   if (maxDepth > 24) { score += 35; reasons.push("excessively nested body"); }
+  for (const issue of jsonStructureIssues(body)) { score += 30; reasons.push(issue); }
+  const aliases = (body.match(/\b[A-Za-z_]\w*\s*:\s*[A-Za-z_]\w*\s*\(/g) ?? []).length;
+  if (aliases > 20) { score += 45; reasons.push("GraphQL alias amplification"); }
+  for (const match of body.matchAll(/https?:\/\/[^\s"'<>]+/gi)) {
+    const issues = ssrfUrlIssues(match[0]);
+    if (issues.length) { score += 60; reasons.push("unsafe URL in body: " + issues[0]); break; }
+  }
   return { score: Math.min(score, 100), reasons };
 }
 
@@ -1340,9 +1347,423 @@ function keepBlocks(shield: any, file: string) {
   return save;
 }
 
+
+// ===== highest-spec helpers + MULTI-LAYER FIREWALL (6 layers) =====
+// Six independent layers, all must pass (defence in depth):
+//  Layer 3 "identity firewall" — credentials in URLs, unsigned JWTs,
+//    Basic-auth-over-HTTP, duplicate session cookies.
+//  Layer 4 "response firewall" — CORS wildcard+credentials, open redirects
+//    off sensitive pages, banner leaks, cacheable secrets (egress side).
+//  Layer 5 "behaviour firewall" — Agent Guard scoring + Credential Guard
+//    velocity + swarm lockdown (below, in Shield/Command).
+//  Layer 6 "integrity/audit" — signed hash-chained log, file/folder
+//    integrity watch, persistence MFA, RED lockdown (Command layer).
+//  Layer 1 "edge firewall"  — network/protocol: blocked CIDRs, method
+//    allowlist, Host allowlist, framing/smuggling checks, header/URL/query
+//    size caps, control characters, per-IP + global concurrency caps.
+//  Layer 2 "app firewall"   — application/WAF: payload inspection, JSON
+//    structure abuse, SSRF-URL checks, upload magic-byte/extension checks,
+//    honeytokens. A bypass in one layer still faces the other, and each
+//    layer scores/logs separately so you can see which one caught it.
+export function isPrivateOrReservedIp(ip: string): boolean {
+  const clean = String(ip || "").trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/^::ffff:/, "");
+  if (["localhost", "::1", "::", "0.0.0.0"].includes(clean)) return true;
+  const cidrs = ["0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8",
+    "169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24",
+    "192.88.99.0/24", "192.168.0.0/16", "198.51.100.0/24", "198.18.0.0/15",
+    "203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4",
+    "::1/128", "64:ff9b::/96", "100::/64", "2001:db8::/32", "fc00::/7", "fe80::/10", "ff00::/8"];
+  return cidrs.some((c) => ipInCidr(clean, c));
+}
+
+// Check a user-supplied URL (webhook/callback/import) before your app fetches
+// it. Note: DNS rebinding still needs resolution-time checks in the app;
+// this catches literal/encoded internal targets at the proxy.
+export function ssrfUrlIssues(raw: string): string[] {
+  const issues: string[] = [];
+  let url: URL;
+  try { url = new URL(String(raw || "")); } catch { return ["unreadable URL"]; }
+  if (!["http:", "https:"].includes(url.protocol)) issues.push("non-http(s) URL scheme");
+  if (url.username || url.password) issues.push("credentials embedded in URL");
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") ||
+      host.endsWith(".internal") || host === "metadata.google.internal") {
+    issues.push("internal hostname in URL");
+  }
+  if (/^\d+$/.test(host) || /^0x[0-9a-f]+$/i.test(host) ||
+      /^(?:0\d+\.){3}0\d+$/.test(host)) issues.push("encoded IP address in URL");
+  else if (isPrivateOrReservedIp(host)) issues.push("private/reserved IP in URL");
+  if (url.port && ["22", "25", "2375", "2376", "3306", "5432", "6379", "9200", "11211", "27017"].includes(url.port)) {
+    issues.push("internal service port in URL");
+  }
+  return issues;
+}
+
+// Structural JSON abuse: duplicate keys (parser differentials), huge key /
+// array counts. Depth is checked in inspectPayload.
+export function jsonStructureIssues(text: string): string[] {
+  const body = String(text || "").trim();
+  if (!body.startsWith("{") && !body.startsWith("[")) return [];
+  const issues: string[] = [];
+  const keys = body.match(/"[^"\\]{1,128}"\s*:/g) ?? [];
+  if (keys.length > 1000) issues.push("excessive JSON key count");
+  // Duplicate keys at the same object level: scan with a simple stack.
+  const stack: Set<string>[] = [];
+  let inString = false, escaped = false, current = "", duplicate = false;
+  for (let i = 0; i < body.length && !duplicate; i++) {
+    const ch = body[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') {
+        inString = false;
+        let j = i + 1;
+        while (j < body.length && /\s/.test(body[j])) j++;
+        if (body[j] === ":" && stack.length) {
+          if (stack[stack.length - 1].has(current)) duplicate = true;
+          stack[stack.length - 1].add(current);
+        }
+        current = "";
+      } else current += ch;
+    } else if (ch === '"') { inString = true; current = ""; }
+    else if (ch === "{") stack.push(new Set());
+    else if (ch === "}") stack.pop();
+  }
+  if (duplicate) issues.push("duplicate JSON keys");
+  return issues;
+}
+
+const UPLOAD_MAGIC: Record<string, number[][]> = {
+  png: [[0x89, 0x50, 0x4e, 0x47]], jpg: [[0xff, 0xd8, 0xff]], jpeg: [[0xff, 0xd8, 0xff]],
+  gif: [[0x47, 0x49, 0x46, 0x38]], pdf: [[0x25, 0x50, 0x44, 0x46]],
+  zip: [[0x50, 0x4b, 0x03, 0x04], [0x50, 0x4b, 0x05, 0x06]],
+  webp: [[0x52, 0x49, 0x46, 0x46]],
+};
+export function uploadIssues(filename: string, contentType = "",
+  bytes?: Uint8Array, text = ""): string[] {
+  const issues: string[] = [];
+  const name = String(filename || "").toLowerCase().split(/[\\/]/).pop() ?? "";
+  const parts = name.split(".").filter(Boolean);
+  const ext = parts.length > 1 ? parts[parts.length - 1] : "";
+  const dangerous = ["php", "php3", "php4", "php5", "phtml", "jsp", "jspx", "asp", "aspx",
+    "ashx", "cfm", "sh", "bash", "exe", "dll", "com", "scr", "jar", "war", "ps1", "bat",
+    "cmd", "vbs", "js", "mjs", "html", "htm", "xhtml", "hta", "svgz"];
+  if (dangerous.includes(ext)) issues.push("dangerous upload extension ." + ext);
+  if (parts.length > 2 && parts.slice(1, -1).some((part) => dangerous.includes(part))) {
+    issues.push("double-extension upload disguise");
+  }
+  if (name.includes("\0") || /[\r\n]/.test(String(filename))) issues.push("control character in filename");
+  if (ext === "svg" && /<script|on\w+\s*=|javascript:/i.test(text)) {
+    issues.push("script-bearing SVG upload");
+  }
+  if (bytes && UPLOAD_MAGIC[ext]) {
+    const okMagic = UPLOAD_MAGIC[ext].some((magic) =>
+      magic.every((byte, i) => bytes[i] === byte));
+    if (!okMagic) issues.push("upload content does not match ." + ext + " extension");
+  }
+  if (bytes && bytes.length > 4) {
+    const head = Buffer.from(bytes.slice(0, 512)).toString("latin1").toLowerCase();
+    if (head.includes("<?php") || head.includes("<script") || head.startsWith("mz")) {
+      if (!["txt", "md"].includes(ext)) issues.push("executable/script content in upload");
+    }
+  }
+  void contentType;
+  return issues;
+}
+
+export type FirewallDecision = { allow: boolean; layer: 1 | 2 | 3 | 4; score: number;
+  reasons: string[]; status?: number };
+export type DoubleFirewallOptions = {
+  allowedMethods?: string[]; allowedHosts?: string[];
+  blockedNetworks?: string[]; trustedNetworks?: string[];
+  maxConcurrentPerIp?: number; maxConcurrentTotal?: number;
+  maxQueryParams?: number; honeytokens?: string[];
+  layer2BlockScore?: number; mode?: "enforce" | "monitor";
+};
+
+export class DoubleFirewall {
+  private options: DoubleFirewallOptions;
+  private alert: Alert;
+  private concurrent = new Map<string, number>();
+  private concurrentTotal = 0;
+  constructor(options: DoubleFirewallOptions = {},
+    alert: Alert = (m) => console.warn("[firewall]", m)) {
+    this.options = options; this.alert = alert;
+  }
+  private trusted(ip: string): boolean {
+    return (this.options.trustedNetworks ?? []).some((c) => ipInCidr(ip, c));
+  }
+  // Layer 1 — edge/network/protocol firewall. Runs before anything else.
+  layer1(input: { ip: string; method?: string; url?: string; host?: string;
+    headers?: Record<string, string | string[] | undefined>;
+    rawHeaders?: string[] }): FirewallDecision {
+    const reasons: string[] = [];
+    let score = 0, status = 403;
+    const ip = String(input.ip || "unknown").replace(/^::ffff:/, "");
+    const method = String(input.method || "GET").toUpperCase();
+    const url = String(input.url || "/");
+    const headers = input.headers ?? {};
+    const allowedMethods = this.options.allowedMethods ??
+      ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
+    if ((this.options.blockedNetworks ?? []).some((c) => ipInCidr(ip, c))) {
+      reasons.push("blocked network"); score = 100;
+    }
+    if (["TRACE", "CONNECT"].includes(method) || !allowedMethods.includes(method)) {
+      reasons.push("method not allowed: " + method); score = Math.max(score, 80); status = 405;
+    }
+    if (/^https?:\/\//i.test(url) || url.startsWith("//")) {
+      reasons.push("absolute/proxy-style URL"); score = Math.max(score, 70); status = 400;
+    }
+    if (/[\0\r\n]/.test(url)) { reasons.push("control character in URL"); score = Math.max(score, 90); status = 400; }
+    if (url.length > 8192) { reasons.push("URL too long"); score = Math.max(score, 60); status = 414; }
+    const query = url.split("?")[1] ?? "";
+    if (query && query.split("&").filter(Boolean).length > (this.options.maxQueryParams ?? 100)) {
+      reasons.push("excessive query parameters"); score = Math.max(score, 60); status = 400;
+    }
+    const host = String(input.host ?? headers.host ?? "").toLowerCase();
+    const allowedHosts = new Set((this.options.allowedHosts ?? []).map((h) => h.toLowerCase()));
+    if (/[\s@]/.test(host) || (allowedHosts.size > 0 && !allowedHosts.has(host))) {
+      reasons.push("unexpected Host header"); score = Math.max(score, 70); status = 400;
+    }
+    if (Object.keys(headers).length > 100 ||
+        String(headers.cookie ?? "").length > 16_384) {
+      reasons.push("headers too large"); score = Math.max(score, 60); status = 431;
+    }
+    if (headers["content-length"] !== undefined &&
+        headers["transfer-encoding"] !== undefined) {
+      reasons.push("ambiguous body framing (smuggling risk)"); score = Math.max(score, 95); status = 400;
+    }
+    const declared = headers["content-length"];
+    if (declared !== undefined && !/^\d+$/.test(String(declared).trim())) {
+      reasons.push("invalid Content-Length"); score = Math.max(score, 90); status = 400;
+    }
+    // Duplicate Host / Content-Length headers are a smuggling classic.
+    if (input.rawHeaders) {
+      const counts = new Map<string, number>();
+      for (let i = 0; i < input.rawHeaders.length; i += 2) {
+        const name = String(input.rawHeaders[i]).toLowerCase();
+        counts.set(name, (counts.get(name) ?? 0) + 1);
+      }
+      for (const name of ["host", "content-length"]) {
+        if ((counts.get(name) ?? 0) > 1) {
+          reasons.push("duplicate " + name + " header"); score = Math.max(score, 95); status = 400;
+        }
+      }
+    }
+    for (const [name, value] of Object.entries(headers)) {
+      if (/[\0\r\n]/.test(name) || /[\0\r\n]/.test(String(value ?? ""))) {
+        reasons.push("control character in header"); score = Math.max(score, 90); status = 400; break;
+      }
+    }
+    const allow = score < 60 || this.options.mode === "monitor" ||
+      (this.trusted(ip) && score < 95);
+    if (!allow) this.alert(`FIREWALL L1 blocked ${method} from ${ip}: ${reasons.join("; ")}`);
+    return { allow, layer: 1, score, reasons, status: allow ? undefined : status };
+  }
+  // Concurrency caps (slow-loris / connection-flood defence). Call release()
+  // when the response finishes.
+  acquire(ip: string): boolean {
+    const clean = String(ip || "unknown").replace(/^::ffff:/, "");
+    const perIp = this.options.maxConcurrentPerIp ?? 32;
+    const total = this.options.maxConcurrentTotal ?? 512;
+    if (!this.trusted(clean) &&
+        ((this.concurrent.get(clean) ?? 0) >= perIp || this.concurrentTotal >= total)) {
+      this.alert(`FIREWALL L1 concurrency cap hit by ${clean}`);
+      return false;
+    }
+    this.concurrent.set(clean, (this.concurrent.get(clean) ?? 0) + 1);
+    this.concurrentTotal++;
+    return true;
+  }
+  release(ip: string): void {
+    const clean = String(ip || "unknown").replace(/^::ffff:/, "");
+    const next = Math.max(0, (this.concurrent.get(clean) ?? 0) - 1);
+    if (next) this.concurrent.set(clean, next); else this.concurrent.delete(clean);
+    this.concurrentTotal = Math.max(0, this.concurrentTotal - 1);
+  }
+  // Layer 2 — application/WAF firewall. Runs on inspected bodies; a request
+  // must pass BOTH layers, so an L1 bypass still faces L2 and vice versa.
+  layer2(input: { ip?: string; path?: string; body?: string;
+    contentType?: string; query?: string }): FirewallDecision {
+    const body = String(input.body ?? "");
+    const reasons: string[] = [];
+    let score = 0;
+    const payload = inspectPayload(body);
+    score += payload.score; reasons.push(...payload.reasons);
+    // Honeytokens: decoy secrets you plant where only an attacker who has
+    // already broken in would find them. Any use = block + alert. The token
+    // value itself is never logged.
+    const haystack = body + "\n" + String(input.query ?? "");
+    for (const token of this.options.honeytokens ?? []) {
+      if (token && token.length >= 12 && haystack.includes(token)) {
+        score = 100; reasons.push("honeytoken used — possible prior breach");
+        break;
+      }
+    }
+    // Upload filename / magic-byte checks for multipart bodies.
+    for (const match of body.matchAll(/filename="([^"]{1,255})"/gi)) {
+      const issues = uploadIssues(match[1], input.contentType ?? "", undefined, body);
+      if (issues.length) { score += 70; reasons.push(...issues); }
+    }
+    score = Math.min(score, 100);
+    const blockScore = this.options.layer2BlockScore ?? 55;
+    const allow = score < blockScore || this.options.mode === "monitor";
+    if (!allow) {
+      this.alert(`FIREWALL L2 blocked ${input.path ?? ""} from ${input.ip ?? "?"}: ${reasons.join("; ")}`);
+    }
+    return { allow, layer: 2, score, reasons, status: allow ? undefined : 403 };
+  }
+
+  // Layer 3 — identity/session firewall: credentials must travel in headers
+  // over TLS, never in URLs (logs/history leak them); unsigned JWTs and
+  // duplicate session cookies (fixation/smuggling) are refused.
+  layer3(input: { ip?: string; url?: string; secure?: boolean;
+    headers?: Record<string, string | string[] | undefined> }): FirewallDecision {
+    const reasons: string[] = [];
+    let score = 0;
+    const url = String(input.url || "/");
+    const headers = input.headers ?? {};
+    const query = url.split("?")[1] ?? "";
+    if (/(?:^|&)(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|secret|session|jwt)=/i.test(query)) {
+      reasons.push("credential in URL query string"); score = Math.max(score, 80);
+    }
+    const auth = String(headers.authorization ?? "");
+    if (/^basic\s+/i.test(auth) && !input.secure) {
+      reasons.push("Basic auth over plain HTTP"); score = Math.max(score, 65);
+    }
+    if (auth.length > 8192) { reasons.push("oversized Authorization header"); score = Math.max(score, 70); }
+    const bearer = /^bearer\s+([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]*)\.([A-Za-z0-9_-]*)$/i.exec(auth.trim());
+    if (bearer) {
+      try {
+        const header = JSON.parse(Buffer.from(bearer[1], "base64url").toString("utf8"));
+        if (String(header.alg ?? "").toLowerCase() === "none" || !bearer[3]) {
+          reasons.push("unsigned JWT presented"); score = Math.max(score, 95);
+        }
+      } catch { reasons.push("unreadable JWT header"); score = Math.max(score, 60); }
+    }
+    const cookie = String(headers.cookie ?? "");
+    const names = cookie.split(";").map((c) => c.split("=")[0]?.trim().toLowerCase()).filter(Boolean);
+    const sessionNames = names.filter((n) => /(?:session|sid|auth|token)/.test(n));
+    if (new Set(sessionNames).size !== sessionNames.length) {
+      reasons.push("duplicate session cookie"); score = Math.max(score, 75);
+    }
+    const allow = score < 60 || this.options.mode === "monitor";
+    if (!allow) this.alert(`FIREWALL L3 blocked identity abuse from ${input.ip ?? "?"}: ${reasons.join("; ")}`);
+    return { allow, layer: 3, score, reasons, status: allow ? undefined : 403 };
+  }
+  // Layer 4 — response/egress firewall: what your site sends back out is
+  // sanitised too (CORS wildcard+credentials, open redirects off sensitive
+  // pages, banner/version leaks, cacheable secrets).
+  layer4(input: { status?: number; path?: string; host?: string;
+    headers: Record<string, string | string[] | undefined> }):
+    { headers: Record<string, string | string[] | undefined>; reasons: string[] } {
+    const headers = { ...input.headers };
+    const reasons: string[] = [];
+    const get = (n: string) => String(headers[n] ?? "");
+    if (get("access-control-allow-origin") === "*" &&
+        get("access-control-allow-credentials").toLowerCase() === "true") {
+      delete headers["access-control-allow-credentials"];
+      reasons.push("stripped CORS wildcard+credentials combination");
+    }
+    const location = get("location");
+    if (location && AGENT_SENSITIVE.test(normalizePath(input.path ?? "/"))) {
+      try {
+        const dest = new URL(location, "http://" + (input.host || "localhost"));
+        if (input.host && dest.host.toLowerCase() !== input.host.toLowerCase()) {
+          headers.location = "/";
+          reasons.push("external redirect from sensitive page rewritten to /");
+        }
+      } catch { headers.location = "/"; reasons.push("unreadable redirect rewritten to /"); }
+    }
+    for (const banner of ["server", "x-powered-by", "x-aspnet-version", "x-generator"]) {
+      if (headers[banner] !== undefined) { delete headers[banner]; reasons.push("removed " + banner + " banner"); }
+    }
+    if (headers["set-cookie"] || AGENT_SENSITIVE.test(normalizePath(input.path ?? "/"))) {
+      if (!/no-store/i.test(get("cache-control"))) {
+        headers["cache-control"] = "no-store";
+        reasons.push("sensitive response marked no-store");
+      }
+    }
+    return { headers, reasons };
+  }
+}
+
+// Optional CAPTCHA step-up (Turnstile / hCaptcha) for credential routes.
+// Secret comes from an environment variable, never from config files/Git.
+export async function verifyCaptcha(input: { provider: "turnstile" | "hcaptcha";
+  secret: string; token: string; ip?: string;
+  http?: typeof fetch }): Promise<boolean> {
+  if (!input.secret || !input.token) return false;
+  const endpoint = input.provider === "turnstile"
+    ? "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+    : "https://api.hcaptcha.com/siteverify";
+  try {
+    const res = await (input.http ?? fetch)(endpoint, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ secret: input.secret, response: input.token,
+        ...(input.ip ? { remoteip: input.ip } : {}) }).toString(),
+      signal: AbortSignal.timeout(5000), redirect: "error",
+    } as RequestInit);
+    if (!res.ok) return false;
+    const data = await res.json() as { success?: boolean };
+    return data.success === true;
+  } catch { return false; }
+}
+
+// Strict config check at start-up: fail closed on dangerous mistakes,
+// warn (in the signed log) on risky-but-legal settings.
+export function validateConfig(config: any): { errors: string[]; warnings: string[] } {
+  const errors: string[] = [], warnings: string[] = [];
+  const known = new Set(["port", "target", "key", "cert", "trustedIps", "trustedNetworks",
+    "blockedNetworks", "watchFiles", "watchDirectories", "mfaPaths", "allowedHosts",
+    "trustedOrigins", "crossSiteGuard", "crossSiteExemptPaths", "cookieHardening",
+    "minPasswordLength", "leakedPasswordFailClosed", "bindMfaToIp", "persistenceMfa",
+    "agentGuard", "credentialGuard", "adminNetwork", "contentSecurityPolicy",
+    "gpsDevice", "offline", "blockFile", "logFile", "firewall", "captcha",
+    "allowWebSockets", "maxUploadBytes", "honeytokens", "allowedMethods"]);
+  for (const key of Object.keys(config ?? {})) {
+    if (!known.has(key) && !key.startsWith("_")) warnings.push("unknown config key: " + key);
+  }
+  let target: URL | undefined;
+  try { target = new URL(String(config?.target ?? "")); }
+  catch { errors.push("config.target must be a valid http(s) URL"); }
+  if (target) {
+    if (!["http:", "https:"].includes(target.protocol)) errors.push("config.target must be http(s)");
+    if (target.username || target.password) errors.push("config.target must not embed credentials");
+    if (!isPrivateOrReservedIp(target.hostname) && target.hostname !== "localhost") {
+      warnings.push("config.target is a public address — the bot should proxy to your own nearby server");
+    }
+  }
+  if (Boolean(config?.cert) !== Boolean(config?.key)) {
+    errors.push("config.cert and config.key must be set together");
+  }
+  if (!config?.cert) warnings.push("no TLS cert configured — run behind HTTPS in production");
+  if (!(config?.allowedHosts?.length)) {
+    warnings.push("allowedHosts is empty — set your real hostnames for Host-header protection");
+  }
+  if (config?.persistenceMfa === false) warnings.push("persistenceMfa is OFF");
+  if (config?.crossSiteGuard === false) warnings.push("crossSiteGuard is OFF");
+  if (config?.captcha) {
+    const envName = config.captcha.secretEnv ?? "CAPTCHA_SECRET";
+    if (!process.env[envName]) errors.push("captcha enabled but " + envName + " is not set");
+    if (!["turnstile", "hcaptcha"].includes(config.captcha.provider)) {
+      errors.push("captcha.provider must be turnstile or hcaptcha");
+    }
+  }
+  for (const token of config?.honeytokens ?? []) {
+    if (String(token).length < 12) errors.push("honeytokens must be at least 12 characters");
+  }
+  return { errors, warnings };
+}
+
 // ===== the bot: a protective proxy in front of your website =====
 // Run: node --experimental-strip-types defence-bot.ts   (settings in config.json)
 export function startBot(config: any) {
+  const validation = validateConfig(config);
+  if (validation.errors.length) {
+    throw new Error("Invalid defence config: " + validation.errors.join("; "));
+  }
   const d = startDefence({ ...config, gps: config.gpsDevice ? createReadStream(config.gpsDevice).on("error", (e) => console.warn("GPS unavailable:", e.message)) : undefined });
   const saveBlocks = keepBlocks(d.cmd.shield, config.blockFile ?? "blocks.json");
   const target = new URL(config.target); // your website, e.g. http://127.0.0.1:3000
@@ -1363,8 +1784,35 @@ export function startBot(config: any) {
     "x-real-ip", "forwarded", "x-original-url", "x-rewrite-url",
     "x-http-method-override", "x-method-override", "via",
   ]);
+  for (const warning of validation.warnings) d.cmd.record("CONFIG WARNING: " + warning, Date.now(), false);
+  // Double-layer firewall: L1 edge/protocol runs first, L2 app/WAF on bodies.
+  const firewall = new DoubleFirewall({
+    allowedHosts: config.allowedHosts, allowedMethods: config.allowedMethods,
+    blockedNetworks: config.blockedNetworks, trustedNetworks: config.trustedNetworks,
+    honeytokens: config.honeytokens, ...(config.firewall ?? {}),
+  }, (m) => d.cmd.record(m));
   const handle = (req: any, res: any) => {
     req.ip = String(req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
+    const l1 = firewall.layer1({ ip: req.ip, method: req.method, url: req.url,
+      host: req.headers.host, headers: req.headers, rawHeaders: req.rawHeaders });
+    if (!l1.allow) {
+      res.statusCode = l1.status ?? 403;
+      return res.end("Blocked by firewall layer 1");
+    }
+    const l3 = firewall.layer3({ ip: req.ip, url: req.url,
+      secure: Boolean(config.cert), headers: req.headers });
+    if (!l3.allow) {
+      res.statusCode = l3.status ?? 403;
+      return res.end("Blocked by firewall layer 3");
+    }
+    if (!firewall.acquire(req.ip)) {
+      res.setHeader("Retry-After", "5");
+      res.statusCode = 429;
+      return res.end("Too many concurrent requests");
+    }
+    let released = false;
+    const release = () => { if (!released) { released = true; firewall.release(req.ip); } };
+    res.once("finish", release); res.once("close", release);
     const method = String(req.method || "GET").toUpperCase();
     const rawUrl = String(req.url || "/");
     // Reject proxy-style absolute URLs and host-header attacks before anything
@@ -1439,6 +1887,10 @@ export function startBot(config: any) {
       const declaredLength = Number(req.headers["content-length"] || 0);
       const isUpload = /(?:upload|multipart)/i.test(path) ||
         String(req.headers["content-type"] || "").includes("multipart/form-data");
+      if (isUpload && declaredLength > (config.maxUploadBytes ?? 26_214_400)) {
+        res.statusCode = 413;
+        return res.end("Upload too large");
+      }
       if (inspectRoute && declaredLength > 262_144 && !isUpload) {
         res.statusCode = 413;
         return res.end("Too large");
@@ -1462,6 +1914,26 @@ export function startBot(config: any) {
           if (payload.score >= 55 && !trusted && config.agentGuard?.mode !== "monitor") {
             res.statusCode = 403;
             return res.end("Blocked");
+          }
+        }
+        const l2 = firewall.layer2({ ip: req.ip, path, body: body.toString("utf8"),
+          contentType: String(req.headers["content-type"] || ""),
+          query: rawUrl.split("?")[1] ?? "" });
+        if (!l2.allow && !trusted) {
+          res.statusCode = 403;
+          return res.end("Blocked by firewall layer 2");
+        }
+        if (credentialKind && config.captcha &&
+            (config.captcha.kinds ?? ["login", "signup", "reset"]).includes(credentialKind)) {
+          const text = body.toString("utf8");
+          const token = /(?:cf-turnstile-response|h-captcha-response|g-recaptcha-response)["'=:\s]+([A-Za-z0-9._-]{10,})/.exec(text)?.[1] ?? "";
+          const captchaOk = await verifyCaptcha({ provider: config.captcha.provider,
+            secret: process.env[config.captcha.secretEnv ?? "CAPTCHA_SECRET"] ?? "",
+            token, ip: req.ip, http: config._captchaFetch });
+          if (!captchaOk) {
+            d.cmd.record(`CAPTCHA step-up failed for ${credentialKind} from ${req.ip}`);
+            res.statusCode = 403;
+            return res.end("Please complete the human check and try again.");
           }
         }
         if (credentialKind) {
@@ -1562,7 +2034,11 @@ export function startBot(config: any) {
         if (AGENT_SENSITIVE.test(path) || persistenceChange || responseHeaders["set-cookie"]) {
           responseHeaders["cache-control"] = "no-store";
         }
-        res.writeHead(status, responseHeaders);
+        const l4 = firewall.layer4({ status, path, host, headers: responseHeaders });
+        if (l4.reasons.length) {
+          d.cmd.record(`FIREWALL L4 sanitised response for ${path}: ${l4.reasons.join("; ")}`, Date.now(), false);
+        }
+        res.writeHead(status, l4.headers);
         r.pipe(res);
       });
       up.on("timeout", () => up.destroy(new Error("timeout")));
@@ -1579,8 +2055,58 @@ export function startBot(config: any) {
   (server as any).maxRequestsPerSocket = 100;
   (server as any).maxHeadersCount = 100;
   server.on("connect", (_req: any, socket: any) => socket.destroy()); // no CONNECT tunnelling
+  // WebSocket upgrades bypass normal request handling, so they get the same
+  // firewall treatment — and are refused entirely unless allowWebSockets.
+  server.on("upgrade", (req: any, socket: any, head: Buffer) => {
+    const ip = String(req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
+    const reject = (code: number, text: string) => {
+      try { socket.write(`HTTP/1.1 ${code} ${text}\r\nConnection: close\r\n\r\n`); } catch { /* closed */ }
+      socket.destroy();
+    };
+    if (config.allowWebSockets !== true) {
+      d.cmd.record(`FIREWALL L1 refused WebSocket upgrade from ${ip} (allowWebSockets off)`);
+      return reject(403, "Forbidden");
+    }
+    const l1 = firewall.layer1({ ip, method: "GET", url: req.url,
+      host: req.headers.host, headers: req.headers, rawHeaders: req.rawHeaders });
+    if (!l1.allow) return reject(l1.status ?? 403, "Forbidden");
+    if (!d.cmd.shield.check(ip, req.url, Date.now(), { method: "GET", headers: req.headers })) {
+      return reject(403, "Forbidden");
+    }
+    const origin = String(req.headers.origin || "");
+    if (origin) {
+      let originHost = "";
+      try { originHost = new URL(origin).host.toLowerCase(); } catch { /* unreadable */ }
+      const trustedOrigins = new Set((config.trustedOrigins ?? []).map((o: string) => o.toLowerCase()));
+      if (originHost !== String(req.headers.host || "").toLowerCase() &&
+          !trustedOrigins.has(origin.toLowerCase().replace(/\/$/, ""))) {
+        d.cmd.record(`FIREWALL L1 refused cross-site WebSocket from ${ip}`);
+        return reject(403, "Forbidden");
+      }
+    }
+    if (!firewall.acquire(ip)) return reject(429, "Too Many Requests");
+    const headers = { ...req.headers, "x-forwarded-for": ip,
+      "x-forwarded-proto": config.cert ? "https" : "http" };
+    const up = httpRequest({ hostname: target.hostname, port: target.port,
+      path: req.url, method: "GET", headers });
+    up.on("upgrade", (upRes: any, upSocket: any, upHead: Buffer) => {
+      const lines = [`HTTP/1.1 ${upRes.statusCode} ${upRes.statusMessage}`];
+      for (let i = 0; i < upRes.rawHeaders.length; i += 2) {
+        lines.push(`${upRes.rawHeaders[i]}: ${upRes.rawHeaders[i + 1]}`);
+      }
+      socket.write(lines.join("\r\n") + "\r\n\r\n");
+      if (upHead?.length) socket.write(upHead);
+      if (head?.length) upSocket.write(head);
+      upSocket.pipe(socket); socket.pipe(upSocket);
+      const done = () => firewall.release(ip);
+      socket.once("close", done); upSocket.once("close", done);
+    });
+    up.on("response", (upRes: any) => { upRes.resume(); firewall.release(ip); reject(upRes.statusCode ?? 502, "Bad Gateway"); });
+    up.on("error", () => { firewall.release(ip); reject(502, "Bad Gateway"); });
+    up.end();
+  });
   server.listen(config.port, () => console.log("Defence bot listening on port " + config.port));
-  return { server, saveBlocks, ...d };
+  return { server, saveBlocks, firewall, ...d };
 }
 
 if (process.argv[1]?.endsWith("defence-bot.ts")) {

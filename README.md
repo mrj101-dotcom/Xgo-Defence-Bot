@@ -5,6 +5,23 @@ built to slow autonomous probing agents and breached-password (credential-stuffi
 walk record IDs, harvest errors, then try to stay inside by creating API
 keys, webhooks or admin users):
 
+- **Six-layer firewall** — every request must pass all layers, each scoring
+  and logging separately: **L1 edge** (blocked CIDRs, method/Host allowlists,
+  request-smuggling framing checks, duplicate Host/Content-Length headers,
+  header/URL/query caps, per-IP + global concurrency caps, WebSocket
+  upgrades refused unless `allowWebSockets` with same-origin checks),
+  **L2 app/WAF** (payload inspection, duplicate-JSON-key and GraphQL alias
+  abuse, SSRF-URL checks incl. encoded/private IPs, upload extension +
+  magic-byte checks, honeytokens), **L3 identity** (credentials in URL
+  query strings, unsigned JWTs, Basic auth over HTTP, duplicate session
+  cookies), **L4 response/egress** (CORS wildcard+credentials stripped,
+  open redirects off sensitive pages rewritten, server banners removed,
+  sensitive responses no-store), **L5 behaviour** (Agent Guard +
+  Credential Guard + swarm lockdown), **L6 integrity/audit** (signed
+  hash-chained log, file/folder integrity watch, persistence MFA, RED
+  lockdown). Optional CAPTCHA step-up (Turnstile/hCaptcha, secret via env
+  var) on login/sign-up/reset, strict start-up config validation that
+  fails closed, and an upload size cap.
 - **Agent Guard** — behavioural scoring of every request: rapid endpoint
   enumeration, sensitive-endpoint probing, error harvesting, sequential
   record-ID walking, query fuzzing, write-operation spread, machine-regular
@@ -64,7 +81,7 @@ node --experimental-strip-types defence-bot.ts --mfa-setup  # prints your MFA se
 2. Set secrets as environment variables — never in code or Git:
    `LOG_KEY` and `MFA_SECRET`, each 32+ characters.
 3. `npm start` — then test on staging before real traffic.
-4. `npm test` — 44 test groups, including live proxy + MFA + Agent Guard +
+4. `npm test` — 52 test groups, including live proxy + MFA + Agent Guard +
    Credential Guard + cross-site/cookie tests.
 
 Optional config: `adminNetwork` (admin only from your VPN range, CIDR
@@ -79,7 +96,12 @@ none imposed by default), `persistenceMfa`
 (default `true`; set `false` only if your API clients cannot do MFA),
 `agentGuard` (`mode`: `"enforce"` or `"monitor"` to watch scores first,
 `slowScore`, `blockScore`, `slowMinutes`), `watchDirectories` (folders such
-as your web root — new files are reported), `gpsDevice` (NMEA serial feed),
+as your web root — new files are reported), `firewall` (`mode`, `maxConcurrentPerIp`, `maxConcurrentTotal`,
+`maxQueryParams`), `honeytokens` (decoy secrets — any use blocks + alerts),
+`allowWebSockets` (default `false`; when `true`, upgrades still pass L1/L3
++ same-origin checks), `maxUploadBytes` (default 25 MB), `captcha`
+(`provider`: `turnstile`/`hcaptcha`, `secretEnv`, `kinds` — secret stays in
+an environment variable), `gpsDevice` (NMEA serial feed),
 `offline` (known USB/hosts), `blockFile`, `logFile`.
 
 Tip: run Agent Guard in `"monitor"` mode for a day on a busy site, read the

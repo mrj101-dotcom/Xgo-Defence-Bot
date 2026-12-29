@@ -31,5 +31,14 @@
   },
   "credentialGuard": {
     "mode": "enforce"
+  },
+  "allowWebSockets": false,
+  "maxUploadBytes": 26214400,
+  "honeytokens": [],
+  "firewall": {
+    "mode": "enforce",
+    "maxConcurrentPerIp": 32,
+    "maxConcurrentTotal": 512,
+    "maxQueryParams": 100
   }
 }
