@@ -1214,3 +1214,25 @@ using the purchased copy as intended.
 - **Stripe live:** Premium button now links to moelzy's live Stripe
   Payment Link (https://buy.stripe.com/7sY14nbvdgUp8IebJM33W00, A$20/month) on the front page, guide and
   phone Buy tab; PayPal still being set up. 232 tests.
+
+## Add to your phone Home Screen
+
+Open this package's `index.html` in your phone browser, then use **Add to Home Screen** (iPhone Safari: Share button; Android Chrome: browser menu) to keep an Xgo shortcut with the rest of your apps. This is a browser shortcut, not an App Store or Google Play install: it opens the same page, needs the file or hosted page to stay where it is, and does not change the honest demo/starter limits above. It never asks for your password, card details or one-time codes.
+
+
+## Files (32 top-level entries)
+
+`.editorconfig` · `.gitattributes` · `.github` · `.gitignore` · `.gitleaks.toml` · `404.html` · `BRANCH-PROTECTION.md` · `CHANGELOG.md` · `CODE_OF_CONDUCT.md` · `CODEOWNERS` · `config.example.json` · `CONTRIBUTING.md` · `defence-bot.ts` · `GUMROAD-LISTING.md` · `icon-maskable.svg` · `icon.svg` · `index.html` · `LICENSE` · `manifest.webmanifest` · `package.json` · `PAYMENTS-DESIGN.md` · `PHONE-APP-DESIGN.md` · `PRIVACY.md` · `README.md` · `SECURITY.md` · `SOFTWARE-DESIGN.md` · `start-linux.sh` · `start-macos.command` · `start-windows.bat` · `SUPPORT.md` · `sw.js` · `test.js`
+
+The app/demo files are the starting point; the support, privacy, security, licence, changelog and GitHub permission files explain the honest demo/starter limits and how to get help. Ask first / pull request only / only moelzy merges; never send passwords, card details or one-time codes. Where a subscription is shown, pay only through the official Stripe checkout link in this README (PayPal only once the owner confirms it is live).
+
+## Support
+
+See `SUPPORT.md` for how to get help, the honest demo/starter limits, and the permission-only contribution rules (ask first, pull request only, only moelzy merges).
+
+See `PRIVACY.md` for what stays on your device, the external checkout/link rules, and the honest demo/starter limits (ask first, pull request only, only moelzy merges).
+
+
+## Package picture
+
+Xgo Defence Bot uses the Xgo realistic professional v4 picture (deep navy/gold, adult presentation, no cartoon/kid look), embedded as the hero/guide picture in `index.html`. Image: AI-generated realistic picture — not a photograph. Honest limits: Military-grade style — zero-trust, fail-closed, least-privilege; not a military certification (see AAA note).
