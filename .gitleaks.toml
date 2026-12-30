@@ -1,0 +1,23 @@
+# Xgo Defence Bot — Gitleaks config for scanning YOUR OWN repo.
+# Run: gitleaks detect --config .gitleaks.toml --redact
+# Pre-commit / CI: keep --redact on so reports never print secret values.
+title = "Xgo Defence Bot secret scan"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Narrow false positives only: placeholders and assembled test fakes"
+regexes = [
+  "(?i)your[-_](api[-_]?key|token|secret)",
+  "(?i)example|placeholder|changeme|redacted",
+]
+paths = [
+  "(^|/)node_modules/",
+  "(^|/)\.git/",
+]
+stopwords = [
+  "example",
+  "placeholder",
+  "changeme",
+]

@@ -31,5 +31,330 @@
   },
   "credentialGuard": {
     "mode": "enforce"
+  },
+  "allowWebSockets": false,
+  "maxUploadBytes": 26214400,
+  "honeytokens": [],
+  "firewall": {
+    "mode": "enforce",
+    "maxConcurrentPerIp": 32,
+    "maxConcurrentTotal": 512,
+    "maxQueryParams": 100
+  },
+  "imageGuard": {
+    "mode": "enforce",
+    "strictMetadata": false,
+    "allowedFormats": [
+      "png",
+      "jpeg",
+      "gif",
+      "webp",
+      "bmp",
+      "svg"
+    ],
+    "maxPixels": 40000000,
+    "maxDimension": 16384,
+    "maxInspectBytes": 10485760,
+    "mirrorIpThreshold": 5
+  },
+  "aaa": {
+    "protectedPaths": [
+      "/admin",
+      "/api/admin",
+      "/account",
+      "/settings"
+    ],
+    "roleRules": []
+  },
+  "vpn": {
+    "mode": "enforce",
+    "networks": [
+      "10.8.0.0/24"
+    ],
+    "peers": [
+      {
+        "name": "staff1",
+        "ip": "10.8.0.2",
+        "expiresAt": "2027-12-31T00:00:00Z",
+        "allowedPathPrefixes": [
+          "/admin",
+          "/api/admin"
+        ],
+        "notBefore": "2026-12-29T00:00:00Z",
+        "requireDeviceAssertion": false
+      }
+    ],
+    "requireForPersistence": true,
+    "requireDeviceAssertion": false
+  },
+  "dropbox": {
+    "mode": "enforce",
+    "webhookPaths": [
+      "/dropbox/webhook"
+    ],
+    "blockSensitivePublicLinks": true
+  },
+  "aiDefence": {
+    "mode": "enforce",
+    "maxRequestsPerMinute": 30,
+    "maxPromptChars": 32000
+  },
+  "killSwitch": {
+    "path": "/__xgo/kill-switch",
+    "autoEngageOnSwarm": true
+  },
+  "legacyGuard": {
+    "mode": "enforce",
+    "allowPathPrefixes": [],
+    "blockLegacyUserAgents": true
+  },
+  "ddosGuard": {
+    "mode": "enforce",
+    "perIpPerMinute": 600,
+    "perSubnetPerMinute": 3000,
+    "globalPerMinute": 6000
+  },
+  "sentinel": {
+    "mode": "enforce",
+    "inspectAllWrites": true,
+    "maxDecodedBytes": 1048576,
+    "maxCompressionRatio": 100,
+    "maxResponseInspectBytes": 1048576,
+    "allowResponsePaths": []
+  },
+  "cloneGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": []
+  },
+  "secretShellGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "allowlistRegexes": [],
+    "allowlistPaths": [],
+    "stopwords": [
+      "example",
+      "placeholder",
+      "changeme"
+    ],
+    "baselineFingerprints": [],
+    "doubleScan": true
+  },
+  "adPathGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "tier0Names": [],
+    "maxPathHops": 6
+  },
+  "exploitGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": []
+  },
+  "twoFactor": {
+    "mode": "enforce",
+    "userPaths": [],
+    "freshMinutes": 10,
+    "sessionMinutes": 60,
+    "emailCodes": {
+      "enabled": false,
+      "expiryMinutes": 10,
+      "maxAttempts": 5,
+      "resendCooldownSeconds": 60,
+      "maxSendsPerHour": 5,
+      "allowUserMethod": false
+    }
+  },
+  "sqlGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": []
+  },
+  "osintPrivacyGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "maxDistinctNumbersPerHour": 20,
+    "maxPhonesPerResponse": 10
+  },
+  "subdomainGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "maxDistinctHostsPerHour": 30,
+    "maxSubdomainsPerResponse": 20
+  },
+  "censysGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "maxDistinctTargetsPerHour": 50,
+    "maxServicesPerResponse": 20
+  },
+  "malwareGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "maxSamplesPerResponse": 20
+  },
+  "staticGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "maxSamplesPerResponse": 20
+  },
+  "scamGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "protectedBrands": []
+  },
+  "videoToolsGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "maxCapturesPerResponse": 20
+  },
+  "whatsappGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "maxDistinctNumbersPerHour": 20,
+    "maxPhonesPerResponse": 10
+  },
+  "defenceToolsGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "maxFindingsPerResponse": 20
+  },
+  "blackTraceGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "maxDistinctIdentitiesPerHour": 20,
+    "maxIdentitiesPerResponse": 10
+  },
+  "agentSwarmGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "windowMinutes": 5,
+    "maxSourcesPerPayload": 5,
+    "maxIpsPerFingerprint": 5,
+    "maxSourcesPerPathPerMinute": 8,
+    "maxEndpointsPerSwarm": 10,
+    "maxBurstPerMinute": 25,
+    "maxSourcesPerCategory": 6
+  },
+  "userAccessGuard": {
+    "mode": "enforce",
+    "protectedPaths": [
+      "/account",
+      "/settings",
+      "/profile",
+      "/billing"
+    ],
+    "freshMinutes": 10,
+    "allowEmailMethod": false
+  },
+  "mobileCompromiseGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "maxDistinctDevicesPerHour": 20,
+    "maxIndicatorsPerResponse": 20,
+    "requirePhoneBiometricPasskey": false,
+    "protectedPaths": [
+      "/account",
+      "/settings",
+      "/profile",
+      "/billing"
+    ],
+    "freshMinutes": 10
+  },
+  "deepHlrGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "maxDistinctNumbersPerHour": 20,
+    "maxNumbersPerResponse": 10
+  },
+  "anonEyeGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "maxDistinctIpsPerHour": 50,
+    "maxIpsPerResponse": 20
+  },
+  "flipperGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "maxDistinctBssidsPerHour": 50,
+    "maxNetworksPerResponse": 20
+  },
+  "firewallSettingsGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "freshMinutes": 10
+  },
+  "artexGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "maxDistinctTargetsPerHour": 50,
+    "maxFindingsPerResponse": 20
+  },
+  "militaryGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "criticalPaths": [],
+    "compartments": [],
+    "freshMinutes": 10,
+    "breakGlassMinutes": 15,
+    "maxClassifiedPerResponse": 20
+  },
+  "eagleOsintGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "maxDistinctSeedsPerHour": 20,
+    "maxIdentitiesPerResponse": 10
+  },
+  "antiMalwareGuard": {
+    "mode": "enforce",
+    "blockScore": 55,
+    "allowPaths": [],
+    "allowResponsePaths": [],
+    "maxDistinctExecutablesPerHour": 20,
+    "maxPayloadsPerResponse": 20
   }
 }
